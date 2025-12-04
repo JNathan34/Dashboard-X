@@ -62,7 +62,7 @@ a {
   margin-bottom: 3rem;
 }
 
-#header-time {
+#MyClockDisplay {
   font-size: 5rem;
   font-weight: 700;
 }
@@ -144,39 +144,6 @@ a {
 .apps-text span {
   font-size: 1.1rem;
   font-weight: 600;
-}
-
-/* WEATHER WIDGET */
-#weather-widget {
-  margin-top: 20px;
-  padding: 15px 20px;
-
-  background: rgba(0,0,0,0.35);
-  border-radius: var(--radius);
-  backdrop-filter: blur(var(--blur));
-  width: fit-content;
-  margin-left: auto;
-  margin-right: auto;
-  text-align: center;
-
-  border: 1px solid rgba(255,255,255,0.1);
-}
-
-#weather-location {
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-
-#weather-temp {
-  font-size: 2rem;
-  font-weight: 700;
-  margin-top: 5px;
-}
-
-#weather-desc {
-  font-size: 1rem;
-  color: var(--sub);
-  margin-top: -3px;
 }
 
 /* WEBSITES LIST */
