@@ -25,11 +25,9 @@ function showTime() {
     
     var time = h + ":" + m + ":" + s + " " + session;
 
-    // Update the new clock element
     document.getElementById("MyClockDisplay").innerText = time;
     document.getElementById("MyClockDisplay").textContent = time;
 
-    // Update date (same as your old code)
     const options = { 
         weekday: "long", 
         year: "numeric", 
@@ -38,7 +36,6 @@ function showTime() {
     };
     document.getElementById("header-date").innerHTML = date.toLocaleDateString("en-GB", options);
 
-    // Update every second
     setTimeout(showTime, 1000);
 }
 
@@ -63,21 +60,12 @@ document.getElementById("main-search").addEventListener("keypress", (e) => {
 function setRandomBackgroundImage() {
 
   const images = [
-    // City / Night
     "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1482192596544-9eb780fc7f66?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1499346030926-9a72daac6c63?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1920&q=80",
-
-    // Neon
     "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1920&q=80",
-
-    // Mountains / Nature
     "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1920&q=80",
-    "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1920&q=80",
-    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1920&q=80",
-
-    // Extra aesthetic ones
     "https://images.unsplash.com/photo-1500375592092-40eb2168fd21?auto=format&fit=crop&w=1920&q=80",
   ];
 
@@ -91,3 +79,11 @@ function setRandomBackgroundImage() {
 }
 
 setRandomBackgroundImage();
+
+
+// ------------------------------
+// AUTO-FOCUS SEARCH BOX ON LOAD
+// ------------------------------
+window.onload = () => {
+    document.getElementById("main-search").focus();
+};
