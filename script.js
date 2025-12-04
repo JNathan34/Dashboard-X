@@ -1,24 +1,48 @@
 // ------------------------------
-// 12 HOUR CLOCK
+// NEW CLOCK + KEEP DATE
 // ------------------------------
-function startTime() {
-  const d = new Date();
-  let hr = d.getHours();
-  let min = d.getMinutes().toString().padStart(2, "0");
-  let ampm = hr >= 12 ? "PM" : "AM";
+function showTime() {
+    var date = new Date();
 
-  hr = hr % 12;
-  hr = hr ? hr : 12;
+    // Time
+    var h = date.getHours(); // 0 - 23
+    var m = date.getMinutes(); // 0 - 59
+    var s = date.getSeconds(); // 0 - 59
+    var session = "AM";
+    
+    if (h == 0) {
+        h = 12;
+    }
+    
+    if (h > 12) {
+        h = h - 12;
+        session = "PM";
+    }
+    
+    h = (h < 10) ? "0" + h : h;
+    m = (m < 10) ? "0" + m : m;
+    s = (s < 10) ? "0" + s : s;
+    
+    var time = h + ":" + m + ":" + s + " " + session;
 
-  document.getElementById("header-time").innerHTML = `${hr}:${min} ${ampm}`;
+    // Update the new clock element
+    document.getElementById("MyClockDisplay").innerText = time;
+    document.getElementById("MyClockDisplay").textContent = time;
 
-  const options = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
-  document.getElementById("header-date").innerHTML = d.toLocaleDateString("en-GB", options);
+    // Update date (same as your old code)
+    const options = { 
+        weekday: "long", 
+        year: "numeric", 
+        month: "long", 
+        day: "numeric" 
+    };
+    document.getElementById("header-date").innerHTML = date.toLocaleDateString("en-GB", options);
 
-  setTimeout(startTime, 60000);
+    // Update every second
+    setTimeout(showTime, 1000);
 }
 
-startTime();
+showTime();
 
 
 // ------------------------------
