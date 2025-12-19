@@ -22,10 +22,12 @@ body {
   min-height: 100vh;
 
   /* Background image injected via JS */
-  background-size: cover !important;
-  background-position: center !important;
-  background-repeat: no-repeat !important;
-  background-attachment: fixed !important;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+
+  transition: background-image 1s ease-in-out;
 
   background-color: #000; /* fallback */
 
@@ -38,46 +40,41 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55); /* adjust dim strength here */
+  background: rgba(0, 0, 0, var(--bg-dim, 0.55)); /* adjust dim strength here */
   z-index: -1;
 }
 
 /* Remove purple underline */
 a {
   color: var(--white);
-  text-decoration: none !important;
+  text-decoration: none;
 }
 
-/* Container */
-#container {
-  width: 85%;
-  margin: auto;
-  padding-top: 3rem;
-  padding-bottom: 3rem;
-}
-
-/* Time + Date */
-#header {
-  text-align: center;
-  margin-bottom: 3rem;
-}
-
-#MyClockDisplay {
-  font-size: 5rem;
-  font-weight: 700;
-}
-
-#header-date {
-  font-size: 1.3rem;
-  color: var(--sub);
-  margin-top: -10px;
+/* For accessibility */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
 }
 
 /* SEARCH BAR */
+.searchbar {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.8rem;
+}
 .searchbox {
   width: 60%;
-  padding: 14px 18px;
-  margin-top: 1.8rem;
+  padding: 11px 18px; /* Fine-tune padding for perfect alignment */
+  font-size: 1.1rem; /* Match font size for consistent height */
 
   border-radius: var(--radius);
   border: 1px solid rgba(255,255,255,0.18);
@@ -95,13 +92,41 @@ a {
   box-shadow: 0 0 10px var(--brand-color);
 }
 
+/* Autocomplete Results */
+#autocomplete-results {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60%;
+  margin-top: 4px;
+  border-radius: var(--radius);
+  background: rgba(20, 20, 20, 0.8);
+  backdrop-filter: blur(var(--blur));
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.1);
+  display: none; /* Hidden by default */
+}
+
+.autocomplete-item {
+  padding: 12px 18px;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+  font-weight: 500;
+}
+.autocomplete-item:hover, .autocomplete-item.active {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
 /* APP GRID */
 #apps-loop {
   display: grid;
-  grid-template-columns: repeat(5, minmax(150px, 1fr));
-  gap: 25px;
-  margin-top: 20px;
-  justify-content: center;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+}
+
+/* The parent section for apps and AI chat */
+#apps {
+  position: relative;
 }
 
 /* APP CARD STYLE */
@@ -130,7 +155,7 @@ a {
 }
 
 .apps-icon i {
-  font-size: 3rem;
+  font-size: var(--icon-size, 3rem);
   margin-bottom: 10px;
   color: var(--brand-color);
   transition: .2s;
@@ -146,9 +171,43 @@ a {
   font-weight: 600;
 }
 
+/* WEATHER WIDGET */
+#weather-widget {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  padding: 10px 15px;
+}
+
+#weather-info {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+#weather-icon {
+  font-size: 3rem;
+  color: var(--brand-color);
+}
+
+#weather-temp {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+#weather-desc {
+  font-size: 0.9rem;
+  color: var(--sub);
+  text-transform: capitalize;
+}
+
 /* WEBSITES LIST */
 #sites {
-  margin-top: 60px;
+  margin-top: 4rem;
   text-align: center;
 }
 
@@ -186,41 +245,604 @@ a {
   border-color: var(--brand-color);
 }
 
+/* Container */
+#container {
+  width: 90%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding-bottom: 3rem;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+/* Time + Date */
+#header {
+  text-align: center;
+  margin-bottom: 3rem;
+  position: relative; /* Needed for absolute positioning of child elements */
+}
+
+.header-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 0 1rem;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+#header-time {
+  font-size: clamp(3rem, 10vw, 5rem);
+  font-weight: 700;
+}
+
+#header-date {
+  font-size: clamp(1rem, 4vw, 1.3rem);
+  color: var(--sub);
+  margin-top: -10px;
+}
+
+/* WIDGETS (Uptime Robot, Quote) */
+.widget {
+  background: rgba(0,0,0,0.35);
+  border-radius: var(--radius);
+  backdrop-filter: blur(var(--blur));
+  border: 1px solid rgba(255,255,255,0.1);
+  padding: 1.5rem;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.widget-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(255,255,255,0.15);
+}
+
+.widget-title-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.widget-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.widget-btn {
+  background: none;
+  border: none;
+  color: var(--sub);
+  cursor: pointer;
+  font-size: 1.3rem;
+  padding: 5px;
+  transition: color 0.2s ease;
+}
+.widget-btn:hover {
+  color: var(--brand-color);
+}
+.delete-all-history-btn:hover {
+  color: #e57373; /* Red hover for delete all */
+}
+
+.widget-title-select {
+  /* Reset default styles */
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  padding-right: 0; /* No longer need space for custom arrow */
+  margin: 0;
+  width: auto;
+  cursor: pointer;
+
+  /* Match title style */
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--white);
+  font-family: "Inter", sans-serif;
+  transition: color 0.2s ease;
+}
+.widget-title-container:hover .widget-title-select {
+  color: var(--brand-color);
+}
+
+.widget-title-select:focus {
+  outline: none;
+}
+.widget-title-select option {
+  /* Make dropdown options readable on a dark theme */
+  background: #222;
+  color: var(--white);
+}
+
+/* AI Chat Widget */
+#ai-chat-widget {
+  display: flex;
+  flex-direction: column;
+  /* Set a height to match 4 rows of apps + gaps */
+  height: calc(4 * 140px + 3 * 20px);
+}
+
+.view-toggle-btn {
+  /* New style to match search bar */
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(var(--blur));
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-color);
+  cursor: pointer;
+  font-size: 1.6rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.view-toggle-btn:hover {
+  transform: translateY(-6px) scale(1.03);
+  box-shadow: 0 0 25px var(--brand-color);
+  border-color: var(--brand-color);
+}
+
+#ai-chat-widget.fullscreen {
+  position: fixed;
+  inset: 25px;
+  z-index: 2000;
+  height: auto; /* Override fixed height */
+  border-width: 2px;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+}
+
+#ai-chat-messages {
+  flex-grow: 1;
+  overflow-y: auto;
+  padding-right: 10px; /* For scrollbar */
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ai-history-view {
+  flex-grow: 1;
+  overflow-y: auto;
+  padding-right: 10px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+  background-color: rgba(255,255,255,0.05);
+  transition: background-color 0.2s ease;
+  border: 1px solid transparent;
+}
+.history-item-content {
+  flex-grow: 1;
+  cursor: pointer;
+}
+.delete-chat-btn {
+  background: none;
+  border: none;
+  color: var(--sub);
+  cursor: pointer;
+  font-size: 1.2rem;
+  padding: 5px;
+  opacity: 0;
+  transition: opacity 0.2s, color 0.2s;
+}
+.history-item:hover .delete-chat-btn {
+  opacity: 1;
+}
+.delete-chat-btn:hover {
+  color: #e57373; /* Red hover for delete */
+}
+.history-item:hover {
+  background-color: rgba(255,255,255,0.1);
+}
+.history-item.active {
+  border-color: var(--brand-color);
+  background-color: rgba(255,255,255,0.1);
+}
+.history-item-preview {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.history-item-date {
+  font-size: 0.8rem;
+  color: var(--sub);
+  margin-top: 4px;
+}
+
+.chat-message {
+  max-width: 85%;
+  padding: 10px 15px;
+  border-radius: var(--radius);
+  line-height: 1.6;
+  overflow-wrap: break-word; /* Prevent long text from overflowing */
+  min-width: 0; /* Fix for flexbox overflow with long content */
+}
+
+.chat-message.user {
+  background-color: var(--brand-color);
+  color: var(--white);
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+}
+
+.chat-message.assistant {
+  background-color: rgba(255,255,255,0.1);
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+
+.chat-message.error {
+  background-color: rgba(229, 115, 115, 0.2);
+  color: #e57373;
+  align-self: flex-start;
+}
+
+.typing-indicator {
+  align-self: flex-start;
+  color: var(--sub);
+  font-style: italic;
+}
+
+#ai-chat-form {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgba(255,255,255,0.1);
+  display: flex;
+  gap: 10px;
+}
+
+#ai-chat-input {
+  flex-grow: 1;
+}
+
+#ai-chat-form button {
+  /* Style to match the view-toggle-btn */
+  flex-shrink: 0; /* Prevent button from shrinking */
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(var(--blur));
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  color: var(--brand-color);
+  cursor: pointer;
+  font-size: 1.6rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+#ai-chat-form button:hover {
+  transform: translateY(-6px) scale(1.03);
+  box-shadow: 0 0 25px var(--brand-color);
+  border-color: var(--brand-color);
+}
+
 /* RESPONSIVE GRID BREAKPOINTS */
-@media (max-width: 1500px) {
-  #apps-loop {
-    grid-template-columns: repeat(5, minmax(150px, 1fr));
-  }
-}
-
-@media (max-width: 1250px) {
-  #apps-loop {
-    grid-template-columns: repeat(4, minmax(150px, 1fr));
-  }
-}
-
-@media (max-width: 1000px) {
-  #apps-loop {
-    grid-template-columns: repeat(3, minmax(150px, 1fr));
-  }
-}
-
-@media (max-width: 750px) {
-  #apps-loop {
-    grid-template-columns: repeat(2, minmax(150px, 1fr));
-  }
-}
-
 @media (max-width: 500px) {
-  #apps-loop {
-    grid-template-columns: repeat(1, minmax(150px, 1fr));
-  }
-
   .searchbox {
+    width: 90%;
+  }
+  #autocomplete-results {
     width: 90%;
   }
 
   #sites-list {
     width: 90%;
   }
+}
+
+@media (max-width: 1024px) {
+  #container { width: 90%; }
+  #weather-widget {
+    position: static; /* Let it flow normally in the header on smaller screens */
+    margin-top: 1rem;
+  }
+  .header-top {
+  }
+  #container {
+    /* Switch to a single column on smaller screens */
+    grid-template-columns: 1fr;
+  }
+  #apps-loop {
+    /* Make app grid responsive on smaller screens */
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+/* SETTINGS PANEL */
+#settings-icon {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  font-size: 1.8rem;
+  padding: 10px;
+  background: rgba(0,0,0,0.35);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.3s ease, color 0.3s ease;
+  z-index: 1000;
+}
+
+#settings-icon:hover {
+  transform: rotate(90deg);
+  color: var(--brand-color);
+}
+
+#settings-panel {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(10px);
+  z-index: 1001;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+#settings-panel.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.settings-panel-content {
+  background: rgba(20, 20, 20, 0.8);
+  padding: 2rem;
+  border-radius: var(--radius);
+  width: 90%;
+  max-width: 600px;
+  border: 1px solid rgba(255,255,255,0.1);
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.settings-section {
+  margin-bottom: 2rem;
+}
+
+.settings-section h3 {
+  margin-bottom: 1rem;
+  font-size: 1.2rem;
+}
+
+.settings-subtitle {
+  font-size: 0.8rem;
+  color: var(--sub);
+  margin-top: 0.5rem;
+}
+
+.options-grid {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+}
+
+.color-option {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 3px solid transparent;
+  transition: border-color 0.2s ease;
+}
+.color-option.active {
+  border-color: var(--white);
+}
+
+.background-option {
+  width: 100%;
+  padding-top: 56.25%; /* 16:9 Aspect Ratio */
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  cursor: pointer;
+  border: 3px solid transparent;
+  transition: border-color 0.2s ease;
+}
+
+.shuffle-card {
+  background-color: rgba(0,0,0,0.2);
+  font-size: 2.5rem;
+  color: var(--sub);
+  position: relative; /* Needed to position the icon inside */
+}
+.shuffle-card i {
+  /* Center the icon inside the aspect-ratio box */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.shuffle-card:hover {
+  color: var(--white);
+}
+.background-grid {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.background-option.active {
+  border-color: var(--brand-color);
+}
+
+#settings-close-btn {
+  width: 100%;
+  padding: 12px;
+  background-color: var(--brand-color);
+  border: none;
+  color: var(--white);
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+#settings-close-btn:hover {
+  background-color: #4a6de5; /* A slightly lighter shade of the brand color */
+}
+
+/* Link Management in Settings */
+.management-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: rgba(0,0,0,0.2);
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.management-item-info {
+  flex-grow: 1;
+}
+
+.management-item-info .item-name {
+  font-weight: 600;
+}
+
+.management-item-info .item-sub {
+  font-size: 0.8rem;
+  color: var(--sub);
+  word-break: break-all;
+}
+
+.management-item-actions button {
+  background: none;
+  border: none;
+  color: var(--sub);
+  cursor: pointer;
+  font-size: 1.2rem;
+  padding: 5px;
+}
+.management-item-actions button:hover {
+  color: var(--white);
+}
+
+.add-new-form {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgba(255,255,255,0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-input {
+  width: 100%;
+  padding: 10px;
+  background: rgba(0,0,0,0.5);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 12px;
+  color: var(--white);
+}
+.settings-input:focus {
+  outline: none;
+  border-color: var(--brand-color);
+}
+.settings-btn {
+  padding: 10px;
+  background-color: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: var(--white);
+  font-weight: 500;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.2s ease;
+}
+.settings-btn:hover {
+  background-color: rgba(255,255,255,0.2);
+}
+
+.danger-btn {
+  background-color: rgba(229, 115, 115, 0.2);
+  border-color: rgba(229, 115, 115, 0.4);
+}
+.danger-btn:hover {
+  background-color: rgba(229, 115, 115, 0.4);
+}
+
+/* Code blocks in chat */
+.chat-message pre {
+  position: relative; /* Needed for positioning the copy button */
+  background-color: rgba(0,0,0,0.4);
+  border-radius: 8px;
+  padding: 1em;
+  overflow-x: auto;
+  max-width: 100%; /* This should work, but let's be more explicit */
+  margin-top: 10px;
+}
+
+.copy-code-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background-color: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: var(--sub);
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.chat-message pre:hover .copy-code-btn {
+  opacity: 1;
+}
+
+.copy-code-btn:hover {
+  background-color: rgba(255,255,255,0.3);
+}
+.chat-message code {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 0.9rem;
+  white-space: pre-wrap; /* Allow long lines of code to wrap */
+}
+
+#search-engine-select {
+  cursor: pointer;
+}
+
+#bg-dim-slider {
+  width: 100%;
+  cursor: pointer;
+}
+
+.button-group {
+  display: flex;
+  gap: 10px;
+}
+
+.settings-btn {
+  flex: 1;
+  padding: 10px;
+  background-color: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: var(--white);
+  font-weight: 500;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.2s ease;
 }
