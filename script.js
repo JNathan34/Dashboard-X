@@ -117,19 +117,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const d = new Date();
     let hr = d.getHours();
     let min = d.getMinutes().toString().padStart(2, "0");
+    let sec = d.getSeconds().toString().padStart(2, "0");
     let ampm = hr >= 12 ? "PM" : "AM";
 
     hr = hr % 12;
     hr = hr ? hr : 12;
 
-    timeEl.textContent = `${hr}:${min} ${ampm}`;
+    timeEl.textContent = `${hr}:${min}:${sec} ${ampm}`;
 
     const options = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
     dateEl.textContent = d.toLocaleDateString("en-GB", options);
 
-    const seconds = d.getSeconds();
-    const msUntilNextMinute = (60 - seconds) * 1000;
-    setTimeout(updateTime, msUntilNextMinute);
+    setTimeout(updateTime, 1000);
   }
 
   // ------------------------------
