@@ -42,11 +42,39 @@ const DEFAULTS = {
     "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1500375592092-40eb2168fd21?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1472214103451-9374bd1c798e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1532274402911-5a369e4c4bb5?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1477346611705-65d1883cee1e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1511447333015-45b65e60f6d5?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1516339901601-2e1b62dc0c45?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1534224039826-c7a0eda0e6b3?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1614850523459-c2f4c699c52e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1504608524841-42fe6f032b4b?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1493246507139-91e8fad9978e?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1502082553048-f009c37129b9?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1465146344425-f00d5f5c8f07?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1475924156734-496f6cac6ec1?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1494500764479-0c8f2919a3d8?auto=format&fit=crop&w=1920&q=80",
+    "https://images.unsplash.com/photo-1506748686214-e9df14d4d9d0?auto=format&fit=crop&w=1920&q=80"
   ]
 };
 
 const CONFIG = {
-  COLOR_OPTIONS: ['#5e81ff', '#e57373', '#81c784', '#ffb74d', '#ba68c8', '#4dd0e1'],
+  COLOR_OPTIONS: ['#5e81ff', '#e57373', '#81c784', '#ffb74d', '#ba68c8', '#4dd0e1', '#009688', '#e91e63', '#673ab7', '#3f51b5', '#cddc39', '#607d8b', '#ff5722', '#795548', '#9e9e9e'],
   AI_MODELS: {
     'gemini-3-pro-preview': 'Gemini 3 Pro Preview',
     'gemini-3-flash-preview': 'Gemini 3 Flash Preview',
@@ -64,7 +92,9 @@ const CONFIG = {
     geminiApiKey: '',
     aiModel: 'gemini-2.5-flash',
     // Layout is now simpler, AI chat is nested within Apps
-    layout: []
+    layout: [],
+    timeFormat: '12',
+    clockColor: false
   }
 };
 
@@ -118,12 +148,15 @@ document.addEventListener('DOMContentLoaded', () => {
     let hr = d.getHours();
     let min = d.getMinutes().toString().padStart(2, "0");
     let sec = d.getSeconds().toString().padStart(2, "0");
-    let ampm = hr >= 12 ? "PM" : "AM";
-
-    hr = hr % 12;
-    hr = hr ? hr : 12;
-
-    timeEl.textContent = `${hr}:${min}:${sec} ${ampm}`;
+    
+    if (currentSettings.timeFormat === '24') {
+      timeEl.textContent = `${hr.toString().padStart(2, '0')}:${min}:${sec}`;
+    } else {
+      let ampm = hr >= 12 ? "PM" : "AM";
+      hr = hr % 12;
+      hr = hr ? hr : 12;
+      timeEl.textContent = `${hr}:${min}:${sec} ${ampm}`;
+    }
 
     const options = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
     dateEl.textContent = d.toLocaleDateString("en-GB", options);
@@ -261,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
       siteLink.href = site.url;
       siteLink.target = '_blank';
       siteLink.rel = 'noopener';
+      siteLink.dataset.id = site.url;
       siteLink.textContent = site.name;
       sitesList.appendChild(siteLink);
     });
@@ -377,15 +411,67 @@ document.addEventListener('DOMContentLoaded', () => {
       colorOptionsContainer.appendChild(swatch);
     });
 
-    DEFAULTS.BACKGROUND_IMAGES.forEach(bg => {
+    // Add Custom Color Picker
+    if (colorOptionsContainer) {
+      const customPicker = document.createElement('div');
+      customPicker.className = 'color-option';
+      customPicker.style.background = 'rgba(255,255,255,0.1)';
+      customPicker.style.display = 'flex';
+      customPicker.style.alignItems = 'center';
+      customPicker.style.justifyContent = 'center';
+      customPicker.innerHTML = '<i class="uil uil-palette" style="font-size: 1.8rem;"></i>';
+      customPicker.style.position = 'relative';
+      customPicker.title = 'Custom Color';
+      
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.style.cssText = 'opacity: 0; position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: pointer;';
+      colorInput.value = currentSettings.brandColor;
+      colorInput.addEventListener('input', (e) => updateSetting('brandColor', e.target.value));
+      
+      customPicker.appendChild(colorInput);
+      colorOptionsContainer.appendChild(customPicker);
+    }
+
+    const initialBgCount = 11;
+    DEFAULTS.BACKGROUND_IMAGES.forEach((bg, index) => {
       if (!backgroundOptionsContainer) return;
       const thumb = document.createElement('div');
       thumb.className = 'background-option';
       thumb.style.backgroundImage = `url(${bg})`;
       thumb.dataset.bg = bg;
       thumb.addEventListener('click', () => updateSetting('background', bg));
+      
+      if (index >= initialBgCount) {
+        thumb.style.display = 'none';
+        thumb.classList.add('hidden-bg-option');
+      }
+      
       backgroundOptionsContainer.appendChild(thumb);
     });
+
+    if (DEFAULTS.BACKGROUND_IMAGES.length > initialBgCount) {
+      const expandBtn = document.createElement('button');
+      expandBtn.id = 'bg-expand-btn';
+      expandBtn.innerHTML = `<i class="uil uil-angle-down"></i> Show ${DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
+      expandBtn.style.cssText = 'grid-column: 1 / -1; padding: 12px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 8px; cursor: pointer; margin-top: 10px; font-size: 0.9rem; transition: all 0.2s;';
+      expandBtn.addEventListener('mouseenter', () => expandBtn.style.background = 'rgba(255,255,255,0.15)');
+      expandBtn.addEventListener('mouseleave', () => expandBtn.style.background = 'rgba(255,255,255,0.08)');
+      
+      let isExpanded = false;
+      expandBtn.addEventListener('click', () => {
+        isExpanded = !isExpanded;
+        expandBtn.innerHTML = isExpanded 
+          ? `<i class="uil uil-angle-up"></i> Show Less` 
+          : `<i class="uil uil-angle-down"></i> Show ${DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
+
+        document.querySelectorAll('.hidden-bg-option').forEach(el => {
+          el.style.display = isExpanded ? '' : 'none';
+          if (isExpanded) el.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
+        });
+      });
+      backgroundOptionsContainer.appendChild(expandBtn);
+    }
 
     // Add the special shuffle card
     if (!backgroundOptionsContainer) return;
@@ -397,24 +483,158 @@ document.addEventListener('DOMContentLoaded', () => {
     shuffleCard.addEventListener('click', () => updateSetting('background', 'shuffle'));
     backgroundOptionsContainer.prepend(shuffleCard);
 
+    // Add Upload Button next to Custom URL Input
+    if (customBgUrlInput && customBgUrlInput.parentNode) {
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = 'display: flex; gap: 10px; align-items: center; width: 100%; margin-bottom: 10px;';
+      
+      // Insert wrapper before input, then move input inside
+      customBgUrlInput.parentNode.insertBefore(wrapper, customBgUrlInput);
+      wrapper.appendChild(customBgUrlInput);
+      customBgUrlInput.style.flex = '1';
+      customBgUrlInput.style.marginBottom = '0'; // Reset any margin
+
+      const uploadBtn = document.createElement('button');
+      uploadBtn.innerHTML = '<i class="uil uil-upload"></i>';
+      uploadBtn.title = 'Upload Image';
+      uploadBtn.style.cssText = 'background: rgba(255,255,255,0.1); border: none; color: #fff; padding: 10px; border-radius: 4px; cursor: pointer; flex-shrink: 0;';
+      
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
+      fileInput.style.display = 'none';
+      
+      uploadBtn.addEventListener('click', () => fileInput.click());
+      
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (evt) => updateSetting('background', evt.target.result);
+          reader.readAsDataURL(file);
+        }
+      });
+      wrapper.appendChild(uploadBtn);
+    }
+
     // Event Listeners
     settingsIcon.addEventListener('click', () => {
       renderLinkManagementUI();
+      settingsPanel.scrollTop = 0;
       settingsPanel.classList.add('open');
     });
+
+    const closeSettings = () => {
+      settingsPanel.classList.remove('open');
+      const expandBtn = document.getElementById('bg-expand-btn');
+      if (expandBtn && expandBtn.innerHTML.includes('Show Less')) {
+        expandBtn.click();
+      }
+    };
+
     settingsPanel.addEventListener('click', (e) => {
-      if (e.target === settingsPanel) settingsPanel.classList.remove('open');
+      if (e.target === settingsPanel) closeSettings();
     });
-    settingsCloseBtn.addEventListener('click', () => settingsPanel.classList.remove('open'));
+    settingsCloseBtn.addEventListener('click', closeSettings);
     customBgUrlInput.addEventListener('change', (e) => {
       if (e.target.value.trim()) updateSetting('background', e.target.value.trim());
     });
     bgDimSlider.addEventListener('input', (e) => updateSetting('bgDim', e.target.value));
+    if (bgDimSlider) bgDimSlider.style.accentColor = 'var(--brand-color)';
     iconSizeSlider.addEventListener('input', (e) => updateSetting('iconSize', e.target.value));
     openaiApiKeyInput.addEventListener('change', (e) => updateSetting('geminiApiKey', e.target.value.trim()));
     exportSettingsBtn.addEventListener('click', exportSettings);
     deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
     importSettingsInput.addEventListener('change', importSettings);
+
+    // Inject Time Format Toggle
+    if (iconSizeSlider && iconSizeSlider.parentElement) {
+      const originalSliderParent = iconSizeSlider.parentElement;
+      
+      // 1. Time Format Section (Separate)
+      const timeFormatWrapper = document.createElement('div');
+      timeFormatWrapper.style.marginTop = '15px';
+      timeFormatWrapper.innerHTML = `
+        <div>
+            <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Time Format</label>
+            <div style="display:flex; background:rgba(255,255,255,0.1); border-radius:6px; padding:4px;">
+                <button id="tf-12" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">12h</button>
+                <button id="tf-24" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">24h</button>
+            </div>
+        </div>
+      `;
+
+      // 2. Combined Row: Icon Size | Delete Data | Color Clock
+      const rowContainer = document.createElement('div');
+      rowContainer.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
+
+      // Icon Size
+      const sliderGroup = document.createElement('div');
+      sliderGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
+      sliderGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Icon Size</label>';
+      iconSizeSlider.style.width = '100%';
+      iconSizeSlider.style.accentColor = 'var(--brand-color)';
+      sliderGroup.appendChild(iconSizeSlider);
+      rowContainer.appendChild(sliderGroup);
+
+      // Separator
+      const sep1 = document.createElement('div');
+      sep1.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
+      rowContainer.appendChild(sep1);
+
+      // Delete Chats
+      if (deleteAllChatsBtn) {
+        const deleteGroup = document.createElement('div');
+        deleteGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
+        deleteGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Chats</label>';
+        deleteAllChatsBtn.innerHTML = '<i class="uil uil-trash-alt"></i> Clear';
+        deleteAllChatsBtn.style.cssText = 'background: rgba(255, 59, 48, 0.1); color: #ff453a; border: 1px solid rgba(255, 59, 48, 0.2); padding: 6px 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 600; transition: all 0.2s;';
+        deleteAllChatsBtn.title = 'Delete All Chats';
+        deleteAllChatsBtn.onmouseover = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.2)';
+        deleteAllChatsBtn.onmouseout = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.1)';
+        deleteGroup.appendChild(deleteAllChatsBtn);
+        rowContainer.appendChild(deleteGroup);
+        
+        // Separator 2
+        const sep2 = document.createElement('div');
+        sep2.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
+        rowContainer.appendChild(sep2);
+      }
+
+      // Color Clock
+      const clockGroup = document.createElement('div');
+      clockGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
+      clockGroup.innerHTML = `
+        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Color Clock</label>
+        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
+            <input type="checkbox" id="clock-color-toggle" style="opacity: 0; width: 0; height: 0;">
+            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
+        </label>
+        <style>
+            #clock-color-toggle:checked + .slider { background-color: var(--brand-color); }
+            #clock-color-toggle:checked + .slider:before { transform: translateX(20px); }
+            .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        </style>
+      `;
+      rowContainer.appendChild(clockGroup);
+
+      // Insert new elements and hide old slider parent
+      originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
+      timeFormatWrapper.insertAdjacentElement('afterend', rowContainer);
+      originalSliderParent.style.display = 'none';
+
+      document.getElementById('tf-12').addEventListener('click', () => updateSetting('timeFormat', '12'));
+      document.getElementById('tf-24').addEventListener('click', () => updateSetting('timeFormat', '24'));
+      
+      document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
+      
+      applySetting('timeFormat', currentSettings.timeFormat || '12');
+    }
+
+    // Re-apply settings to ensure visual state matches current configuration
+    applySetting('brandColor', currentSettings.brandColor);
+    applySetting('background', currentSettings.background);
+    applySetting('clockColor', currentSettings.clockColor);
   }
 
   function updateSetting(key, value) {
@@ -428,7 +648,18 @@ document.addEventListener('DOMContentLoaded', () => {
     switch (key) {
       case 'brandColor':
         root.style.setProperty('--brand-color', value);
-        document.querySelectorAll('.color-option').forEach(el => el.classList.toggle('active', el.dataset.color === value));
+        let colorMatch = false;
+        document.querySelectorAll('.color-option').forEach(el => {
+          if (el.dataset.color) {
+            const match = el.dataset.color === value;
+            el.classList.toggle('active', match);
+            if (match) colorMatch = true;
+          }
+        });
+        // Highlight custom picker if no preset matches
+        document.querySelectorAll('.color-option:not([data-color])').forEach(el => {
+          el.classList.toggle('active', !colorMatch);
+        });
         break;
       case 'background':
         // Only apply image if it's a URL, not the 'shuffle' keyword
@@ -453,6 +684,30 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'aiModel':
         if (aiModelSelect) aiModelSelect.value = value;
+        break;
+      case 'timeFormat':
+        updateTime();
+        if (weatherDataCache) renderWeatherDetails();
+        const btn12 = document.getElementById('tf-12');
+        const btn24 = document.getElementById('tf-24');
+        if (btn12 && btn24) {
+             btn12.style.background = value === '12' ? 'rgba(255,255,255,0.2)' : 'transparent';
+             btn24.style.background = value === '24' ? 'rgba(255,255,255,0.2)' : 'transparent';
+        }
+        break;
+      case 'clockColor':
+        const timeEl = document.getElementById("header-time");
+        const dateEl = document.getElementById("header-date");
+        const isColored = value === true || value === 'true';
+        if (timeEl) timeEl.style.color = isColored ? 'var(--brand-color)' : '';
+        if (dateEl) dateEl.style.color = isColored ? 'var(--brand-color)' : '';
+        
+        // Also apply to "Websites I've Made" header
+        const sitesTitle = document.getElementById('sites-title') || document.querySelector('#sites h2') || Array.from(document.querySelectorAll('h2')).find(h => h.textContent.includes('Websites'));
+        if (sitesTitle) sitesTitle.style.color = isColored ? 'var(--brand-color)' : '';
+        
+        const toggle = document.getElementById('clock-color-toggle');
+        if (toggle) toggle.checked = isColored;
         break;
     }
   }
@@ -515,23 +770,34 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // WEATHER WIDGET
   // ------------------------------
+  let weatherDataCache = null;
+
   async function getWeatherData(lat, lon) {
+    if (!weatherWidget || !weatherInfo) return;
+
     try {
-      const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+      const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=temperature_2m,weathercode,is_day,relativehumidity_2m,apparent_temperature,precipitation_probability,uv_index,surface_pressure,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto`;
       const response = await fetch(apiUrl);
       const data = await response.json();
+      weatherDataCache = data;
 
       const { temperature, weathercode, is_day } = data.current_weather;
-      const { icon, description } = getWeatherDetails(weathercode, is_day);
+      const { icon, description, color } = getWeatherDetails(weathercode, is_day);
 
       weatherInfo.innerHTML = `
-        <div id="weather-icon"><i class="uil ${icon}"></i></div>
+        <div id="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
         <div>
           <div id="weather-temp">${Math.round(temperature)}°C</div>
           <div id="weather-desc">${description}</div>
         </div>
       `;
       weatherWidget.style.display = 'flex';
+      weatherWidget.style.cursor = 'pointer';
+      weatherWidget.style.background = 'rgba(0, 0, 0, 0.4)';
+      weatherWidget.style.backdropFilter = 'blur(4px)';
+      weatherWidget.style.padding = '5px 12px';
+      weatherWidget.style.borderRadius = '10px';
+      weatherWidget.style.border = '1px solid rgba(255,255,255,0.1)';
     } catch (err) {
       weatherError.textContent = "Could not fetch weather data.";
       weatherWidget.style.display = 'flex';
@@ -540,17 +806,250 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getWeatherDetails(code, isDay) {
     // From WMO Weather interpretation codes
-    if ([0, 1].includes(code)) return { icon: isDay ? 'uil-sun' : 'uil-moon', description: 'Clear sky' };
-    if ([2].includes(code)) return { icon: isDay ? 'uil-cloud-sun' : 'uil-cloud-moon', description: 'Partly cloudy' };
-    if ([3].includes(code)) return { icon: 'uil-cloud', description: 'Overcast' };
-    if ([45, 48].includes(code)) return { icon: 'uil-cloud-wind', description: 'Fog' };
-    if ([51, 53, 55, 56, 57].includes(code)) return { icon: 'uil-cloud-showers', description: 'Drizzle' };
-    if ([61, 63, 65, 66, 67].includes(code)) return { icon: 'uil-cloud-showers-heavy', description: 'Rain' };
-    if ([71, 73, 75, 77].includes(code)) return { icon: 'uil-snowflake', description: 'Snow' };
-    if ([80, 81, 82].includes(code)) return { icon: 'uil-cloud-rain', description: 'Rain showers' };
-    if ([85, 86].includes(code)) return { icon: 'uil-snowflake-alt', description: 'Snow showers' };
-    if ([95, 96, 99].includes(code)) return { icon: 'uil-thunderstorm', description: 'Thunderstorm' };
-    return { icon: 'uil-question-circle', description: 'Unknown' };
+    if ([0, 1].includes(code)) return { icon: isDay ? 'uil-sun' : 'uil-moon', description: 'Clear sky', color: isDay ? '#ffb74d' : '#90a4ae' };
+    if ([2].includes(code)) return { icon: isDay ? 'uil-cloud-sun' : 'uil-cloud-moon', description: 'Partly cloudy', color: isDay ? '#ffd54f' : '#b0bec5' };
+    if ([3].includes(code)) return { icon: 'uil-cloud', description: 'Overcast', color: '#b0bec5' };
+    if ([45, 48].includes(code)) return { icon: 'uil-cloud-wind', description: 'Fog', color: '#78909c' };
+    if ([51, 53, 55, 56, 57].includes(code)) return { icon: 'uil-cloud-showers', description: 'Drizzle', color: '#4fc3f7' };
+    if ([61, 63, 65, 66, 67].includes(code)) return { icon: 'uil-cloud-showers-heavy', description: 'Rain', color: '#29b6f6' };
+    if ([71, 73, 75, 77].includes(code)) return { icon: 'uil-snowflake', description: 'Snow', color: '#e1f5fe' };
+    if ([80, 81, 82].includes(code)) return { icon: 'uil-cloud-rain', description: 'Rain showers', color: '#4fc3f7' };
+    if ([85, 86].includes(code)) return { icon: 'uil-snowflake-alt', description: 'Snow showers', color: '#e1f5fe' };
+    if ([95, 96, 99].includes(code)) return { icon: 'uil-thunderstorm', description: 'Thunderstorm', color: '#ba68c8' };
+    return { icon: 'uil-question-circle', description: 'Unknown', color: '#ffffff' };
+  }
+
+  function createWeatherPanel() {
+    let panel = document.getElementById('weather-panel');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'weather-panel';
+      
+      // Inject styles for scrollbars and interactions
+      const style = document.createElement('style');
+      style.textContent = `
+        #weather-panel::-webkit-scrollbar { width: 6px; }
+        #weather-panel::-webkit-scrollbar-track { background: transparent; }
+        #weather-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        #weather-panel::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
+        .hourly-scroll::-webkit-scrollbar { height: 4px; }
+        .hourly-scroll::-webkit-scrollbar-track { background: transparent; }
+        .hourly-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+        .daily-row:hover { background: rgba(255,255,255,0.08) !important; transform: translateX(5px); }
+        .daily-row { transition: all 0.2s ease; }
+      `;
+      panel.appendChild(style);
+
+      panel.style.cssText = `
+        position: fixed; top: 0; right: -450px; width: 400px; height: 100%;
+        background: rgba(15, 15, 20, 0.5); backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border-left: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: -10px 0 30px rgba(0,0,0,0.5); z-index: 2000;
+        transition: right 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+        padding: 30px; overflow-y: auto;
+        color: #fff; display: flex; flex-direction: column; gap: 25px;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      `;
+      panel.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div>
+            <h2 style="margin: 0; font-size: 1.8rem; font-weight: 600; letter-spacing: -0.5px;">Weather</h2>
+            <div style="font-size: 0.9rem; opacity: 0.6; margin-top: 2px;">Local Forecast</div>
+          </div>
+          <button id="weather-close-btn" style="background: rgba(255,255,255,0.1); border: none; color: #fff; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s;"><i class="uil uil-times" style="font-size: 1.2rem;"></i></button>
+        </div>
+        <div id="weather-details-content" style="display: flex; flex-direction: column; gap: 25px;">Loading...</div>
+      `;
+      document.body.appendChild(panel);
+      
+      const closeBtn = document.getElementById('weather-close-btn');
+      closeBtn.addEventListener('mouseenter', () => closeBtn.style.background = 'rgba(255,255,255,0.2)');
+      closeBtn.addEventListener('mouseleave', () => closeBtn.style.background = 'rgba(255,255,255,0.1)');
+      closeBtn.addEventListener('click', () => {
+        panel.style.right = '-450px';
+      });
+
+      // Close when clicking outside
+      document.addEventListener('click', (e) => {
+        if (panel.style.right === '0px' && !panel.contains(e.target) && !weatherWidget.contains(e.target)) {
+          panel.style.right = '-450px';
+        }
+      });
+    }
+    return panel;
+  }
+
+  function showWeatherPanel() {
+    const panel = createWeatherPanel();
+    renderWeatherDetails();
+    panel.scrollTop = 0;
+    panel.style.right = '0px';
+  }
+
+  function renderWeatherDetails() {
+    const content = document.getElementById('weather-details-content');
+    if (!weatherDataCache || !content) return;
+    
+    const current = weatherDataCache.current_weather;
+    const hourly = weatherDataCache.hourly;
+    const daily = weatherDataCache.daily;
+    
+    const now = new Date();
+    let currentHourIndex = hourly.time.findIndex(t => new Date(t) >= now);
+    if (currentHourIndex === -1) currentHourIndex = 0;
+
+    const humidity = hourly.relativehumidity_2m[currentHourIndex];
+    const feelsLike = hourly.apparent_temperature[currentHourIndex];
+    const precip = hourly.precipitation_probability[currentHourIndex];
+    const uv = hourly.uv_index[currentHourIndex];
+    const pressure = hourly.surface_pressure[currentHourIndex];
+    const visibility = hourly.visibility[currentHourIndex];
+    
+    const timeOpts = currentSettings.timeFormat === '24' 
+      ? {hour: '2-digit', minute:'2-digit', hour12: false}
+      : {hour: 'numeric', minute:'2-digit', hour12: true};
+
+    const sunriseTime = new Date(daily.sunrise[0]).toLocaleTimeString([], timeOpts);
+    const sunsetTime = new Date(daily.sunset[0]).toLocaleTimeString([], timeOpts);
+
+    let html = '';
+    
+    // Current
+    const curDetails = getWeatherDetails(current.weathercode, current.is_day);
+    html += `
+      <div style="text-align: center; padding: 35px 20px; background: linear-gradient(180deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.01) 100%); border-radius: 24px; border: 1px solid rgba(255,255,255,0.08); position: relative; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+        <div style="position: absolute; top: -80px; right: -80px; width: 200px; height: 200px; background: ${curDetails.color}; filter: blur(100px); opacity: 0.15; border-radius: 50%;"></div>
+        
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; z-index: 1;">
+             <i class="uil ${curDetails.icon}" style="font-size: 5rem; filter: drop-shadow(0 0 30px rgba(0,0,0,0.3)); color: ${curDetails.color}; margin-bottom: 5px;"></i>
+             <div style="font-size: 5rem; font-weight: 800; letter-spacing: -3px; line-height: 1; text-shadow: 0 5px 20px rgba(0,0,0,0.3);">${Math.round(current.temperature)}°</div>
+             <div style="font-size: 1.4rem; font-weight: 500; opacity: 0.9; margin-top: 5px; letter-spacing: 0.5px;">${curDetails.description}</div>
+             <div style="font-size: 0.95rem; opacity: 0.6; margin-top: 5px; font-weight: 500;">Feels like ${Math.round(feelsLike)}°</div>
+        </div>
+        
+        <div style="margin-top: 30px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
+            <div class="weather-stat">
+                <span class="stat-label">Wind</span>
+                <span class="stat-value"><i class="uil uil-wind" style="color: #81c784;"></i> ${current.windspeed} <small>km/h</small></span>
+            </div>
+            <div class="weather-stat">
+                <span class="stat-label">Humidity</span>
+                <span class="stat-value"><i class="uil uil-tear" style="color: #4fc3f7;"></i> ${humidity}%</span>
+            </div>
+            <div class="weather-stat">
+                <span class="stat-label">Rain</span>
+                <span class="stat-value"><i class="uil uil-umbrella" style="color: #90a4ae;"></i> ${precip}%</span>
+            </div>
+            <div class="weather-stat">
+                <span class="stat-label">UV Index</span>
+                <span class="stat-value"><i class="uil uil-sun" style="color: #ffb74d;"></i> ${uv}</span>
+            </div>
+            <div class="weather-stat">
+                <span class="stat-label">Visibility</span>
+                <span class="stat-value"><i class="uil uil-eye" style="color: #e0e0e0;"></i> ${(visibility/1000).toFixed(1)} <small>km</small></span>
+            </div>
+            <div class="weather-stat">
+                <span class="stat-label">Pressure</span>
+                <span class="stat-value"><i class="uil uil-tachometer-fast-alt" style="color: #ba68c8;"></i> ${pressure} <small>hPa</small></span>
+            </div>
+        </div>
+      </div>
+      
+      <div style="display: flex; gap: 15px; margin-top: 5px;">
+        <div style="flex: 1; background: rgba(255,255,255,0.03); padding: 15px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; border: 1px solid rgba(255,255,255,0.05);">
+            <div style="display: flex; flex-direction: column;">
+                <span style="font-size: 0.8rem; opacity: 0.6;">Sunrise</span>
+                <span style="font-size: 1.1rem; font-weight: 600;">${sunriseTime}</span>
+            </div>
+            <i class="uil uil-sunset" style="font-size: 1.8rem; color: #ffb74d;"></i>
+        </div>
+        <div style="flex: 1; background: rgba(255,255,255,0.03); padding: 15px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; border: 1px solid rgba(255,255,255,0.05);">
+            <div style="display: flex; flex-direction: column;">
+                <span style="font-size: 0.8rem; opacity: 0.6;">Sunset</span>
+                <span style="font-size: 1.1rem; font-weight: 600;">${sunsetTime}</span>
+            </div>
+            <i class="uil uil-moonset" style="font-size: 1.8rem; color: #90a4ae;"></i>
+        </div>
+      </div>
+    `;
+    
+    // Hourly
+    html += `
+        <div>
+            <h3 style="margin: 0 0 20px 0; font-size: 0.9rem; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 1.5px;">Hourly</h3>
+            <div class="hourly-scroll" style="display: flex; overflow-x: auto; gap: 15px; padding-bottom: 10px; scroll-behavior: smooth;">
+    `;
+    
+    for(let i = currentHourIndex; i < currentHourIndex + 24 && i < hourly.time.length; i++) {
+      const time = new Date(hourly.time[i]);
+      const temp = hourly.temperature_2m[i];
+      const code = hourly.weathercode[i];
+      const isDay = hourly.is_day[i];
+      const precip = hourly.precipitation_probability[i];
+      const details = getWeatherDetails(code, isDay);
+      
+      let hourDisplay;
+      if (currentSettings.timeFormat === '24') {
+        hourDisplay = `${time.getHours().toString().padStart(2, '0')}:00`;
+      } else {
+        const h = time.getHours();
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        const h12 = h % 12 || 12;
+        hourDisplay = `${h12} ${ampm}`;
+      }
+
+      html += `
+        <div style="min-width: 65px; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+          <div style="font-size: 0.85rem; opacity: 0.5; font-weight: 500;">${hourDisplay}</div>
+          <div style="background: rgba(255,255,255,0.03); width: 55px; padding: 15px 0; border-radius: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid rgba(255,255,255,0.05);">
+              <i class="uil ${details.icon}" style="font-size: 1.5rem; color: ${details.color};"></i>
+              <div style="font-weight: 700; font-size: 1.1rem;">${Math.round(temp)}°</div>
+              <div style="font-size: 0.75rem; color: #4fc3f7; font-weight: 500; display: flex; align-items: center; gap: 1px; margin-top: 2px;" title="Chance of Rain">
+                <i class="uil uil-raindrops"></i> ${precip}%
+              </div>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div></div>`;
+    
+    // Daily
+    html += `
+        <div>
+            <h3 style="margin: 0 0 20px 0; font-size: 0.9rem; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 1.5px;">Forecast</h3>
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+    `;
+    
+    for(let i = 0; i < daily.time.length; i++) {
+      const date = new Date(daily.time[i]);
+      const max = daily.temperature_2m_max[i];
+      const min = daily.temperature_2m_min[i];
+      const code = daily.weathercode[i];
+      const precip = daily.precipitation_probability_max[i];
+      const details = getWeatherDetails(code, 1);
+      const dayName = date.toLocaleDateString('en-GB', { weekday: 'long' });
+      
+      html += `
+        <div class="daily-row" style="display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; background: rgba(255,255,255,0.02); border-radius: 18px; border: 1px solid rgba(255,255,255,0.03);">
+          <div style="width: 90px; font-weight: 600; font-size: 1rem;">${dayName}</div>
+          <div style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px;">
+            <i class="uil ${details.icon}" style="font-size: 1.4rem; color: ${details.color};"></i>
+          </div>
+          <div style="width: 70px; display: flex; align-items: center; justify-content: center; gap: 4px; opacity: 0.8;" title="Chance of Rain">
+            <i class="uil uil-raindrops" style="color: #4fc3f7;"></i>
+            <span style="font-size: 0.9rem; font-weight: 500;">${precip}%</span>
+          </div>
+          <div style="width: 80px; text-align: right;">
+            <span style="font-weight: 700; font-size: 1.1rem;">${Math.round(max)}°</span> 
+            <span style="opacity: 0.4; font-size: 1rem; margin-left: 8px;">${Math.round(min)}°</span>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div></div>`;
+    
+    content.innerHTML = html;
   }
 
   function getLocation() {
@@ -570,6 +1069,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  if (weatherWidget) {
+    weatherWidget.addEventListener('click', () => {
+      if (weatherDataCache) showWeatherPanel();
+    });
+  }
+
   // ------------------------------
   // RANDOM BACKGROUND
   // ------------------------------
@@ -587,8 +1092,18 @@ document.addEventListener('DOMContentLoaded', () => {
   // DRAGGABLE GRID
   // ------------------------------
   function initDraggableGrid() {
+    // Inject style for swap highlight
+    if (!document.getElementById('sortable-swap-style')) {
+      const style = document.createElement('style');
+      style.id = 'sortable-swap-style';
+      style.textContent = `.sortable-swap-highlight { box-shadow: inset 0 0 0 2px var(--brand-color, #fff); border-radius: 12px; }`;
+      document.head.appendChild(style);
+    }
+
     new Sortable(appsLoop, {
       animation: 150,
+      swap: true,
+      swapClass: 'sortable-swap-highlight',
       onEnd: (evt) => {
         const newOrder = Array.from(evt.to.children).map(item => item.dataset.id);
         
@@ -598,6 +1113,19 @@ document.addEventListener('DOMContentLoaded', () => {
         saveLinks();
       }
     });
+
+    if (sitesList) {
+      new Sortable(sitesList, {
+        animation: 150,
+        swap: true,
+        swapClass: 'sortable-swap-highlight',
+        onEnd: (evt) => {
+          const newOrder = Array.from(evt.to.children).map(item => item.dataset.id);
+          SITES.sort((a, b) => newOrder.indexOf(a.url) - newOrder.indexOf(b.url));
+          saveLinks();
+        }
+      });
+    }
   }
 
   // ------------------------------
@@ -715,35 +1243,102 @@ document.addEventListener('DOMContentLoaded', () => {
       aiChatMessages.innerHTML = '';
       aiChatMessages.classList.remove('ai-history-view');
       const currentConversation = this.chatHistories[this.currentChatIndex];
+      let hasMessages = false;
       if (currentConversation) {
         currentConversation.messages.forEach(msg => {
           if (msg.role !== 'system') {
             this.addMessage(msg.role, msg.parts[0].text);
+            hasMessages = true;
           }
         });
       }
+      
+      if (!hasMessages) {
+        const emptyState = document.createElement('div');
+        emptyState.className = 'ai-empty-state';
+        emptyState.textContent = 'What can I help with?';
+        emptyState.style.cssText = 'height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-sub, #888); font-size: 1.2rem; opacity: 0.7;';
+        aiChatMessages.appendChild(emptyState);
+      }
     },
     addMessage(role, content) {
+      const emptyState = aiChatMessages.querySelector('.ai-empty-state');
+      if (emptyState) emptyState.remove();
+
       const messageEl = document.createElement('div');
       messageEl.className = `chat-message ${role}`;
+      messageEl.style.position = 'relative';
+      
+      const contentEl = document.createElement('div');
+      contentEl.className = 'message-content';
+      messageEl.appendChild(contentEl);
+
+      // Add message copy button
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'message-actions';
+      actionsEl.style.cssText = 'display: flex; justify-content: flex-end; margin-top: 5px; opacity: 0; transition: opacity 0.2s;';
+      
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'copy-message-btn';
+      copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
+      copyBtn.title = 'Copy Message';
+      copyBtn.style.cssText = 'background: transparent; border: none; color: inherit; cursor: pointer; padding: 5px; opacity: 0.7;';
+      
+      copyBtn.addEventListener('click', () => {
+        const text = contentEl.dataset.rawContent || contentEl.innerText;
+        navigator.clipboard.writeText(text).then(() => {
+          const original = copyBtn.innerHTML;
+          copyBtn.innerHTML = '<i class="uil uil-check"></i>';
+          setTimeout(() => copyBtn.innerHTML = original, 2000);
+        });
+      });
+      
+      actionsEl.appendChild(copyBtn);
+      messageEl.appendChild(actionsEl);
+      
+      // Show actions on hover
+      messageEl.addEventListener('mouseenter', () => actionsEl.style.opacity = '1');
+      messageEl.addEventListener('mouseleave', () => actionsEl.style.opacity = '0');
+
+      aiChatMessages.appendChild(messageEl);
+      this.updateMessage(contentEl, content);
+      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+      
+      return contentEl;
+    },
+    updateMessage(messageEl, content) {
+      // Store raw content for copying
+      messageEl.dataset.rawContent = content;
 
       // Sanitize HTML tags first to prevent injection
       const sanitizedContent = content.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-      // Process for code blocks and paragraphs. This is more robust than a single replace.
-      const parts = sanitizedContent.split(/(```[\s\S]*?```)/g);
+      // Process for code blocks and paragraphs.
+      // Split by code blocks, capturing them. Handles unclosed blocks at end for typing effect.
+      const parts = sanitizedContent.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
       let finalHtml = '';
 
       parts.forEach(part => {
         if (part.startsWith('```')) {
-          // This is a code block part
-          const match = part.match(/```(\w*)\n([\s\S]*?)```/);
-          if (match) {
-            const lang = match[1] || 'plaintext';
-            const code = match[2].trim();
-            // Add the pre/code block without <br> tags
-            finalHtml += `<pre><code class="language-${lang}">${code}</code></pre>`;
+          // Extract language and code
+          let contentPart = part.substring(3); // Remove leading ```
+          if (contentPart.endsWith('```')) {
+            contentPart = contentPart.substring(0, contentPart.length - 3); // Remove trailing ```
           }
+          
+          let lang = 'plaintext';
+          const firstLineBreak = contentPart.indexOf('\n');
+          if (firstLineBreak > -1) {
+            const possibleLang = contentPart.substring(0, firstLineBreak).trim();
+            // Check if valid lang identifier (alphanumeric)
+            if (possibleLang && /^\w+$/.test(possibleLang)) {
+              lang = possibleLang;
+              contentPart = contentPart.substring(firstLineBreak + 1);
+            }
+          }
+          
+          // Add the pre/code block without <br> tags
+          finalHtml += `<div class="code-block-wrapper" style="position: relative;"><pre><code class="language-${lang}">${contentPart}</code></pre></div>`;
         } else {
           // This is a regular text part, replace newlines with <br>
           finalHtml += part.replace(/\n/g, '<br>');
@@ -752,18 +1347,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
       messageEl.innerHTML = finalHtml;
 
-      aiChatMessages.appendChild(messageEl);
-
       // Apply syntax highlighting to any new code blocks
       messageEl.querySelectorAll('pre code').forEach((block) => {
         hljs.highlightElement(block);
 
         // Add a copy button
         const pre = block.parentElement;
+        const wrapper = pre.parentElement;
         const copyBtn = document.createElement('button');
         copyBtn.className = 'copy-code-btn';
         copyBtn.textContent = 'Copy';
-        pre.appendChild(copyBtn);
+        
+        // Ensure button is positioned correctly at bottom right
+        copyBtn.style.position = 'absolute';
+        copyBtn.style.bottom = '10px';
+        copyBtn.style.right = '10px';
+        copyBtn.style.zIndex = '100';
+        copyBtn.style.padding = '6px 10px';
+        copyBtn.style.background = '#2d2d2d';
+        copyBtn.style.color = '#fff';
+        copyBtn.style.border = '1px solid #444';
+        copyBtn.style.borderRadius = '4px';
+        copyBtn.style.cursor = 'pointer';
+
+        if (wrapper && wrapper.classList.contains('code-block-wrapper')) {
+          wrapper.style.position = 'relative';
+          wrapper.appendChild(copyBtn);
+        } else {
+          pre.style.position = 'relative';
+          pre.appendChild(copyBtn);
+        }
 
         copyBtn.addEventListener('click', () => {
           navigator.clipboard.writeText(block.textContent).then(() => {
@@ -774,8 +1387,6 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         });
       });
-
-      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
     },
     async sendMessage(userInput) {
       const apiKey = currentSettings.geminiApiKey;
@@ -822,9 +1433,25 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = await response.json();
         const assistantReply = data.candidates[0].content.parts[0].text;
 
-        this.addMessage('assistant', assistantReply);
-        this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
-        this.saveHistories();
+        // Create message element for typing effect
+        const contentEl = this.addMessage('assistant', '');
+
+        // Simulate typing
+        let i = 0;
+        const typeWriter = () => {
+          if (i < assistantReply.length) {
+            const chunk = assistantReply.slice(0, i + 3); // Type 3 chars at a time
+            i += 3;
+            this.updateMessage(contentEl, chunk);
+            aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+            setTimeout(typeWriter, 10);
+          } else {
+            this.updateMessage(contentEl, assistantReply);
+            this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
+            this.saveHistories();
+          }
+        };
+        typeWriter();
 
       } catch (error) {
         this.addMessage('error', `Error: ${error.message}`);
