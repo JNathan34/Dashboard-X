@@ -123,6 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let currentSettings = {};
   let suggestionIndex = -1;
+  let editingState = { type: null, index: -1 };
 
   // ------------------------------
   // CLOCK & DATE
@@ -298,6 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="item-sub">${app.url} | ${app.icon}</div>
         </div>
         <div class="management-item-actions">
+          <button onclick="editLink('app', ${index})"><i class="uil uil-pen"></i></button>
           <button onclick="deleteLink('app', ${index})"><i class="uil uil-trash-alt"></i></button>
         </div>
       `;
@@ -314,6 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="item-sub">${site.url}</div>
         </div>
         <div class="management-item-actions">
+          <button onclick="editLink('site', ${index})"><i class="uil uil-pen"></i></button>
           <button onclick="deleteLink('site', ${index})"><i class="uil uil-trash-alt"></i></button>
         </div>
       `;
@@ -322,6 +325,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   window.deleteLink = (type, index) => {
+    // Reset edit state if deleting to prevent conflicts
+    editingState = { type: null, index: -1 };
+    if (type === 'app') addNewAppBtn.innerHTML = '<i class="uil uil-plus"></i> Add';
+    else addNewSiteBtn.innerHTML = '<i class="uil uil-plus"></i> Add';
+
     if (type === 'app') {
       APPS.splice(index, 1);
     } else if (type === 'site') {
@@ -329,6 +337,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     saveLinks();
     rerenderAllLinks();
+  };
+
+  window.editLink = (type, index) => {
+    editingState = { type, index };
+    if (type === 'app') {
+      const app = APPS[index];
+      newAppNameInput.value = app.name;
+      newAppUrlInput.value = app.url;
+      newAppIconInput.value = app.icon;
+      addNewAppBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+    } else if (type === 'site') {
+      const site = SITES[index];
+      newSiteNameInput.value = site.name;
+      newSiteUrlInput.value = site.url;
+      addNewSiteBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+    }
   };
 
   function rerenderAllLinks() {
@@ -342,7 +366,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const url = newAppUrlInput.value.trim();
     const icon = newAppIconInput.value.trim();
     if (name && url && icon) {
-      APPS.push({ id: `app-${Date.now()}`, name, url, icon });
+      if (editingState.type === 'app' && editingState.index !== -1) {
+        APPS[editingState.index] = { ...APPS[editingState.index], name, url, icon };
+        editingState = { type: null, index: -1 };
+        addNewAppBtn.innerHTML = '<i class="uil uil-plus"></i> Add';
+      } else {
+        APPS.push({ id: `app-${Date.now()}`, name, url, icon });
+      }
       saveLinks();
       rerenderAllLinks();
       newAppNameInput.value = '';
@@ -357,7 +387,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const name = newSiteNameInput.value.trim();
     const url = newSiteUrlInput.value.trim();
     if (name && url) {
-      SITES.push({ name, url });
+      if (editingState.type === 'site' && editingState.index !== -1) {
+        SITES[editingState.index] = { ...SITES[editingState.index], name, url };
+        editingState = { type: null, index: -1 };
+        addNewSiteBtn.innerHTML = '<i class="uil uil-plus"></i> Add';
+      } else {
+        SITES.push({ name, url });
+      }
       saveLinks();
       rerenderAllLinks();
       newSiteNameInput.value = '';
