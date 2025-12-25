@@ -90,29 +90,10 @@
         <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05">
       </div>
 
-      <div class="settings-section">
-        <h3>Backup & Restore</h3>
-        <div class="button-group">
-          <button id="export-settings-btn" class="settings-btn">Export</button>
-          <label for="import-settings-input" class="settings-btn">Import</label>
-          <input type="file" id="import-settings-input" accept=".json" style="display: none;">
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h3>Clear Data</h3>
-        <button id="delete-all-chats-btn" class="settings-btn danger-btn">Delete All Chats</button>
-      </div>
-
+      <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
       <div class="settings-section">
         <h3>App Icon Size</h3>
         <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
-      </div>
-
-      <div class="settings-section">
-        <h3>Google Gemini API Key</h3>
-        <input type="password" id="openai-api-key" class="settings-input" placeholder="AIzaSy...">
-        <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google.</p>
       </div>
 
       <div class="settings-section">
@@ -126,6 +107,7 @@
           <input type="text" id="new-app-icon" placeholder="Icon (e.g., uil-youtube)" class="settings-input">
           <button id="add-new-app-btn" class="settings-btn">Add App</button>
         </div>
+        <p class="settings-subtitle" style="margin-top: 10px;">Find icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>. Copy the text inside the quotes (e.g. from <code>&lt;i class="<span style="color: var(--brand-color); font-weight: bold;">uil-youtube</span>"&gt;&lt;/i&gt;</code>) and paste it in the Icon field.</p>
       </div>
 
       <div class="settings-section">
@@ -139,6 +121,24 @@
           <button id="add-new-site-btn" class="settings-btn">Add Site</button>
         </div>
       </div>
+
+      <div class="settings-section">
+        <h3>Google Gemini API Key</h3>
+        <input type="password" id="openai-api-key" class="settings-input" placeholder="AIzaSy...">
+        <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
+      </div>
+
+      <div class="settings-section">
+        <h3>Backup & Restore</h3>
+        <div class="button-group">
+          <button id="export-settings-btn" class="settings-btn">Export</button>
+          <label for="import-settings-input" class="settings-btn">Import</label>
+          <input type="file" id="import-settings-input" accept=".json" style="display: none;">
+        </div>
+      </div>
+
+      <!-- Hidden button for JS to pick up and move to the interface row -->
+      <button id="delete-all-chats-btn" style="display: none;">Delete All Chats</button>
 
       <button id="settings-close-btn">Close</button>
     </div>
