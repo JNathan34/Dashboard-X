@@ -10,29 +10,11 @@ const DEFAULTS = {
     { id: 'app-1', name: "YouTube", url: "https://www.youtube.com/", icon: "uil-youtube" },
     { id: 'app-2', name: "Facebook", url: "https://www.facebook.com/", icon: "uil-facebook-f" },
     { id: 'app-3', name: "Amazon", url: "https://www.amazon.co.uk/", icon: "uil-amazon" },
-    { id: 'app-4', name: "ChatGPT", url: "https://chat.openai.com/", icon: "uil-robot" },
     { id: 'app-5', name: "eBay", url: "https://www.ebay.co.uk/", icon: "uil-shopping-bag" },
-    { id: 'app-6', name: "Plex", url: "https://plex.movierequest.work", icon: "uil-play-circle" },
     { id: 'app-7', name: "Gmail", url: "https://mail.google.com/", icon: "uil-envelope" },
-    { id: 'app-8', name: "Overseerr", url: "https://overseerr.movierequest.work", icon: "uil-video" },
-    { id: 'app-9', name: "Google Home", url: "https://home.google.com", icon: "uil-house-user" },
-    { id: 'app-10', name: "Reddit", url: "https://www.reddit.com/", icon: "uil-reddit-alien-alt" },
-    { id: 'app-11', name: "Outlook", url: "https://outlook.office.com", icon: "uil-envelope-add" },
-    { id: 'app-12', name: "DCG", url: "https://my.dcg.ac.uk/dashboard/home", icon: "uil-university" },
-    { id: 'app-13', name: "Immich", url: "https://immich.movierequest.work", icon: "uil-image" },
-    { id: 'app-14', name: "Cloudflare", url: "https://dash.cloudflare.com", icon: "uil-cloud-computing" },
-    { id: 'app-15', name: "GitHub", url: "https://github.com/", icon: "uil-github" },
-    { id: 'app-16', name: "Tautulli", url: "https://tautulli.movierequest.work", icon: "uil-chart-line" },
   ],
   SITES: [
-    { name: "plexpoint.pages.dev", url: "https://plexpoint.pages.dev" },
-    { name: "pro-games.pages.dev", url: "https://pro-games.pages.dev" },
-    { name: "fitlifepro.pages.dev", url: "https://fitlifepro.pages.dev" },
-    { name: "sweetshop.pages.dev", url: "https://sweetshop.pages.dev" },
-    { name: "mobilerepairs.pages.dev", url: "https://mobilerepairs.pages.dev" },
-    { name: "customcomputing.pages.dev", url: "https://customcomputing.pages.dev" },
-    { name: "jacobport.pages.dev", url: "https://jacobport.pages.dev" },
-    { name: "anathanbrickwork.pages.dev", url: "https://anathanbrickwork.pages.dev" },
+    // Default sites removed
   ],
   BACKGROUND_IMAGES: [
     "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=80",
@@ -94,7 +76,9 @@ const CONFIG = {
     // Layout is now simpler, AI chat is nested within Apps
     layout: [],
     timeFormat: '12',
-    clockColor: false
+    clockColor: false,
+    centerApps: false,
+    gridColumns: 4
   }
 };
 
@@ -564,9 +548,9 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `;
 
-      // 2. Combined Row: Icon Size | Delete Data | Color Clock
-      const rowContainer = document.createElement('div');
-      rowContainer.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
+      // 2. Row 1: Sliders (Icon Size | Grid Cols)
+      const slidersRow = document.createElement('div');
+      slidersRow.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
 
       // Icon Size
       const sliderGroup = document.createElement('div');
@@ -575,12 +559,32 @@ document.addEventListener('DOMContentLoaded', () => {
       iconSizeSlider.style.width = '100%';
       iconSizeSlider.style.accentColor = 'var(--brand-color)';
       sliderGroup.appendChild(iconSizeSlider);
-      rowContainer.appendChild(sliderGroup);
+      slidersRow.appendChild(sliderGroup);
 
       // Separator
       const sep1 = document.createElement('div');
       sep1.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      rowContainer.appendChild(sep1);
+      slidersRow.appendChild(sep1);
+
+      // Grid Columns
+      const gridGroup = document.createElement('div');
+      gridGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
+      gridGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Grid Cols</label>';
+      const gridSlider = document.createElement('input');
+      gridSlider.type = 'range';
+      gridSlider.min = '2';
+      gridSlider.max = '10';
+      gridSlider.step = '1';
+      gridSlider.value = currentSettings.gridColumns || 4;
+      gridSlider.style.width = '100%';
+      gridSlider.style.accentColor = 'var(--brand-color)';
+      gridSlider.addEventListener('input', (e) => updateSetting('gridColumns', e.target.value));
+      gridGroup.appendChild(gridSlider);
+      slidersRow.appendChild(gridGroup);
+
+      // 3. Row 2: Toggles & Actions (Chats | Center Apps | Color Clock)
+      const togglesRow = document.createElement('div');
+      togglesRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 10px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
 
       // Delete Chats
       if (deleteAllChatsBtn) {
@@ -593,13 +597,30 @@ document.addEventListener('DOMContentLoaded', () => {
         deleteAllChatsBtn.onmouseover = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.2)';
         deleteAllChatsBtn.onmouseout = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.1)';
         deleteGroup.appendChild(deleteAllChatsBtn);
-        rowContainer.appendChild(deleteGroup);
+        togglesRow.appendChild(deleteGroup);
         
         // Separator 2
         const sep2 = document.createElement('div');
         sep2.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-        rowContainer.appendChild(sep2);
+        togglesRow.appendChild(sep2);
       }
+
+      // Center Apps Toggle
+      const centerAppsGroup = document.createElement('div');
+      centerAppsGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
+      centerAppsGroup.innerHTML = `
+        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Center Apps</label>
+        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
+            <input type="checkbox" id="center-apps-toggle" style="opacity: 0; width: 0; height: 0;">
+            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
+        </label>
+      `;
+      togglesRow.appendChild(centerAppsGroup);
+
+      // Separator 3
+      const sep3 = document.createElement('div');
+      sep3.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
+      togglesRow.appendChild(sep3);
 
       // Color Clock
       const clockGroup = document.createElement('div');
@@ -611,20 +632,22 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
         </label>
         <style>
-            #clock-color-toggle:checked + .slider { background-color: var(--brand-color); }
-            #clock-color-toggle:checked + .slider:before { transform: translateX(20px); }
+            #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider { background-color: var(--brand-color); }
+            #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before { transform: translateX(20px); }
             .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
         </style>
       `;
-      rowContainer.appendChild(clockGroup);
+      togglesRow.appendChild(clockGroup);
 
       // Insert new elements and hide old slider parent
       originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
-      timeFormatWrapper.insertAdjacentElement('afterend', rowContainer);
+      timeFormatWrapper.insertAdjacentElement('afterend', slidersRow);
+      slidersRow.insertAdjacentElement('afterend', togglesRow);
       originalSliderParent.style.display = 'none';
 
       document.getElementById('tf-12').addEventListener('click', () => updateSetting('timeFormat', '12'));
       document.getElementById('tf-24').addEventListener('click', () => updateSetting('timeFormat', '24'));
+      document.getElementById('center-apps-toggle').addEventListener('change', (e) => updateSetting('centerApps', e.target.checked));
       
       document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
       
@@ -635,6 +658,8 @@ document.addEventListener('DOMContentLoaded', () => {
     applySetting('brandColor', currentSettings.brandColor);
     applySetting('background', currentSettings.background);
     applySetting('clockColor', currentSettings.clockColor);
+    applySetting('centerApps', currentSettings.centerApps);
+    applySetting('gridColumns', currentSettings.gridColumns);
   }
 
   function updateSetting(key, value) {
@@ -709,6 +734,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const toggle = document.getElementById('clock-color-toggle');
         if (toggle) toggle.checked = isColored;
         break;
+      case 'centerApps':
+        const container = document.getElementById('container');
+        if (container) {
+          if (value === true || value === 'true') container.classList.add('centered-layout');
+          else container.classList.remove('centered-layout');
+        }
+        const centerToggle = document.getElementById('center-apps-toggle');
+        if (centerToggle) centerToggle.checked = (value === true || value === 'true');
+        break;
+      case 'gridColumns':
+        root.style.setProperty('--grid-columns', value);
+        break;
     }
   }
 
@@ -732,7 +769,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const settingsToExport = {
       settings: currentSettings,
       apps: APPS,
-      sites: SITES
+      sites: SITES,
+      chatHistory: AI_Chat.chatHistories
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(settingsToExport, null, 2));
     const downloadAnchorNode = document.createElement('a');
@@ -752,11 +790,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const imported = JSON.parse(e.target.result);
         if (imported.settings) {
           Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
-            if (imported.settings[key]) updateSetting(key, imported.settings[key]);
+            if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
           });
         }
         if (imported.apps) APPS = imported.apps;
         if (imported.sites) SITES = imported.sites;
+        if (imported.chatHistory) {
+          AI_Chat.chatHistories = imported.chatHistory;
+          AI_Chat.saveHistories();
+          // Reset to the latest chat
+          AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
+          if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
+        }
         saveLinks();
         rerenderAllLinks();
       } catch (err) {
@@ -1391,7 +1436,13 @@ document.addEventListener('DOMContentLoaded', () => {
     async sendMessage(userInput) {
       const apiKey = currentSettings.geminiApiKey;
       if (!apiKey) {
-        this.addMessage('error', 'Google Gemini API key is not set. Please add it in the settings.');
+        const errorEl = this.addMessage('error', 'Google Gemini API key is not set. Please add it in the settings.');
+        const link = document.createElement('a');
+        link.href = 'https://aistudio.google.com/app/api-keys';
+        link.target = '_blank';
+        link.textContent = 'Get API Key';
+        link.style.cssText = 'color: inherit; text-decoration: underline; margin-left: 5px; font-weight: bold;';
+        errorEl.appendChild(link);
         return;
       }
 
