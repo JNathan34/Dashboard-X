@@ -7,6 +7,7 @@
   --white: #ffffff;
   --sub: #d3d3d3;
   --brand-color: #5e81ff;
+  --grid-columns: 4;
 }
 
 /* GLOBAL RESET */
@@ -120,7 +121,7 @@ a {
 /* APP GRID */
 #apps-loop {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(var(--grid-columns), 1fr);
   gap: 20px;
 }
 
@@ -255,6 +256,16 @@ a {
   grid-template-columns: repeat(2, 1fr);
   gap: 2rem;
   align-items: start;
+}
+
+/* Centered Layout Mode (Replaces Websites section) */
+#container.centered-layout {
+  grid-template-columns: 1fr;
+  max-width: 1000px;
+}
+
+#container.centered-layout #sites {
+  display: none;
 }
 
 /* Time + Date */
