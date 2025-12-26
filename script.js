@@ -79,6 +79,11 @@ const CONFIG = {
     clockColor: false,
     centerApps: false,
     gridColumns: 4
+  },
+  // Google Cloud Configuration
+  GOOGLE: {
+    CLIENT_ID: '660239609424-15b3r6pt9mjejffj9roao9l44as08bk1.apps.googleusercontent.com', // Enter your Client ID here (e.g., "123...apps.googleusercontent.com")
+    API_KEY: ''    // Enter your API Key here
   }
 };
 
@@ -124,6 +129,175 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentSettings = {};
   let suggestionIndex = -1;
   let editingState = { type: null, index: -1 };
+
+  // ------------------------------
+  // CLOUD SYNC MANAGER (Google Drive)
+  // ------------------------------
+  const CloudManager = {
+    tokenClient: null,
+    accessToken: null,
+    saveFileId: null,
+    saveTimeout: null,
+    isRestoring: false,
+    statusEl: null,
+    btnEl: null,
+
+    init() {
+      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
+
+      // Load Google Scripts dynamically
+      const scriptApi = document.createElement('script');
+      scriptApi.src = "https://apis.google.com/js/api.js";
+      scriptApi.onload = () => gapi.load('client', this.initGapiClient.bind(this));
+      document.head.appendChild(scriptApi);
+
+      const scriptGsi = document.createElement('script');
+      scriptGsi.src = "https://accounts.google.com/gsi/client";
+      scriptGsi.onload = this.initGsiClient.bind(this);
+      document.head.appendChild(scriptGsi);
+    },
+
+    async initGapiClient() {
+      await gapi.client.init({
+        apiKey: CONFIG.GOOGLE.API_KEY,
+        discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+      });
+    },
+
+    initGsiClient() {
+      this.tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CONFIG.GOOGLE.CLIENT_ID,
+        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile',
+        callback: (resp) => {
+          if (resp.error) return;
+          this.accessToken = resp.access_token;
+          // Set token for gapi calls so syncFromCloud works
+          if (gapi.client) gapi.client.setToken(resp);
+          this.fetchUserInfo();
+          this.syncFromCloud();
+        },
+      });
+    },
+
+    handleAuthClick() {
+      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) {
+        return alert("Google API Configuration missing. Please enter your CLIENT_ID and API_KEY in the script.js file.");
+      }
+      if (!this.tokenClient) {
+        return alert("Google Services are still loading or failed to load. Check the browser console for errors.");
+      }
+
+      if (this.accessToken) {
+        // Sign Out
+        google.accounts.oauth2.revoke(this.accessToken);
+        if (gapi.client) gapi.client.setToken(null);
+        this.accessToken = null;
+        this.saveFileId = null;
+        this.updateUI(false);
+      } else {
+        // Sign In
+        this.tokenClient.requestAccessToken({prompt: 'consent'});
+      }
+    },
+
+    async fetchUserInfo() {
+      try {
+        const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { 'Authorization': `Bearer ${this.accessToken}` }
+        });
+        const data = await res.json();
+        this.updateUI(true, data);
+      } catch (e) {
+        console.error('User Info Error:', e);
+        this.updateUI(true); // Fallback to simple connected state
+      }
+    },
+
+    updateUI(isSignedIn, user = null) {
+      if (this.statusEl) {
+        if (isSignedIn && user) {
+          this.statusEl.innerHTML = `<div style="display:flex;align-items:center;gap:6px;"><img src="${user.picture}" style="width:20px;height:20px;border-radius:50%;"> ${user.given_name}</div>`;
+        } else {
+          this.statusEl.textContent = isSignedIn ? 'Connected' : 'Not connected';
+        }
+      }
+      if (this.btnEl) {
+        this.btnEl.innerHTML = isSignedIn 
+          ? '<i class="uil uil-signout"></i> Sign Out' 
+          : '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="16" height="16"> Sign in with Google';
+      }
+    },
+
+    scheduleSave() {
+      if (!this.accessToken || this.isRestoring) return;
+      if (this.statusEl) this.statusEl.textContent = 'Syncing...';
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout = setTimeout(() => this.saveToCloud(), 2000); // Debounce 2s
+    },
+
+    async saveToCloud() {
+      try {
+        const data = {
+          settings: currentSettings,
+          apps: APPS,
+          sites: SITES,
+          chatHistory: AI_Chat.chatHistories,
+          timestamp: Date.now()
+        };
+        
+        const fileContent = JSON.stringify(data);
+        const file = new Blob([fileContent], {type: 'application/json'});
+        const metadata = {
+          name: 'dashboard_save.json',
+          mimeType: 'application/json',
+          parents: ['appDataFolder']
+        };
+
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));
+        form.append('file', file);
+
+        const method = this.saveFileId ? 'PATCH' : 'POST';
+        const url = `https://www.googleapis.com/upload/drive/v3/files/${this.saveFileId || ''}?uploadType=multipart`;
+
+        await fetch(url, {
+          method: method,
+          headers: new Headers({ 'Authorization': 'Bearer ' + this.accessToken }),
+          body: form
+        }).then(res => res.json()).then(val => {
+          if (!this.saveFileId && val.id) this.saveFileId = val.id;
+          if (this.statusEl) this.statusEl.textContent = 'Saved to Cloud';
+        });
+      } catch (e) {
+        console.error('Cloud Save Error:', e);
+        if (this.statusEl) this.statusEl.textContent = 'Save Failed';
+      }
+    },
+
+    async syncFromCloud() {
+      if (this.statusEl) this.statusEl.textContent = 'Checking Cloud...';
+      try {
+        const response = await gapi.client.drive.files.list({
+          q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
+          fields: 'files(id, name)'
+        });
+        const files = response.result.files;
+        if (files && files.length > 0) {
+          this.saveFileId = files[0].id;
+          const fileRes = await gapi.client.drive.files.get({ fileId: this.saveFileId, alt: 'media' });
+          this.isRestoring = true;
+          applySettingsData(fileRes.result);
+          this.isRestoring = false;
+          if (this.statusEl) this.statusEl.textContent = 'Synced';
+        } else {
+          if (this.statusEl) this.statusEl.textContent = 'No cloud save found';
+        }
+      } catch (e) {
+        console.error('Cloud Load Error:', e);
+        if (this.statusEl) this.statusEl.textContent = 'Sync Error';
+      }
+    }
+  };
 
   // ------------------------------
   // CLOCK & DATE
@@ -406,6 +580,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function saveLinks() {
     localStorage.setItem('dashboard_apps', JSON.stringify(APPS));
     localStorage.setItem('dashboard_sites', JSON.stringify(SITES));
+    CloudManager.scheduleSave();
   }
 
   function loadLinks() {
@@ -566,6 +741,23 @@ document.addEventListener('DOMContentLoaded', () => {
     exportSettingsBtn.addEventListener('click', exportSettings);
     deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
     importSettingsInput.addEventListener('change', importSettings);
+
+    // Inject Cloud Sync UI
+    if (exportSettingsBtn && exportSettingsBtn.parentNode) {
+      const cloudSection = document.createElement('div');
+      cloudSection.style.cssText = 'margin-bottom: 20px; padding: 15px; background: rgba(255,255,255,0.05); border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);';
+      cloudSection.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <label style="font-weight:600; display:flex; align-items:center; gap:8px;"><i class="uil uil-cloud-upload"></i> Cloud Sync</label>
+          <div id="cloud-status" style="font-size:0.8rem; opacity:0.7;">Not connected</div>
+        </div>
+        <button id="cloud-auth-btn" style="width:100%; padding:8px; background:#fff; color:#333; border:none; border-radius:6px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;"><img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="16" height="16"> Sign in with Google</button>
+      `;
+      exportSettingsBtn.parentNode.insertBefore(cloudSection, exportSettingsBtn);
+      CloudManager.statusEl = document.getElementById('cloud-status');
+      CloudManager.btnEl = document.getElementById('cloud-auth-btn');
+      CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
+    }
 
     // Inject Time Format Toggle
     if (iconSizeSlider && iconSizeSlider.parentElement) {
@@ -799,6 +991,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function saveAllSettings() {
     localStorage.setItem('dashboard_settings', JSON.stringify(currentSettings));
+    CloudManager.scheduleSave();
   }
 
   function exportSettings() {
@@ -816,6 +1009,25 @@ document.addEventListener('DOMContentLoaded', () => {
     downloadAnchorNode.click();
     downloadAnchorNode.remove();
   }
+  
+  function applySettingsData(imported) {
+    if (imported.settings) {
+      Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
+        if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
+      });
+    }
+    if (imported.apps) APPS = imported.apps;
+    if (imported.sites) SITES = imported.sites;
+    if (imported.chatHistory) {
+      AI_Chat.chatHistories = imported.chatHistory;
+      AI_Chat.saveHistories();
+      // Reset to the latest chat
+      AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
+      if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
+    }
+    saveLinks();
+    rerenderAllLinks();
+  }
 
   function importSettings(event) {
     const file = event.target.files[0];
@@ -824,22 +1036,7 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = (e) => {
       try {
         const imported = JSON.parse(e.target.result);
-        if (imported.settings) {
-          Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
-            if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
-          });
-        }
-        if (imported.apps) APPS = imported.apps;
-        if (imported.sites) SITES = imported.sites;
-        if (imported.chatHistory) {
-          AI_Chat.chatHistories = imported.chatHistory;
-          AI_Chat.saveHistories();
-          // Reset to the latest chat
-          AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
-          if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
-        }
-        saveLinks();
-        rerenderAllLinks();
+        applySettingsData(imported);
       } catch (err) {
         alert('Error: Invalid settings file.');
       }
@@ -1244,6 +1441,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     saveHistories() {
       localStorage.setItem('dashboard_chat_histories', JSON.stringify(this.chatHistories));
+      CloudManager.scheduleSave();
     },
     startNewChat() {
       const newConversation = {
@@ -1647,6 +1845,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderDashboardLayout();
   getLocation();
   setupSettings();
+  CloudManager.init();
 
   // Focus the search bar on load
   searchInput.focus();
