@@ -141,6 +141,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isRestoring: false,
     statusEl: null,
     btnEl: null,
+    userCardEl: null,
 
     init() {
       if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
@@ -187,7 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initGsiClient() {
       this.tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CONFIG.GOOGLE.CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile',
+        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
         callback: (resp) => {
           if (resp.error) return;
           this.accessToken = resp.access_token;
@@ -243,24 +244,40 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     updateUI(isSignedIn, user = null) {
+      // Update Status Text
       if (this.statusEl) {
+         this.statusEl.textContent = isSignedIn ? 'Account connected' : 'Sync settings across devices';
+         this.statusEl.style.color = isSignedIn ? '#81c784' : '';
+         this.statusEl.style.opacity = isSignedIn ? '1' : '0.6';
+      }
+
+      // Update User Card in Settings
+      if (this.userCardEl) {
         if (isSignedIn && user) {
-          this.statusEl.innerHTML = `<div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.1);padding:4px 10px 4px 4px;border-radius:20px;"><img src="${user.picture}" style="width:20px;height:20px;border-radius:50%;"> ${user.given_name}</div>`;
+            this.userCardEl.style.display = 'flex';
+            this.userCardEl.innerHTML = `
+                <img src="${user.picture}" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.1);">
+                <div style="overflow: hidden; display: flex; flex-direction: column; justify-content: center;">
+                    <div style="font-weight: 600; font-size: 0.95rem; color: #fff;">${user.name}</div>
+                    <div style="font-size: 0.8rem; opacity: 0.6;">${user.email}</div>
+                </div>
+            `;
         } else {
-          this.statusEl.textContent = isSignedIn ? 'Connected' : 'Not connected';
+            this.userCardEl.style.display = 'none';
         }
       }
+
       if (this.btnEl) {
         if (isSignedIn) {
           this.btnEl.innerHTML = '<i class="uil uil-signout"></i> Sign Out';
-          this.btnEl.style.background = 'rgba(255, 59, 48, 0.15)';
+          this.btnEl.style.background = 'rgba(255, 59, 48, 0.1)';
           this.btnEl.style.color = '#ff453a';
-          this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.3)';
+          this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.2)';
         } else {
           this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> Sign in with Google';
-          this.btnEl.style.background = 'rgba(255,255,255,0.1)';
-          this.btnEl.style.color = '#fff';
-          this.btnEl.style.border = '1px solid rgba(255,255,255,0.1)';
+          this.btnEl.style.background = '#fff';
+          this.btnEl.style.color = '#1f1f1f';
+          this.btnEl.style.border = 'none';
         }
       }
       
@@ -845,16 +862,29 @@ document.addEventListener('DOMContentLoaded', () => {
       cloudSection.style.cssText = 'margin-bottom: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 15px;';
       cloudSection.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <label style="font-weight:500; font-size: 0.9rem; display:flex; align-items:center; gap:10px; opacity: 0.9;"><i class="uil uil-cloud-upload" style="font-size: 1.1rem;"></i> Cloud Sync</label>
-          <div id="cloud-status" style="font-size:0.8rem; opacity:0.6; font-weight: 500;">Not connected</div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(66, 133, 244, 0.1); display: flex; align-items: center; justify-content: center; color: #4285f4; border: 1px solid rgba(66, 133, 244, 0.2);">
+                <i class="uil uil-cloud-check" style="font-size: 1.5rem;"></i>
+            </div>
+            <div>
+                <div style="font-weight:600; font-size: 1rem; color: #fff;">Google Cloud</div>
+                <div id="cloud-status-text" style="font-size: 0.8rem; opacity: 0.6;">Sync settings across devices</div>
+            </div>
+          </div>
         </div>
-        <button id="cloud-auth-btn" style="width:100%; padding:10px 15px; background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; font-weight:500; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
+        
+        <div id="cloud-user-card" style="display:none; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; align-items: center; gap: 12px; border: 1px solid rgba(255,255,255,0.05);">
+            <!-- Injected via JS -->
+        </div>
+
+        <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
             <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> 
             <span>Sign in with Google</span>
         </button>
       `;
       exportSettingsBtn.parentNode.insertBefore(cloudSection, exportSettingsBtn);
-      CloudManager.statusEl = document.getElementById('cloud-status');
+      CloudManager.statusEl = document.getElementById('cloud-status-text');
+      CloudManager.userCardEl = document.getElementById('cloud-user-card');
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
       
