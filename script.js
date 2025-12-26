@@ -378,9 +378,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const file = new Blob([fileContent], {type: 'application/json'});
         const metadata = {
           name: 'dashboard_save.json',
-          mimeType: 'application/json',
-          parents: ['appDataFolder']
+          mimeType: 'application/json'
         };
+
+        if (!this.saveFileId) {
+          metadata.parents = ['appDataFolder'];
+        }
 
         const form = new FormData();
         form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));
