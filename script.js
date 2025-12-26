@@ -145,10 +145,26 @@ document.addEventListener('DOMContentLoaded', () => {
     init() {
       if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
 
+      // Check for stored token
+      const storedToken = localStorage.getItem('google_access_token');
+      const storedExpiry = localStorage.getItem('google_token_expiry');
+      if (storedToken && storedExpiry && Date.now() < parseInt(storedExpiry)) {
+        this.accessToken = storedToken;
+      }
+      
+      // Render default/guest state initially
+      this.renderProfilePic(false);
+
       // Load Google Scripts dynamically
       const scriptApi = document.createElement('script');
       scriptApi.src = "https://apis.google.com/js/api.js";
-      scriptApi.onload = () => gapi.load('client', this.initGapiClient.bind(this));
+      scriptApi.onload = () => gapi.load('client', async () => {
+        await this.initGapiClient();
+        if (this.accessToken) {
+            gapi.client.setToken({ access_token: this.accessToken });
+            this.fetchUserInfo();
+        }
+      });
       document.head.appendChild(scriptApi);
 
       const scriptGsi = document.createElement('script');
@@ -158,10 +174,14 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async initGapiClient() {
-      await gapi.client.init({
-        apiKey: CONFIG.GOOGLE.API_KEY,
-        discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
-      });
+      try {
+        await gapi.client.init({
+          apiKey: CONFIG.GOOGLE.API_KEY,
+          discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+        });
+      } catch (e) {
+        console.error('GAPI Init Error:', e);
+      }
     },
 
     initGsiClient() {
@@ -171,10 +191,15 @@ document.addEventListener('DOMContentLoaded', () => {
         callback: (resp) => {
           if (resp.error) return;
           this.accessToken = resp.access_token;
+          
+          // Save persistence
+          const expiry = Date.now() + (resp.expires_in * 1000);
+          localStorage.setItem('google_access_token', resp.access_token);
+          localStorage.setItem('google_token_expiry', expiry);
+
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
           this.fetchUserInfo();
-          this.syncFromCloud();
         },
       });
     },
@@ -193,6 +218,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gapi.client) gapi.client.setToken(null);
         this.accessToken = null;
         this.saveFileId = null;
+        
+        localStorage.removeItem('google_access_token');
+        localStorage.removeItem('google_token_expiry');
+        
         this.updateUI(false);
       } else {
         // Sign In
@@ -216,19 +245,70 @@ document.addEventListener('DOMContentLoaded', () => {
     updateUI(isSignedIn, user = null) {
       if (this.statusEl) {
         if (isSignedIn && user) {
-          this.statusEl.innerHTML = `<div style="display:flex;align-items:center;gap:6px;"><img src="${user.picture}" style="width:20px;height:20px;border-radius:50%;"> ${user.given_name}</div>`;
+          this.statusEl.innerHTML = `<div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.1);padding:4px 10px 4px 4px;border-radius:20px;"><img src="${user.picture}" style="width:20px;height:20px;border-radius:50%;"> ${user.given_name}</div>`;
         } else {
           this.statusEl.textContent = isSignedIn ? 'Connected' : 'Not connected';
         }
       }
       if (this.btnEl) {
-        this.btnEl.innerHTML = isSignedIn 
-          ? '<i class="uil uil-signout"></i> Sign Out' 
-          : '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="16" height="16"> Sign in with Google';
+        if (isSignedIn) {
+          this.btnEl.innerHTML = '<i class="uil uil-signout"></i> Sign Out';
+          this.btnEl.style.background = 'rgba(255, 59, 48, 0.15)';
+          this.btnEl.style.color = '#ff453a';
+          this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.3)';
+        } else {
+          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> Sign in with Google';
+          this.btnEl.style.background = 'rgba(255,255,255,0.1)';
+          this.btnEl.style.color = '#fff';
+          this.btnEl.style.border = '1px solid rgba(255,255,255,0.1)';
+        }
       }
+      
+      // Main Page Profile Pic
+      this.renderProfilePic(isSignedIn, user);
+    },
+
+    renderProfilePic(isSignedIn, user) {
+        let picContainer = document.getElementById('user-profile-pic');
+
+        if (!picContainer) {
+            picContainer = document.createElement('div');
+            picContainer.id = 'user-profile-pic';
+            picContainer.style.cssText = 'position: fixed; top: 20px; left: 20px; z-index: 1000; display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.3); backdrop-filter: blur(10px); padding: 5px 15px 5px 5px; border-radius: 30px; border: 1px solid rgba(255,255,255,0.1); transition: all 0.3s; cursor: pointer;';
+            document.body.appendChild(picContainer);
+            
+            picContainer.addEventListener('mouseenter', () => picContainer.style.background = 'rgba(0,0,0,0.5)');
+            picContainer.addEventListener('mouseleave', () => picContainer.style.background = 'rgba(0,0,0,0.3)');
+            
+            picContainer.addEventListener('click', () => {
+                if (!this.accessToken) {
+                    this.handleAuthClick();
+                } else {
+                    if (settingsPanel) {
+                        settingsPanel.classList.add('open');
+                        settingsPanel.scrollTop = 0;
+                    }
+                }
+            });
+        }
+        
+        if (isSignedIn && user) {
+            picContainer.innerHTML = `
+                <img src="${user.picture}" style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);">
+                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${user.given_name}</span>
+            `;
+        } else {
+            picContainer.innerHTML = `
+                <div style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center;">
+                    <i class="uil uil-user" style="font-size: 1.2rem; color: #fff;"></i>
+                </div>
+                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">Guest</span>
+            `;
+        }
     },
 
     scheduleSave() {
+      return; // Disabled for now
       if (!this.accessToken || this.isRestoring) return;
       if (this.statusEl) this.statusEl.textContent = 'Syncing...';
       clearTimeout(this.saveTimeout);
@@ -276,6 +356,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async syncFromCloud() {
       if (this.statusEl) this.statusEl.textContent = 'Checking Cloud...';
+      
+      // Ensure GAPI client is ready before making requests
+      if (!gapi.client || !gapi.client.drive) {
+        await this.initGapiClient();
+      }
+
       try {
         const response = await gapi.client.drive.files.list({
           q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
@@ -286,7 +372,12 @@ document.addEventListener('DOMContentLoaded', () => {
           this.saveFileId = files[0].id;
           const fileRes = await gapi.client.drive.files.get({ fileId: this.saveFileId, alt: 'media' });
           this.isRestoring = true;
-          applySettingsData(fileRes.result);
+          
+          let data = fileRes.result;
+          // Handle case where result is a string (sometimes happens with alt=media)
+          if (typeof data === 'string') { try { data = JSON.parse(data); } catch(e){} }
+          
+          applySettingsData(data);
           this.isRestoring = false;
           if (this.statusEl) this.statusEl.textContent = 'Synced';
         } else {
@@ -294,7 +385,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } catch (e) {
         console.error('Cloud Load Error:', e);
-        if (this.statusEl) this.statusEl.textContent = 'Sync Error';
+        let msg = 'Sync Error';
+        if (e.result && e.result.error) {
+            // Check for common errors like API not enabled (403)
+            if (e.result.error.code === 403) msg = 'Enable Drive API';
+            else msg = 'Err: ' + (e.result.error.message || e.result.error.code);
+        }
+        if (this.statusEl) this.statusEl.textContent = msg;
       }
     }
   };
@@ -745,18 +842,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // Inject Cloud Sync UI
     if (exportSettingsBtn && exportSettingsBtn.parentNode) {
       const cloudSection = document.createElement('div');
-      cloudSection.style.cssText = 'margin-bottom: 20px; padding: 15px; background: rgba(255,255,255,0.05); border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);';
+      cloudSection.style.cssText = 'margin-bottom: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 15px;';
       cloudSection.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <label style="font-weight:600; display:flex; align-items:center; gap:8px;"><i class="uil uil-cloud-upload"></i> Cloud Sync</label>
-          <div id="cloud-status" style="font-size:0.8rem; opacity:0.7;">Not connected</div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="font-weight:500; font-size: 0.9rem; display:flex; align-items:center; gap:10px; opacity: 0.9;"><i class="uil uil-cloud-upload" style="font-size: 1.1rem;"></i> Cloud Sync</label>
+          <div id="cloud-status" style="font-size:0.8rem; opacity:0.6; font-weight: 500;">Not connected</div>
         </div>
-        <button id="cloud-auth-btn" style="width:100%; padding:8px; background:#fff; color:#333; border:none; border-radius:6px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;"><img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="16" height="16"> Sign in with Google</button>
+        <button id="cloud-auth-btn" style="width:100%; padding:10px 15px; background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; font-weight:500; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
+            <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> 
+            <span>Sign in with Google</span>
+        </button>
       `;
       exportSettingsBtn.parentNode.insertBefore(cloudSection, exportSettingsBtn);
       CloudManager.statusEl = document.getElementById('cloud-status');
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
+      
+      // Add hover effect
+      CloudManager.btnEl.addEventListener('mouseenter', () => {
+        CloudManager.btnEl.style.filter = 'brightness(1.2)';
+      });
+      CloudManager.btnEl.addEventListener('mouseleave', () => {
+        CloudManager.btnEl.style.filter = 'none';
+      });
     }
 
     // Inject Time Format Toggle
@@ -1011,6 +1119,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   function applySettingsData(imported) {
+    if (!imported) return;
     if (imported.settings) {
       Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
         if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
