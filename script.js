@@ -148,6 +148,10 @@ document.addEventListener('DOMContentLoaded', () => {
     init() {
       if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
 
+      // Sanitize keys (remove accidental spaces)
+      CONFIG.GOOGLE.CLIENT_ID = CONFIG.GOOGLE.CLIENT_ID.trim();
+      CONFIG.GOOGLE.API_KEY = CONFIG.GOOGLE.API_KEY.trim();
+
       // Check for stored token
       const storedToken = localStorage.getItem('google_access_token');
       const storedExpiry = localStorage.getItem('google_token_expiry');
@@ -399,7 +403,9 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (e) {
         console.error('Cloud Save Error:', e);
         let msg = 'Save Failed';
-        if (e.result && e.result.error && e.result.error.code === 403) msg = 'Enable Drive API';
+        if (e.result && e.result.error) {
+           msg = e.result.error.message || ('Error ' + e.result.error.code);
+        }
         this.log(msg, true);
       }
     },
@@ -442,9 +448,7 @@ document.addEventListener('DOMContentLoaded', () => {
         console.error('Cloud Load Error:', e);
         let msg = 'Sync Error';
         if (e.result && e.result.error) {
-            // Check for common errors like API not enabled (403)
-            if (e.result.error.code === 403) msg = 'Enable Drive API';
-            else msg = 'Err: ' + (e.result.error.message || e.result.error.code);
+            msg = e.result.error.message || ('Error ' + e.result.error.code);
         }
         this.log(msg, true);
       } finally {
