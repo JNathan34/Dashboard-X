@@ -163,7 +163,8 @@ document.addEventListener('DOMContentLoaded', () => {
         await this.initGapiClient();
         if (this.accessToken) {
             gapi.client.setToken({ access_token: this.accessToken });
-            this.fetchUserInfo();
+            await this.fetchUserInfo();
+            this.syncFromCloud();
         }
       });
       document.head.appendChild(scriptApi);
@@ -200,7 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
-          this.fetchUserInfo();
+          this.fetchUserInfo().then(() => this.syncFromCloud());
         },
       });
     },
@@ -325,7 +326,6 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     scheduleSave() {
-      return; // Disabled for now
       if (!this.accessToken || this.isRestoring) return;
       if (this.statusEl) this.statusEl.textContent = 'Syncing...';
       clearTimeout(this.saveTimeout);
