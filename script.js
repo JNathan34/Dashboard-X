@@ -426,6 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const response = await gapi.client.drive.files.list({
           q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
+          spaces: 'appDataFolder',
           fields: 'files(id, name)'
         });
         const files = response.result.files;
