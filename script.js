@@ -142,6 +142,8 @@ document.addEventListener('DOMContentLoaded', () => {
     statusEl: null,
     btnEl: null,
     userCardEl: null,
+    syncBtnEl: null,
+    detailedStatusEl: null,
 
     init() {
       if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
@@ -191,7 +193,10 @@ document.addEventListener('DOMContentLoaded', () => {
         client_id: CONFIG.GOOGLE.CLIENT_ID,
         scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
         callback: (resp) => {
-          if (resp.error) return;
+          if (resp.error) {
+            console.error('Auth Error:', resp);
+            return;
+          }
           this.accessToken = resp.access_token;
           
           // Save persistence
@@ -244,6 +249,19 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
+    log(msg, isError = false) {
+      if (this.detailedStatusEl) {
+        const time = new Date().toLocaleTimeString();
+        this.detailedStatusEl.textContent = `[${time}] ${msg}`;
+        this.detailedStatusEl.style.color = isError ? '#ff8a80' : 'rgba(255,255,255,0.5)';
+      }
+      if (this.statusEl) {
+        this.statusEl.textContent = msg;
+        this.statusEl.style.color = isError ? '#ff8a80' : (msg.includes('Success') || msg.includes('Saved') || msg.includes('Synced') ? '#81c784' : 'rgba(255,255,255,0.7)');
+        this.statusEl.style.opacity = '1';
+      }
+    },
+
     updateUI(isSignedIn, user = null) {
       // Update Status Text
       if (this.statusEl) {
@@ -266,6 +284,16 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             this.userCardEl.style.display = 'none';
         }
+      }
+
+      // Toggle Sync Button & Detailed Status
+      if (this.syncBtnEl) {
+        this.syncBtnEl.style.display = isSignedIn ? 'flex' : 'none';
+      }
+      if (this.detailedStatusEl) {
+        this.detailedStatusEl.style.display = isSignedIn ? 'block' : 'none';
+        if (!isSignedIn) this.detailedStatusEl.textContent = '';
+        else if (!this.detailedStatusEl.textContent) this.detailedStatusEl.textContent = 'Ready to sync';
       }
 
       if (this.btnEl) {
@@ -327,7 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     scheduleSave() {
       if (!this.accessToken || this.isRestoring) return;
-      if (this.statusEl) this.statusEl.textContent = 'Syncing...';
+      this.log('Syncing changes...');
       clearTimeout(this.saveTimeout);
       this.saveTimeout = setTimeout(() => this.saveToCloud(), 2000); // Debounce 2s
     },
@@ -357,22 +385,32 @@ document.addEventListener('DOMContentLoaded', () => {
         const method = this.saveFileId ? 'PATCH' : 'POST';
         const url = `https://www.googleapis.com/upload/drive/v3/files/${this.saveFileId || ''}?uploadType=multipart`;
 
-        await fetch(url, {
+        const response = await fetch(url, {
           method: method,
           headers: new Headers({ 'Authorization': 'Bearer ' + this.accessToken }),
           body: form
-        }).then(res => res.json()).then(val => {
-          if (!this.saveFileId && val.id) this.saveFileId = val.id;
-          if (this.statusEl) this.statusEl.textContent = 'Saved to Cloud';
         });
+
+        const val = await response.json();
+        if (!response.ok) throw { result: val };
+
+        if (!this.saveFileId && val.id) this.saveFileId = val.id;
+        this.log('Saved to Cloud');
       } catch (e) {
         console.error('Cloud Save Error:', e);
-        if (this.statusEl) this.statusEl.textContent = 'Save Failed';
+        let msg = 'Save Failed';
+        if (e.result && e.result.error && e.result.error.code === 403) msg = 'Enable Drive API';
+        this.log(msg, true);
       }
     },
 
     async syncFromCloud() {
-      if (this.statusEl) this.statusEl.textContent = 'Checking Cloud...';
+      this.log('Checking Cloud...');
+      
+      if (this.syncBtnEl) {
+        const icon = this.syncBtnEl.querySelector('i');
+        if (icon) icon.classList.add('spinning');
+      }
       
       // Ensure GAPI client is ready before making requests
       if (!gapi.client || !gapi.client.drive) {
@@ -396,9 +434,9 @@ document.addEventListener('DOMContentLoaded', () => {
           
           applySettingsData(data);
           this.isRestoring = false;
-          if (this.statusEl) this.statusEl.textContent = 'Synced';
+          this.log('Synced successfully');
         } else {
-          if (this.statusEl) this.statusEl.textContent = 'No cloud save found';
+          this.log('No cloud save found');
         }
       } catch (e) {
         console.error('Cloud Load Error:', e);
@@ -408,7 +446,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.result.error.code === 403) msg = 'Enable Drive API';
             else msg = 'Err: ' + (e.result.error.message || e.result.error.code);
         }
-        if (this.statusEl) this.statusEl.textContent = msg;
+        this.log(msg, true);
+      } finally {
+        if (this.syncBtnEl) {
+            const icon = this.syncBtnEl.querySelector('i');
+            if (icon) icon.classList.remove('spinning');
+        }
       }
     }
   };
@@ -871,22 +914,39 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div id="cloud-status-text" style="font-size: 0.8rem; opacity: 0.6;">Sync settings across devices</div>
             </div>
           </div>
+          <button id="cloud-sync-btn" style="display:none; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.1); color: #fff; width: 36px; height: 36px; border-radius: 10px; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;" title="Sync Now">
+            <i class="uil uil-sync"></i>
+          </button>
         </div>
         
         <div id="cloud-user-card" style="display:none; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; align-items: center; gap: 12px; border: 1px solid rgba(255,255,255,0.05);">
             <!-- Injected via JS -->
         </div>
+        
+        <div id="cloud-detailed-status" style="display:none; font-size: 0.75rem; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; font-family: monospace; margin-top: -5px;"></div>
 
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
             <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> 
             <span>Sign in with Google</span>
         </button>
+        <style>
+            .uil-sync.spinning { animation: spin 1s linear infinite; }
+            @keyframes spin { 100% { transform: rotate(360deg); } }
+        </style>
       `;
       exportSettingsBtn.parentNode.insertBefore(cloudSection, exportSettingsBtn);
       CloudManager.statusEl = document.getElementById('cloud-status-text');
       CloudManager.userCardEl = document.getElementById('cloud-user-card');
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
+      CloudManager.syncBtnEl = document.getElementById('cloud-sync-btn');
+      CloudManager.detailedStatusEl = document.getElementById('cloud-detailed-status');
+      
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
+      if (CloudManager.syncBtnEl) {
+        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.syncFromCloud());
+        CloudManager.syncBtnEl.addEventListener('mouseenter', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.2)');
+        CloudManager.syncBtnEl.addEventListener('mouseleave', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.1)');
+      }
       
       // Add hover effect
       CloudManager.btnEl.addEventListener('mouseenter', () => {
