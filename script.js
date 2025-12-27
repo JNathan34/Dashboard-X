@@ -319,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.btnEl.style.color = '#ff453a';
           this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.2)';
         } else {
-          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> Sign in with Google';
+          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> Sign in with Google';
           this.btnEl.style.background = '#fff';
           this.btnEl.style.color = '#1f1f1f';
           this.btnEl.style.border = 'none';
@@ -897,7 +897,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:12px;">
             <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(66, 133, 244, 0.1); display: flex; align-items: center; justify-content: center; color: #4285f4; border: 1px solid rgba(66, 133, 244, 0.2);">
-                <i class="uil uil-cloud-check" style="font-size: 1.5rem;"></i>
+                <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="24" height="24">
             </div>
             <div>
                 <div style="font-weight:600; font-size: 1rem; color: #fff;">Google Cloud</div>
@@ -916,7 +916,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="cloud-detailed-status" style="display:none; font-size: 0.75rem; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; font-family: monospace; margin-top: -5px;"></div>
 
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
-            <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> 
+            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> 
             <span>Sign in with Google</span>
         </button>
         <style>
