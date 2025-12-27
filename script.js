@@ -506,7 +506,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         
         if (response.status === 403) {
-            alert("Google Photos access denied. Please Sign Out and Sign In again to grant the new permissions.");
+            const err = await response.json().catch(() => null);
+            console.error("Google Photos API Error:", err);
+            alert("Google Photos Access Denied.\n\n1. Go to Google Cloud Console > APIs & Services > Enabled APIs.\n2. Click '+ ENABLE APIS AND SERVICES'.\n3. Search for 'Google Photos Library API' and enable it.\n4. Sign Out and Sign In again.");
             return [];
         }
 
@@ -531,7 +533,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (response.status === 403) {
-            console.warn("Google Photos 403: Missing permissions.");
+            console.warn("Google Photos 403: Missing permissions or API not enabled.");
             return [];
         }
 
