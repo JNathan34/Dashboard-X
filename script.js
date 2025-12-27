@@ -1713,6 +1713,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentDate: new Date(),
     selectedDate: new Date(),
     events: [],
+    view: 'month',
     
     init() {
       if (!document.getElementById('calendar-widget')) return;
@@ -1763,6 +1764,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     selectDate(date) {
       this.selectedDate = new Date(date);
+      this.view = 'day';
+      this.render();
+    },
+
+    backToMonth() {
+      this.view = 'month';
       this.render();
     },
 
@@ -1777,6 +1784,55 @@ document.addEventListener('DOMContentLoaded', () => {
       const container = document.getElementById('calendar-content');
       if (!container) return;
 
+      if (this.view === 'day') {
+        this.renderDayView(container);
+      } else {
+        this.renderMonthView(container);
+      }
+    },
+
+    renderDayView(container) {
+      const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+      const dateStr = this.selectedDate.toLocaleDateString('en-GB', dateOptions);
+      
+      let html = `
+        <div class="calendar-container">
+          <div class="calendar-header">
+            <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
+            <div style="font-weight:700; font-size:1rem; text-align:right;">${dateStr}</div>
+          </div>
+          <div class="calendar-events-list" style="max-height:none; padding-right:5px;">
+      `;
+      
+      const selectedEvents = this.events.filter(e => {
+          const eventDate = new Date(e.start.dateTime || e.start.date);
+          const selStart = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate());
+          const selEnd = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate() + 1);
+          return eventDate >= selStart && eventDate < selEnd;
+      });
+
+      if (selectedEvents.length === 0) {
+          html += `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.5; font-size: 1.1rem; flex-direction: column; gap: 10px;"><i class="uil uil-calendar-slash" style="font-size: 2rem;"></i> No events</div>`;
+      } else {
+          selectedEvents.forEach(e => {
+              const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
+              const endTime = e.end.dateTime ? new Date(e.end.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '';
+              const timeStr = endTime ? `${startTime} - ${endTime}` : startTime;
+              
+              html += `
+                <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
+                    <div class="calendar-event-time" style="font-size:0.9rem; color:var(--brand-color); margin-bottom:4px; font-weight:600;">${timeStr}</div>
+                    <div class="calendar-event-title" style="font-size:1.1rem; margin-bottom: 4px;">${e.summary}</div>
+                    ${e.location ? `<div style="font-size:0.85rem; opacity:0.7; display:flex; align-items:center; gap:5px;"><i class="uil uil-location-point"></i> ${e.location}</div>` : ''}
+                    ${e.description ? `<div style="font-size:0.85rem; opacity:0.6; margin-top:6px; line-height: 1.4;">${e.description}</div>` : ''}
+                </div>`;
+          });
+      }
+      html += `</div></div>`;
+      container.innerHTML = html;
+    },
+
+    renderMonthView(container) {
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth();
       
@@ -1829,25 +1885,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       html += `</div>`;
 
-      // Event List for Selected Date
-      html += `<div class="calendar-events-list">`;
-      const selectedEvents = this.events.filter(e => {
-          const eventDate = new Date(e.start.dateTime || e.start.date);
-          const selStart = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate());
-          const selEnd = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate() + 1);
-          return eventDate >= selStart && eventDate < selEnd;
-      });
-
-      if (selectedEvents.length === 0) {
-          html += `<div style="text-align:center; opacity:0.5; font-size:0.9rem; margin-top:10px;">No events for ${this.selectedDate.toLocaleDateString()}</div>`;
-      } else {
-          selectedEvents.forEach(e => {
-              const time = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
-              html += `<div class="calendar-event-item"><div class="calendar-event-time">${time}</div><div class="calendar-event-title">${e.summary}</div></div>`;
-          });
-      }
-      html += `</div></div>`;
-
+      html += `</div>`; // Close container
       container.innerHTML = html;
       document.getElementById('cal-prev').onclick = () => this.changeMonth(-1);
       document.getElementById('cal-next').onclick = () => this.changeMonth(1);
