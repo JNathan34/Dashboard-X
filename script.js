@@ -101,6 +101,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const mainContainer = document.getElementById('container');
   const resultsContainer = document.getElementById("autocomplete-results");
   const weatherWidget = document.getElementById('weather-widget');
+
+  // Create wrapper for alignment to ensure dropdown matches search bar width/position
+  const searchWrapper = document.createElement('div');
+  searchWrapper.className = 'search-wrapper';
+  if (searchInput && searchInput.parentNode) {
+    searchInput.parentNode.insertBefore(searchWrapper, searchInput);
+    searchWrapper.appendChild(searchInput);
+    if (resultsContainer) searchWrapper.appendChild(resultsContainer);
+  }
+
   const weatherInfo = document.getElementById('weather-info');
   const weatherError = document.getElementById('weather-error');
   const settingsIcon = document.getElementById('settings-icon');
@@ -501,23 +511,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  const fetchSuggestions = async (query) => {
+  const fetchSuggestions = (query) => {
     if (!query) {
       resultsContainer.style.display = 'none';
-      return [];
+      return Promise.resolve([]);
     }
-    try {
-      // Using DuckDuckGo's API for suggestions as it's open and doesn't require a key
-      const response = await fetch(`https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&format=json`);
-      if (!response.ok) return;
+
+    return new Promise((resolve) => {
+      // JSONP workaround for CORS to allow running from file://
+      const callbackName = 'google_suggest_' + Math.random().toString(36).slice(2);
       
-      const suggestions = await response.json();
-      return suggestions.map(item => item.phrase);
-    } catch (error) {
-      console.error("Error fetching suggestions:", error);
-      resultsContainer.style.display = 'none';
-      return [];
-    }
+      window[callbackName] = (data) => {
+        delete window[callbackName];
+        document.body.removeChild(document.getElementById(callbackName));
+        resolve(data[1] || []);
+      };
+
+      const script = document.createElement('script');
+      script.src = `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(query)}&callback=${callbackName}`;
+      script.id = callbackName;
+      script.onerror = () => {
+        delete window[callbackName];
+        if (document.getElementById(callbackName)) document.body.removeChild(document.getElementById(callbackName));
+        resolve([]);
+      };
+      document.body.appendChild(script);
+    });
   };
 
   const displaySuggestions = (suggestions) => {
@@ -542,11 +561,23 @@ document.addEventListener('DOMContentLoaded', () => {
     resultsContainer.style.display = 'block';
   };
 
-  searchInput.addEventListener('input', async (e) => {
-    const query = e.target.value.trim();
-    const suggestions = await fetchSuggestions(query);
-    displaySuggestions(suggestions);
-    suggestionIndex = -1; // Reset index on new input
+  let debounceTimer;
+  searchInput.addEventListener('input', (e) => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(async () => {
+      const query = e.target.value.trim();
+      const suggestions = await fetchSuggestions(query);
+      displaySuggestions(suggestions);
+      suggestionIndex = -1;
+    }, 200);
+  });
+
+  searchInput.addEventListener('focus', async () => {
+    const query = searchInput.value.trim();
+    if (query) {
+      const suggestions = await fetchSuggestions(query);
+      displaySuggestions(suggestions);
+    }
   });
 
   searchInput.addEventListener("keydown", (e) => {
@@ -1713,7 +1744,10 @@ document.addEventListener('DOMContentLoaded', () => {
     currentDate: new Date(),
     selectedDate: new Date(),
     events: [],
+    searchResults: [],
     view: 'month',
+    searchQuery: '',
+    searchTimer: null,
     
     init() {
       if (!document.getElementById('calendar-widget')) return;
@@ -1770,6 +1804,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     backToMonth() {
       this.view = 'month';
+      this.searchQuery = '';
+      this.searchResults = [];
+      const searchInput = document.getElementById('calendar-search-input');
+      if (searchInput) searchInput.value = '';
       this.render();
     },
 
@@ -1784,10 +1822,85 @@ document.addEventListener('DOMContentLoaded', () => {
       const container = document.getElementById('calendar-content');
       if (!container) return;
 
-      if (this.view === 'day') {
+      if (!CloudManager.accessToken) {
+        this.renderError("Sign in with Google to view your calendar.");
+        return;
+      }
+
+      if (this.view === 'search') {
+        this.renderSearchView(container);
+      } else if (this.view === 'day') {
         this.renderDayView(container);
       } else {
         this.renderMonthView(container);
+      }
+    },
+
+    async performEventSearch(query) {
+      if (!CloudManager.accessToken || !query) return;
+
+      // Search range: 1 year back to 1 year forward
+      const now = new Date();
+      const timeMin = new Date(now.getFullYear() - 1, now.getMonth(), 1).toISOString();
+      const timeMax = new Date(now.getFullYear() + 1, now.getMonth(), 1).toISOString();
+
+      try {
+        const response = await gapi.client.calendar.events.list({
+          'calendarId': 'primary',
+          'timeMin': timeMin,
+          'timeMax': timeMax,
+          'q': query,
+          'showDeleted': false,
+          'singleEvents': true,
+          'orderBy': 'startTime'
+        });
+        this.searchResults = response.result.items || [];
+        this.render();
+      } catch (e) {
+        console.error('Search Error:', e);
+        this.searchResults = [];
+        this.renderError("Search failed.");
+      }
+    },
+
+    bindSearchEvents() {
+      const searchToggle = document.getElementById('calendar-search-toggle');
+      const searchContainer = document.getElementById('calendar-search-container');
+      const searchInput = document.getElementById('calendar-search-input');
+
+      if (searchToggle && searchContainer && searchInput) {
+        searchToggle.addEventListener('click', () => {
+          const isHidden = searchContainer.style.display === 'none';
+          searchContainer.style.display = isHidden ? 'block' : 'none';
+          if (isHidden) {
+            searchInput.focus();
+          } else {
+            this.backToMonth();
+            searchContainer.style.display = 'none';
+          }
+        });
+
+        searchInput.addEventListener('input', (e) => {
+          const query = e.target.value;
+          this.searchQuery = query;
+          
+          clearTimeout(this.searchTimer);
+
+          if (this.searchQuery.trim()) {
+            this.view = 'search';
+            // Show loading state
+            const container = document.getElementById('calendar-content');
+            if (container) container.innerHTML = `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.6; gap: 10px;"><i class="uil uil-spinner-alt" style="animation: spin 1s linear infinite;"></i> Searching...</div>`;
+            
+            this.searchTimer = setTimeout(() => {
+              this.performEventSearch(query);
+            }, 500);
+          } else {
+            this.view = 'month';
+            this.searchResults = [];
+            this.render();
+          }
+        });
       }
     },
 
@@ -1822,6 +1935,42 @@ document.addEventListener('DOMContentLoaded', () => {
               html += `
                 <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
                     <div class="calendar-event-time" style="font-size:0.9rem; color:var(--brand-color); margin-bottom:4px; font-weight:600;">${timeStr}</div>
+                    <div class="calendar-event-title" style="font-size:1.1rem; margin-bottom: 4px;">${e.summary}</div>
+                    ${e.location ? `<div style="font-size:0.85rem; opacity:0.7; display:flex; align-items:center; gap:5px;"><i class="uil uil-location-point"></i> ${e.location}</div>` : ''}
+                    ${e.description ? `<div style="font-size:0.85rem; opacity:0.6; margin-top:6px; line-height: 1.4;">${e.description}</div>` : ''}
+                </div>`;
+          });
+      }
+      html += `</div></div>`;
+      container.innerHTML = html;
+    },
+
+    renderSearchView(container) {
+      let html = `
+        <div class="calendar-container">
+          <div class="calendar-header">
+            <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
+            <div style="font-weight:700; font-size:1rem; text-align:right;">Search Results</div>
+          </div>
+          <div class="calendar-events-list" style="max-height:none; padding-right:5px;">
+      `;
+      
+      const results = this.searchResults;
+
+      if (results.length === 0) {
+          html += `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.5; font-size: 1.1rem; flex-direction: column; gap: 10px;"><i class="uil uil-search" style="font-size: 2rem;"></i> No events found</div>`;
+      } else {
+          results.forEach(e => {
+              const dateOpts = { month: 'short', day: 'numeric', year: 'numeric' };
+              const dateStr = new Date(e.start.dateTime || e.start.date).toLocaleDateString('en-GB', dateOpts);
+              const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
+              
+              html += `
+                <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                        <div class="calendar-event-time" style="font-size:0.9rem; color:var(--brand-color); font-weight:600;">${startTime}</div>
+                        <div style="font-size:0.8rem; opacity:0.6;">${dateStr}</div>
+                    </div>
                     <div class="calendar-event-title" style="font-size:1.1rem; margin-bottom: 4px;">${e.summary}</div>
                     ${e.location ? `<div style="font-size:0.85rem; opacity:0.7; display:flex; align-items:center; gap:5px;"><i class="uil uil-location-point"></i> ${e.location}</div>` : ''}
                     ${e.description ? `<div style="font-size:0.85rem; opacity:0.6; margin-top:6px; line-height: 1.4;">${e.description}</div>` : ''}
@@ -2251,7 +2400,7 @@ document.addEventListener('DOMContentLoaded', () => {
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
       
       // Inject Calendar Widget Placeholder
-      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"></div></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column;"></div></div>`;
+      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"><button class="widget-btn" id="calendar-search-toggle" title="Search Events"><i class="uil uil-search"></i></button></div></div><div id="calendar-search-container" style="display:none; margin-bottom: 10px;"><input type="text" id="calendar-search-input" class="settings-input" placeholder="Search events..." style="width:100%;"></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column;"></div></div>`;
       appsSection.insertAdjacentHTML('beforeend', calendarHtml);
 
       // Create View Toggle Buttons Container
@@ -2278,6 +2427,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       aiChatWidget = document.getElementById('ai-chat-widget');
       calendarWidget = document.getElementById('calendar-widget');
+      
+      if (calendarWidget) CalendarManager.bindSearchEvents();
 
       // View Switching Logic
       const switchView = (view) => {
