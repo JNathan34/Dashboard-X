@@ -135,7 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const newSiteUrlInput = document.getElementById('new-site-url');
 
   // Dynamic elements
-  let appsLoop, sitesList, aiChatWidget, aiChatMessages, aiChatForm, aiChatInput, aiModelSelect;
+  let appsLoop, sitesList, aiChatWidget, calendarWidget, aiChatMessages, aiChatForm, aiChatInput, aiModelSelect;
 
   let currentSettings = {};
   let suggestionIndex = -1;
@@ -196,7 +196,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         await gapi.client.init({
           apiKey: CONFIG.GOOGLE.API_KEY,
-          discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+          discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest', 'https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'],
         });
       } catch (e) {
         console.error('GAPI Init Error:', e);
@@ -206,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initGsiClient() {
       this.tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CONFIG.GOOGLE.CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
+        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events.readonly',
         callback: (resp) => {
           if (resp.error) {
             console.error('Auth Error:', resp);
@@ -222,6 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
           this.fetchUserInfo().then(() => this.syncFromCloud());
+          CalendarManager.init(); // Refresh calendar with new token
         },
       });
     },
@@ -245,6 +246,7 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.removeItem('google_token_expiry');
         
         this.updateUI(false);
+        CalendarManager.renderError("Please sign in to view your calendar.");
       } else {
         // Sign In
         this.tokenClient.requestAccessToken({prompt: 'consent'});
@@ -1705,6 +1707,154 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ------------------------------
+  // CALENDAR MANAGER
+  // ------------------------------
+  const CalendarManager = {
+    currentDate: new Date(),
+    selectedDate: new Date(),
+    events: [],
+    
+    init() {
+      if (!document.getElementById('calendar-widget')) return;
+      this.render();
+      this.fetchEvents();
+    },
+
+    async fetchEvents() {
+      if (!CloudManager.accessToken) {
+        this.renderError("Sign in with Google to view your calendar.");
+        return;
+      }
+
+      // Ensure GAPI client is ready
+      if (!gapi.client || !gapi.client.calendar) {
+        await CloudManager.initGapiClient();
+      }
+
+      const startOfMonth = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth(), 1);
+      const endOfMonth = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 0, 23, 59, 59);
+
+      try {
+        const response = await gapi.client.calendar.events.list({
+          'calendarId': 'primary',
+          'timeMin': startOfMonth.toISOString(),
+          'timeMax': endOfMonth.toISOString(),
+          'showDeleted': false,
+          'singleEvents': true,
+          'orderBy': 'startTime'
+        });
+
+        this.events = response.result.items;
+        this.render();
+      } catch (e) {
+        console.error('Calendar API Error:', e);
+        if (e.status === 403 || e.result?.error?.code === 403) {
+             this.renderError("Access Denied. Please Sign Out and Sign In again to grant Calendar permissions.");
+        } else {
+             this.renderError("Failed to load events.");
+        }
+      }
+    },
+
+    changeMonth(offset) {
+      this.currentDate.setMonth(this.currentDate.getMonth() + offset);
+      this.fetchEvents(); // Re-fetch for new month
+    },
+
+    selectDate(date) {
+      this.selectedDate = new Date(date);
+      this.render();
+    },
+
+    renderError(msg) {
+      const container = document.getElementById('calendar-content');
+      if (container) {
+        container.innerHTML = `<div style="text-align:center; padding:20px; opacity:0.7;">${msg}</div>`;
+      }
+    },
+
+    render() {
+      const container = document.getElementById('calendar-content');
+      if (!container) return;
+
+      const year = this.currentDate.getFullYear();
+      const month = this.currentDate.getMonth();
+      
+      const firstDay = new Date(year, month, 1);
+      const lastDay = new Date(year, month + 1, 0);
+      
+      const daysInMonth = lastDay.getDate();
+      const startingDay = firstDay.getDay(); // 0 = Sunday
+
+      const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+      let html = `
+        <div class="calendar-container">
+          <div class="calendar-header">
+            <button class="calendar-nav-btn" id="cal-prev"><i class="uil uil-angle-left"></i></button>
+            <div style="font-weight:700; font-size:1.1rem;">${monthNames[month]} ${year}</div>
+            <button class="calendar-nav-btn" id="cal-next"><i class="uil uil-angle-right"></i></button>
+          </div>
+          
+          <div class="calendar-grid">
+            <div class="calendar-day-header">Sun</div>
+            <div class="calendar-day-header">Mon</div>
+            <div class="calendar-day-header">Tue</div>
+            <div class="calendar-day-header">Wed</div>
+            <div class="calendar-day-header">Thu</div>
+            <div class="calendar-day-header">Fri</div>
+            <div class="calendar-day-header">Sat</div>
+      `;
+
+      // Empty slots for previous month
+      for (let i = 0; i < startingDay; i++) {
+        html += `<div class="calendar-day other-month"></div>`;
+      }
+
+      // Days
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = new Date(year, month, day).toDateString();
+        const isToday = new Date().toDateString() === dateStr;
+        const isSelected = this.selectedDate.toDateString() === dateStr;
+        
+        // Check for events
+        const dayStart = new Date(year, month, day);
+        const dayEnd = new Date(year, month, day + 1);
+        const hasEvents = this.events.some(e => {
+            const eventDate = new Date(e.start.dateTime || e.start.date);
+            return eventDate >= dayStart && eventDate < dayEnd;
+        });
+
+        html += `<div class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${hasEvents ? 'has-events' : ''}" onclick="CalendarManager.selectDate('${dayStart.toISOString()}')">${day}</div>`;
+      }
+      html += `</div>`;
+
+      // Event List for Selected Date
+      html += `<div class="calendar-events-list">`;
+      const selectedEvents = this.events.filter(e => {
+          const eventDate = new Date(e.start.dateTime || e.start.date);
+          const selStart = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate());
+          const selEnd = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate() + 1);
+          return eventDate >= selStart && eventDate < selEnd;
+      });
+
+      if (selectedEvents.length === 0) {
+          html += `<div style="text-align:center; opacity:0.5; font-size:0.9rem; margin-top:10px;">No events for ${this.selectedDate.toLocaleDateString()}</div>`;
+      } else {
+          selectedEvents.forEach(e => {
+              const time = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
+              html += `<div class="calendar-event-item"><div class="calendar-event-time">${time}</div><div class="calendar-event-title">${e.summary}</div></div>`;
+          });
+      }
+      html += `</div></div>`;
+
+      container.innerHTML = html;
+      document.getElementById('cal-prev').onclick = () => this.changeMonth(-1);
+      document.getElementById('cal-next').onclick = () => this.changeMonth(1);
+    }
+  };
+
+  // ------------------------------
   // AI CHAT WIDGET
   // ------------------------------
   const AI_Chat = {
@@ -2061,33 +2211,69 @@ document.addEventListener('DOMContentLoaded', () => {
     if (appsSection) {
       const aiChatHtml = `<div id="ai-chat-widget" class="widget hidden" data-widget-id="ai_chat"><div class="widget-header"><div class="widget-title-container"><select id="ai-model-select-widget" class="widget-title-select"></select></div><div class="widget-actions"><button class="widget-btn history-btn" title="Chat History"><i class="uil uil-history"></i></button><button class="widget-btn delete-all-history-btn hidden" title="Delete All Chats"><i class="uil uil-trash"></i></button><button class="widget-btn clear-chat-btn" title="New Chat"><i class="uil uil-plus-circle"></i></button><button class="widget-btn fullscreen-btn" title="Toggle Fullscreen"><i class="uil uil-expand-arrows-alt"></i></button></div></div><div id="ai-chat-messages"></div><form id="ai-chat-form"><input type="text" id="ai-chat-input" class="settings-input" placeholder="Ask something..."><button type="submit" class="settings-btn"><i class="uil uil-message"></i></button></form></div>`;
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
+      
+      // Inject Calendar Widget Placeholder
+      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"></div></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column;"></div></div>`;
+      appsSection.insertAdjacentHTML('beforeend', calendarHtml);
 
-      const toggleBtn = document.createElement('button');
-      toggleBtn.className = 'view-toggle-btn';
-      toggleBtn.title = 'Switch to AI Assistant';
-      toggleBtn.innerHTML = `<i class="uil uil-robot"></i>`;
-      document.getElementById('search').prepend(toggleBtn);
+      // Create View Toggle Buttons Container
+      const toggleContainer = document.createElement('div');
+      toggleContainer.style.cssText = 'display:flex; gap:10px; margin-right:10px;';
+      
+      // Calendar Toggle Button
+      const calToggleBtn = document.createElement('button');
+      calToggleBtn.id = 'calendar-toggle-btn';
+      calToggleBtn.className = 'view-toggle-btn';
+      calToggleBtn.title = 'Switch to Calendar';
+      calToggleBtn.innerHTML = `<i class="uil uil-calendar-alt"></i>`;
+      toggleContainer.appendChild(calToggleBtn);
+
+      // AI Toggle Button
+      const aiToggleBtn = document.createElement('button');
+      aiToggleBtn.id = 'ai-toggle-btn';
+      aiToggleBtn.className = 'view-toggle-btn';
+      aiToggleBtn.title = 'Switch to AI Assistant';
+      aiToggleBtn.innerHTML = `<i class="uil uil-robot"></i>`;
+      toggleContainer.appendChild(aiToggleBtn);
+
+      document.getElementById('search').prepend(toggleContainer);
 
       aiChatWidget = document.getElementById('ai-chat-widget');
+      calendarWidget = document.getElementById('calendar-widget');
 
-      toggleBtn.addEventListener('click', () => {
-        const isAiVisible = !aiChatWidget.classList.contains('hidden');
-        const icon = toggleBtn.querySelector('i');
-        if (isAiVisible) {
-          // Switch to Apps view
-          aiChatWidget.classList.add('hidden');
-          appsLoop.classList.remove('hidden');
-          icon.classList.remove('uil-apps');
-          icon.classList.add('uil-robot');
-          toggleBtn.title = 'Switch to AI Assistant';
-        } else {
-          // Switch to AI view
-          aiChatWidget.classList.remove('hidden');
+      // View Switching Logic
+      const switchView = (view) => {
+          // Hide all
           appsLoop.classList.add('hidden');
-          icon.classList.remove('uil-robot');
-          icon.classList.add('uil-apps');
-          toggleBtn.title = 'Switch to Apps';
-        }
+          aiChatWidget.classList.add('hidden');
+          calendarWidget.classList.add('hidden');
+          
+          // Reset buttons
+          aiToggleBtn.classList.remove('active');
+          calToggleBtn.classList.remove('active');
+          aiToggleBtn.style.borderColor = 'rgba(255,255,255,0.18)';
+          calToggleBtn.style.borderColor = 'rgba(255,255,255,0.18)';
+
+          if (view === 'ai') {
+              aiChatWidget.classList.remove('hidden');
+              aiToggleBtn.style.borderColor = 'var(--brand-color)';
+          } else if (view === 'calendar') {
+              calendarWidget.classList.remove('hidden');
+              calToggleBtn.style.borderColor = 'var(--brand-color)';
+              CalendarManager.init(); // Initialize/Render when shown
+          } else {
+              appsLoop.classList.remove('hidden');
+          }
+      };
+
+      aiToggleBtn.addEventListener('click', () => {
+        const isAiVisible = !aiChatWidget.classList.contains('hidden');
+        switchView(isAiVisible ? 'apps' : 'ai');
+      });
+
+      calToggleBtn.addEventListener('click', () => {
+        const isCalVisible = !calendarWidget.classList.contains('hidden');
+        switchView(isCalVisible ? 'apps' : 'calendar');
       });
     }
 
@@ -2134,6 +2320,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   }
+
+  // Expose CalendarManager to window for onclick handlers
+  window.CalendarManager = CalendarManager;
 
   // --- Initializations ---
   loadLinks();
