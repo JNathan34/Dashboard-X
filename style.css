@@ -694,6 +694,30 @@ a {
   border-color: var(--brand-color);
 }
 
+.custom-bg-item {
+  position: relative;
+}
+.custom-bg-delete {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: rgba(0,0,0,0.6);
+  color: #ff5252;
+  border: none;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.custom-bg-item:hover .custom-bg-delete {
+  opacity: 1;
+}
+
 #settings-close-btn {
   width: 100%;
   padding: 12px;

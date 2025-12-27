@@ -78,7 +78,16 @@ const CONFIG = {
     timeFormat: '12',
     clockColor: false,
     centerApps: false,
-    gridColumns: 4
+    gridColumns: 4,
+    customBackgrounds: [],
+    googlePhotosAlbumId: null,
+    googlePhotosAlbumName: null,
+    immichServerUrl: '',
+    immichApiKey: '',
+    immichAlbumId: null,
+    immichAlbumName: null,
+    bgMode: 'static', // static, shuffle, cycle
+    bgInterval: 'refresh' // refresh, or ms value
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -105,7 +114,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingsCloseBtn = document.getElementById('settings-close-btn');
   const colorOptionsContainer = document.getElementById('color-options');
   const backgroundOptionsContainer = document.getElementById('background-options');
-  const customBgUrlInput = document.getElementById('custom-bg-url');
+  
+  const newBgUrlInput = document.getElementById('new-bg-url');
+  const addBgUrlBtn = document.getElementById('add-bg-url-btn');
+  const uploadBgBtn = document.getElementById('upload-bg-btn');
+  const bgFileInput = document.getElementById('bg-file-input');
+  const gphotosBtn = document.getElementById('gphotos-btn');
+  const gphotosStatus = document.getElementById('gphotos-status');
+  const immichServerInput = document.getElementById('immich-server-url');
+  const immichApiKeyInput = document.getElementById('immich-api-key');
+  const immichBtn = document.getElementById('immich-btn');
+  const immichStatus = document.getElementById('immich-status');
+  const customBgList = document.getElementById('custom-bg-list');
+  const bgModeSelect = document.getElementById('bg-mode-select');
+  const bgIntervalSelect = document.getElementById('bg-interval-select');
+
   const bgDimSlider = document.getElementById('bg-dim-slider');
   const iconSizeSlider = document.getElementById('icon-size-slider');
   const openaiApiKeyInput = document.getElementById('openai-api-key');
@@ -129,6 +152,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentSettings = {};
   let suggestionIndex = -1;
   let editingState = { type: null, index: -1 };
+  let bgCycleIntervalId = null;
+  let googlePhotosImages = []; // Runtime cache for album photos
+  let immichImages = []; // Runtime cache for Immich photos
 
   // ------------------------------
   // CLOUD SYNC MANAGER (Google Drive)
@@ -195,7 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initGsiClient() {
       this.tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CONFIG.GOOGLE.CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
+        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/photoslibrary.readonly',
         callback: (resp) => {
           if (resp.error) {
             console.error('Auth Error:', resp);
@@ -211,6 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
           this.fetchUserInfo().then(() => this.syncFromCloud());
+          GooglePhotosManager.refreshAlbum();
         },
       });
     },
@@ -229,6 +256,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gapi.client) gapi.client.setToken(null);
         this.accessToken = null;
         this.saveFileId = null;
+        googlePhotosImages = []; // Clear photos
         
         localStorage.removeItem('google_access_token');
         localStorage.removeItem('google_token_expiry');
@@ -444,6 +472,8 @@ document.addEventListener('DOMContentLoaded', () => {
           
           applySettingsData(data);
           this.isRestoring = false;
+          GooglePhotosManager.refreshAlbum(); // Refresh photos after settings load
+          ImmichManager.refreshAlbum(); // Refresh Immich
           this.log('Synced successfully');
         } else {
           this.log('No cloud save found');
@@ -461,6 +491,213 @@ document.addEventListener('DOMContentLoaded', () => {
             if (icon) icon.classList.remove('spinning');
         }
       }
+    }
+  };
+
+  // ------------------------------
+  // GOOGLE PHOTOS MANAGER
+  // ------------------------------
+  const GooglePhotosManager = {
+    async listAlbums() {
+      if (!CloudManager.accessToken) return [];
+      try {
+        const response = await fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
+          headers: { 'Authorization': `Bearer ${CloudManager.accessToken}` }
+        });
+        const data = await response.json();
+        return data.albums || [];
+      } catch (e) {
+        console.error('Error listing albums:', e);
+        return [];
+      }
+    },
+
+    async getMediaItems(albumId) {
+      if (!CloudManager.accessToken || !albumId) return [];
+      try {
+        const response = await fetch('https://photoslibrary.googleapis.com/v1/mediaItems:search', {
+          method: 'POST',
+          headers: { 
+            'Authorization': `Bearer ${CloudManager.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ albumId, pageSize: 100 })
+        });
+        const data = await response.json();
+        if (!data.mediaItems) return [];
+        // Append params to baseUrl to get the image
+        return data.mediaItems.map(item => `${item.baseUrl}=w1920-h1080`);
+      } catch (e) {
+        console.error('Error fetching media items:', e);
+        return [];
+      }
+    },
+
+    async showAlbumPicker() {
+      if (!CloudManager.accessToken) {
+        CloudManager.handleAuthClick();
+        return;
+      }
+
+      const albums = await this.listAlbums();
+      if (albums.length === 0) {
+        alert('No albums found or access denied.');
+        return;
+      }
+
+      // Simple overlay for selection
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:2000; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px;';
+      
+      const container = document.createElement('div');
+      container.style.cssText = 'background:#1e1e1e; padding:20px; border-radius:12px; width:100%; max-width:400px; max-height:80vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;';
+      
+      const title = document.createElement('h3');
+      title.textContent = 'Select Album';
+      title.style.marginBottom = '10px';
+      container.appendChild(title);
+
+      albums.forEach(album => {
+        const btn = document.createElement('button');
+        btn.textContent = `${album.title} (${album.mediaItemsCount})`;
+        btn.className = 'settings-btn';
+        btn.style.textAlign = 'left';
+        btn.onclick = async () => {
+          updateSetting('googlePhotosAlbumId', album.id);
+          updateSetting('googlePhotosAlbumName', album.title);
+          document.body.removeChild(overlay);
+          await this.refreshAlbum();
+        };
+        container.appendChild(btn);
+      });
+
+      const closeBtn = document.createElement('button');
+      closeBtn.textContent = 'Cancel';
+      closeBtn.className = 'settings-btn';
+      closeBtn.style.marginTop = '10px';
+      closeBtn.style.background = 'rgba(255,255,255,0.05)';
+      closeBtn.onclick = () => document.body.removeChild(overlay);
+      container.appendChild(closeBtn);
+
+      overlay.appendChild(container);
+      document.body.appendChild(overlay);
+    },
+
+    async refreshAlbum() {
+      if (!currentSettings.googlePhotosAlbumId || !CloudManager.accessToken) {
+        googlePhotosImages = [];
+        renderCustomBackgrounds();
+        return;
+      }
+
+      const photos = await this.getMediaItems(currentSettings.googlePhotosAlbumId);
+      googlePhotosImages = photos;
+      renderCustomBackgrounds();
+      
+      // If we are in cycle mode, restart it to include new photos
+      if (currentSettings.bgMode === 'cycle') {
+        startBackgroundCycle();
+      }
+    }
+  };
+
+  // ------------------------------
+  // IMMICH MANAGER
+  // ------------------------------
+  const ImmichManager = {
+    async listAlbums() {
+      const server = currentSettings.immichServerUrl;
+      const key = currentSettings.immichApiKey;
+      if (!server || !key) {
+        alert('Please enter your Immich Server URL and API Key first.');
+        return [];
+      }
+      
+      // Remove trailing slash if present
+      const cleanServer = server.replace(/\/$/, '');
+
+      try {
+        const response = await fetch(`${cleanServer}/api/albums`, {
+          headers: { 'x-api-key': key, 'Accept': 'application/json' }
+        });
+        if (!response.ok) throw new Error('Failed to fetch albums');
+        const data = await response.json();
+        return data || [];
+      } catch (e) {
+        console.error('Error listing Immich albums:', e);
+        alert('Could not connect to Immich. Check URL, Key, and CORS settings.');
+        return [];
+      }
+    },
+
+    async showAlbumPicker() {
+      const albums = await this.listAlbums();
+      if (albums.length === 0) return;
+
+      // Simple overlay for selection (reuse style from GPhotos)
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:2000; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px;';
+      
+      const container = document.createElement('div');
+      container.style.cssText = 'background:#1e1e1e; padding:20px; border-radius:12px; width:100%; max-width:400px; max-height:80vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;';
+      
+      const title = document.createElement('h3');
+      title.textContent = 'Select Immich Album';
+      title.style.marginBottom = '10px';
+      container.appendChild(title);
+
+      albums.forEach(album => {
+        const btn = document.createElement('button');
+        btn.textContent = `${album.albumName} (${album.assetCount})`;
+        btn.className = 'settings-btn';
+        btn.style.textAlign = 'left';
+        btn.onclick = async () => {
+          updateSetting('immichAlbumId', album.id);
+          updateSetting('immichAlbumName', album.albumName);
+          document.body.removeChild(overlay);
+          await this.refreshAlbum();
+        };
+        container.appendChild(btn);
+      });
+
+      const closeBtn = document.createElement('button');
+      closeBtn.textContent = 'Cancel';
+      closeBtn.className = 'settings-btn';
+      closeBtn.style.marginTop = '10px';
+      closeBtn.style.background = 'rgba(255,255,255,0.05)';
+      closeBtn.onclick = () => document.body.removeChild(overlay);
+      container.appendChild(closeBtn);
+
+      overlay.appendChild(container);
+      document.body.appendChild(overlay);
+    },
+
+    async refreshAlbum() {
+      if (!currentSettings.immichAlbumId || !currentSettings.immichServerUrl || !currentSettings.immichApiKey) {
+        immichImages = [];
+        renderCustomBackgrounds();
+        return;
+      }
+
+      const cleanServer = currentSettings.immichServerUrl.replace(/\/$/, '');
+      try {
+        const response = await fetch(`${cleanServer}/api/albums/${currentSettings.immichAlbumId}`, {
+            headers: { 'x-api-key': currentSettings.immichApiKey, 'Accept': 'application/json' }
+        });
+        const data = await response.json();
+        if (data && data.assets) {
+            // Construct URLs with API key for direct access
+            immichImages = data.assets.map(asset => 
+                `${cleanServer}/api/assets/${asset.id}/thumbnail?size=preview&x-api-key=${currentSettings.immichApiKey}`
+            );
+        }
+      } catch (e) {
+        console.error('Error fetching Immich assets:', e);
+        immichImages = [];
+      }
+      
+      renderCustomBackgrounds();
+      if (currentSettings.bgMode === 'cycle') startBackgroundCycle();
     }
   };
 
@@ -759,6 +996,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // SETTINGS PANEL
   // ------------------------------
+
   function setupSettings() {
     // Populate static options
     CONFIG.COLOR_OPTIONS.forEach(color => {
@@ -800,7 +1038,10 @@ document.addEventListener('DOMContentLoaded', () => {
       thumb.className = 'background-option';
       thumb.style.backgroundImage = `url(${bg})`;
       thumb.dataset.bg = bg;
-      thumb.addEventListener('click', () => updateSetting('background', bg));
+      thumb.addEventListener('click', () => {
+        updateSetting('bgMode', 'static');
+        updateSetting('background', bg);
+      });
       
       if (index >= initialBgCount) {
         thumb.style.display = 'none';
@@ -840,42 +1081,11 @@ document.addEventListener('DOMContentLoaded', () => {
     shuffleCard.dataset.bg = 'shuffle';
     shuffleCard.title = 'Shuffle Background on Refresh';
     shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
-    shuffleCard.addEventListener('click', () => updateSetting('background', 'shuffle'));
+    shuffleCard.addEventListener('click', () => {
+      updateSetting('bgMode', 'shuffle');
+      setRandomBackgroundImage();
+    });
     backgroundOptionsContainer.prepend(shuffleCard);
-
-    // Add Upload Button next to Custom URL Input
-    if (customBgUrlInput && customBgUrlInput.parentNode) {
-      const wrapper = document.createElement('div');
-      wrapper.style.cssText = 'display: flex; gap: 10px; align-items: center; width: 100%; margin-bottom: 10px;';
-      
-      // Insert wrapper before input, then move input inside
-      customBgUrlInput.parentNode.insertBefore(wrapper, customBgUrlInput);
-      wrapper.appendChild(customBgUrlInput);
-      customBgUrlInput.style.flex = '1';
-      customBgUrlInput.style.marginBottom = '0'; // Reset any margin
-
-      const uploadBtn = document.createElement('button');
-      uploadBtn.innerHTML = '<i class="uil uil-upload"></i>';
-      uploadBtn.title = 'Upload Image';
-      uploadBtn.style.cssText = 'background: rgba(255,255,255,0.1); border: none; color: #fff; padding: 10px; border-radius: 4px; cursor: pointer; flex-shrink: 0;';
-      
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'image/*';
-      fileInput.style.display = 'none';
-      
-      uploadBtn.addEventListener('click', () => fileInput.click());
-      
-      fileInput.addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (file) {
-          const reader = new FileReader();
-          reader.onload = (evt) => updateSetting('background', evt.target.result);
-          reader.readAsDataURL(file);
-        }
-      });
-      wrapper.appendChild(uploadBtn);
-    }
 
     // Event Listeners
     settingsIcon.addEventListener('click', () => {
@@ -896,9 +1106,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (e.target === settingsPanel) closeSettings();
     });
     settingsCloseBtn.addEventListener('click', closeSettings);
-    customBgUrlInput.addEventListener('change', (e) => {
-      if (e.target.value.trim()) updateSetting('background', e.target.value.trim());
-    });
     bgDimSlider.addEventListener('input', (e) => updateSetting('bgDim', e.target.value));
     if (bgDimSlider) bgDimSlider.style.accentColor = 'var(--brand-color)';
     iconSizeSlider.addEventListener('input', (e) => updateSetting('iconSize', e.target.value));
@@ -1088,12 +1295,136 @@ document.addEventListener('DOMContentLoaded', () => {
       applySetting('timeFormat', currentSettings.timeFormat || '12');
     }
 
+    // Custom Background Playlist Events
+    if (addBgUrlBtn) {
+        addBgUrlBtn.addEventListener('click', () => {
+            const url = newBgUrlInput.value.trim();
+            if (url) {
+                addCustomBackground(url);
+                newBgUrlInput.value = '';
+            }
+        });
+    }
+    if (uploadBgBtn && bgFileInput) {
+        uploadBgBtn.addEventListener('click', () => bgFileInput.click());
+        bgFileInput.addEventListener('change', (e) => {
+            Array.from(e.target.files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (evt) => addCustomBackground(evt.target.result);
+                reader.readAsDataURL(file);
+            });
+            bgFileInput.value = ''; // Reset
+        });
+    }
+    if (gphotosBtn) {
+        gphotosBtn.addEventListener('click', () => GooglePhotosManager.showAlbumPicker());
+    }
+    if (immichBtn) {
+        immichBtn.addEventListener('click', () => ImmichManager.showAlbumPicker());
+    }
+    if (immichServerInput) immichServerInput.addEventListener('change', (e) => updateSetting('immichServerUrl', e.target.value));
+    if (immichApiKeyInput) immichApiKeyInput.addEventListener('change', (e) => updateSetting('immichApiKey', e.target.value));
+
+    if (bgModeSelect) {
+        bgModeSelect.addEventListener('change', (e) => {
+            updateSetting('bgMode', e.target.value);
+            startBackgroundCycle();
+        });
+    }
+    if (bgIntervalSelect) {
+        bgIntervalSelect.addEventListener('change', (e) => {
+            updateSetting('bgInterval', e.target.value);
+            startBackgroundCycle();
+        });
+    }
+
     // Re-apply settings to ensure visual state matches current configuration
     applySetting('brandColor', currentSettings.brandColor);
     applySetting('background', currentSettings.background);
     applySetting('clockColor', currentSettings.clockColor);
     applySetting('centerApps', currentSettings.centerApps);
     applySetting('gridColumns', currentSettings.gridColumns);
+    applySetting('immichServerUrl', currentSettings.immichServerUrl);
+    applySetting('immichApiKey', currentSettings.immichApiKey);
+    
+    renderCustomBackgrounds();
+    if (bgModeSelect) bgModeSelect.value = currentSettings.bgMode || 'static';
+    if (bgIntervalSelect) bgIntervalSelect.value = currentSettings.bgInterval || 'refresh';
+  }
+
+  function addCustomBackground(url) {
+      if (!currentSettings.customBackgrounds) currentSettings.customBackgrounds = [];
+      currentSettings.customBackgrounds.push(url);
+      updateSetting('customBackgrounds', currentSettings.customBackgrounds);
+      renderCustomBackgrounds();
+  }
+
+  function removeCustomBackground(index) {
+      currentSettings.customBackgrounds.splice(index, 1);
+      updateSetting('customBackgrounds', currentSettings.customBackgrounds);
+      renderCustomBackgrounds();
+  }
+
+  function renderCustomBackgrounds() {
+      if (!customBgList) return;
+      customBgList.innerHTML = '';
+
+      // Render Google Photos Status
+      if (gphotosStatus) {
+        if (currentSettings.googlePhotosAlbumId) {
+            gphotosStatus.style.display = 'flex';
+            gphotosStatus.innerHTML = `
+                <span>Linked: <strong>${currentSettings.googlePhotosAlbumName || 'Album'}</strong> (${googlePhotosImages.length} photos)</span>
+                <button id="unlink-gphotos" style="background:none; border:none; color:#ff5252; cursor:pointer; font-size:1.1rem;"><i class="uil uil-trash-alt"></i></button>
+            `;
+            document.getElementById('unlink-gphotos').onclick = () => {
+                updateSetting('googlePhotosAlbumId', null);
+                updateSetting('googlePhotosAlbumName', null);
+                GooglePhotosManager.refreshAlbum();
+            };
+        } else {
+            gphotosStatus.style.display = 'none';
+        }
+      }
+
+      // Render Immich Status
+      if (immichStatus) {
+        if (currentSettings.immichAlbumId) {
+            immichStatus.style.display = 'flex';
+            immichStatus.innerHTML = `
+                <span>Linked: <strong>${currentSettings.immichAlbumName || 'Album'}</strong> (${immichImages.length} photos)</span>
+                <button id="unlink-immich" style="background:none; border:none; color:#ff5252; cursor:pointer; font-size:1.1rem;"><i class="uil uil-trash-alt"></i></button>
+            `;
+            document.getElementById('unlink-immich').onclick = () => {
+                updateSetting('immichAlbumId', null);
+                updateSetting('immichAlbumName', null);
+                ImmichManager.refreshAlbum();
+            };
+        } else {
+            immichStatus.style.display = 'none';
+        }
+      }
+
+      const list = currentSettings.customBackgrounds || [];
+      
+      list.forEach((bg, index) => {
+          const thumb = document.createElement('div');
+          thumb.className = 'background-option custom-bg-item';
+          thumb.style.backgroundImage = `url(${bg})`;
+          thumb.addEventListener('click', (e) => {
+              if (e.target.closest('.custom-bg-delete')) return;
+              updateSetting('bgMode', 'static');
+              updateSetting('background', bg);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'custom-bg-delete';
+          delBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
+          delBtn.addEventListener('click', () => removeCustomBackground(index));
+          
+          thumb.appendChild(delBtn);
+          customBgList.appendChild(thumb);
+      });
   }
 
   function updateSetting(key, value) {
@@ -1122,11 +1453,12 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'background':
         // Only apply image if it's a URL, not the 'shuffle' keyword
-        if (value !== 'shuffle') {
+        if (value && value !== 'shuffle') {
           const img = new Image();
           img.src = value;
           img.onload = () => document.body.style.backgroundImage = `url(${value})`;
         }
+        // Highlight active background in presets
         document.querySelectorAll('.background-option').forEach(el => el.classList.toggle('active', el.dataset.bg === value));
         break;
       case 'bgDim':
@@ -1180,6 +1512,21 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'gridColumns':
         root.style.setProperty('--grid-columns', value);
         break;
+      case 'bgMode':
+        if (bgModeSelect) bgModeSelect.value = value;
+        break;
+      case 'bgInterval':
+        if (bgIntervalSelect) bgIntervalSelect.value = value;
+        break;
+      case 'googlePhotosAlbumId':
+        // Handled by GooglePhotosManager.refreshAlbum() usually
+        break;
+      case 'immichServerUrl':
+        if (immichServerInput) immichServerInput.value = value || '';
+        break;
+      case 'immichApiKey':
+        if (immichApiKeyInput) immichApiKeyInput.value = value || '';
+        break;
     }
   }
 
@@ -1187,12 +1534,59 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = JSON.parse(localStorage.getItem('dashboard_settings')) || {};
     currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...saved };
 
-    // If shuffle is enabled, pick a random background for this session
-    if (currentSettings.background === 'shuffle') {
-      setRandomBackgroundImage();
+    // Backward compatibility for old 'shuffle' setting
+    if (currentSettings.background === 'shuffle' && currentSettings.bgMode === 'static') {
+        currentSettings.bgMode = 'shuffle';
+    }
+
+    startBackgroundCycle();
+    
+    // Try to refresh photos if we have a token already (e.g. from localStorage)
+    if (CloudManager.accessToken && currentSettings.googlePhotosAlbumId) {
+        GooglePhotosManager.refreshAlbum();
+    }
+    // Refresh Immich if configured
+    if (currentSettings.immichServerUrl && currentSettings.immichApiKey && currentSettings.immichAlbumId) {
+        ImmichManager.refreshAlbum();
     }
 
     Object.entries(currentSettings).forEach(([key, value]) => applySetting(key, value));
+  }
+
+  function startBackgroundCycle() {
+      if (bgCycleIntervalId) clearInterval(bgCycleIntervalId);
+      
+      const mode = currentSettings.bgMode;
+      const interval = currentSettings.bgInterval;
+
+      if (mode === 'shuffle') {
+          // Shuffle Presets
+          // If we just loaded, pick one. If interval is time-based, set timer.
+          if (interval === 'refresh') {
+             // Already handled by initial load if we want, or we can force it here
+             if (!document.body.style.backgroundImage) setRandomBackgroundImage();
+          } else {
+             setRandomBackgroundImage(); // Set one immediately
+             bgCycleIntervalId = setInterval(setRandomBackgroundImage, parseInt(interval));
+          }
+      } else if (mode === 'cycle') {
+          // Cycle Custom Playlist
+          const list = [...(currentSettings.customBackgrounds || []), ...googlePhotosImages, ...immichImages];
+          if (!list || list.length === 0) return;
+
+          const pickRandomCustom = () => {
+              const bg = list[Math.floor(Math.random() * list.length)];
+              applySetting('background', bg);
+          };
+
+          if (interval === 'refresh') {
+              pickRandomCustom();
+          } else {
+              pickRandomCustom();
+              bgCycleIntervalId = setInterval(pickRandomCustom, parseInt(interval));
+          }
+      }
+      // 'static' mode does nothing here
   }
 
   function saveAllSettings() {
