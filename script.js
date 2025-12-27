@@ -79,8 +79,6 @@ const CONFIG = {
     clockColor: false,
     centerApps: false,
     gridColumns: 4,
-    enableAI: true,
-    enableCalendar: true,
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh' // refresh, or ms value
@@ -321,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.btnEl.style.color = '#ff453a';
           this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.2)';
         } else {
-          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> <span>Sign in with Google</span>';
+          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> Sign in with Google';
           this.btnEl.style.background = '#fff';
           this.btnEl.style.color = '#1f1f1f';
           this.btnEl.style.border = 'none';
@@ -918,7 +916,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="cloud-detailed-status" style="display:none; font-size: 0.75rem; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; font-family: monospace; margin-top: -5px;"></div>
 
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
-            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> 
+            <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" width="18" height="18"> 
             <span>Sign in with Google</span>
         </button>
         <style>
@@ -1049,43 +1047,9 @@ document.addEventListener('DOMContentLoaded', () => {
             <input type="checkbox" id="clock-color-toggle" style="opacity: 0; width: 0; height: 0;">
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
         </label>
-      `;
-      togglesRow.appendChild(clockGroup);
-
-      // Separator 4
-      const sep4 = document.createElement('div');
-      sep4.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      togglesRow.appendChild(sep4);
-
-      // Enable AI Toggle
-      const aiGroup = document.createElement('div');
-      aiGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      aiGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Enable AI</label>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="enable-ai-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-      `;
-      togglesRow.appendChild(aiGroup);
-
-      // Separator 5
-      const sep5 = document.createElement('div');
-      sep5.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      togglesRow.appendChild(sep5);
-
-      // Enable Calendar Toggle
-      const calendarGroup = document.createElement('div');
-      calendarGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      calendarGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Calendar</label>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="enable-calendar-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
         <style>
-            #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider, #enable-ai-toggle:checked + .slider, #enable-calendar-toggle:checked + .slider { background-color: var(--brand-color); }
-            #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before, #enable-ai-toggle:checked + .slider:before, #enable-calendar-toggle:checked + .slider:before { transform: translateX(20px); }
+            #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider { background-color: var(--brand-color); }
+            #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before { transform: translateX(20px); }
             .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
         </style>
       `;
@@ -1102,8 +1066,6 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('center-apps-toggle').addEventListener('change', (e) => updateSetting('centerApps', e.target.checked));
       
       document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
-      document.getElementById('enable-ai-toggle').addEventListener('change', (e) => updateSetting('enableAI', e.target.checked));
-      document.getElementById('enable-calendar-toggle').addEventListener('change', (e) => updateSetting('enableCalendar', e.target.checked));
       
       applySetting('timeFormat', currentSettings.timeFormat || '12');
     }
@@ -1149,8 +1111,6 @@ document.addEventListener('DOMContentLoaded', () => {
     applySetting('clockColor', currentSettings.clockColor);
     applySetting('centerApps', currentSettings.centerApps);
     applySetting('gridColumns', currentSettings.gridColumns);
-    applySetting('enableAI', currentSettings.enableAI);
-    applySetting('enableCalendar', currentSettings.enableCalendar);
     
     renderCustomBackgrounds();
     if (bgModeSelect) bgModeSelect.value = currentSettings.bgMode || 'static';
@@ -1286,18 +1246,6 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'bgInterval':
         if (bgIntervalSelect) bgIntervalSelect.value = value;
-        break;
-      case 'enableAI':
-        const aiBtn = document.getElementById('ai-toggle-btn');
-        if (aiBtn) aiBtn.style.display = (value === true || value === 'true') ? 'flex' : 'none';
-        const aiToggle = document.getElementById('enable-ai-toggle');
-        if (aiToggle) aiToggle.checked = (value === true || value === 'true');
-        break;
-      case 'enableCalendar':
-        const calBtn = document.getElementById('calendar-toggle-btn');
-        if (calBtn) calBtn.style.display = (value === true || value === 'true') ? 'flex' : 'none';
-        const calToggle = document.getElementById('enable-calendar-toggle');
-        if (calToggle) calToggle.checked = (value === true || value === 'true');
         break;
     }
   }
@@ -2127,68 +2075,33 @@ document.addEventListener('DOMContentLoaded', () => {
     if (appsSection) {
       const aiChatHtml = `<div id="ai-chat-widget" class="widget hidden" data-widget-id="ai_chat"><div class="widget-header"><div class="widget-title-container"><select id="ai-model-select-widget" class="widget-title-select"></select></div><div class="widget-actions"><button class="widget-btn history-btn" title="Chat History"><i class="uil uil-history"></i></button><button class="widget-btn delete-all-history-btn hidden" title="Delete All Chats"><i class="uil uil-trash"></i></button><button class="widget-btn clear-chat-btn" title="New Chat"><i class="uil uil-plus-circle"></i></button><button class="widget-btn fullscreen-btn" title="Toggle Fullscreen"><i class="uil uil-expand-arrows-alt"></i></button></div></div><div id="ai-chat-messages"></div><form id="ai-chat-form"><input type="text" id="ai-chat-input" class="settings-input" placeholder="Ask something..."><button type="submit" class="settings-btn"><i class="uil uil-message"></i></button></form></div>`;
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
-      
-      // Inject Calendar Widget Placeholder
-      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"></div></div><div id="calendar-content" style="flex:1; display:flex; align-items:center; justify-content:center; opacity:0.5; font-size:1.2rem;">Calendar Coming Soon</div></div>`;
-      appsSection.insertAdjacentHTML('beforeend', calendarHtml);
 
-      // Create View Toggle Buttons Container
-      const toggleContainer = document.createElement('div');
-      toggleContainer.style.cssText = 'display:flex; gap:10px; margin-right:10px;';
-      
-      // Calendar Toggle Button
-      const calToggleBtn = document.createElement('button');
-      calToggleBtn.id = 'calendar-toggle-btn';
-      calToggleBtn.className = 'view-toggle-btn';
-      calToggleBtn.title = 'Switch to Calendar';
-      calToggleBtn.innerHTML = `<i class="uil uil-calender"></i>`;
-      toggleContainer.appendChild(calToggleBtn);
-
-      // AI Toggle Button
-      const aiToggleBtn = document.createElement('button');
-      aiToggleBtn.id = 'ai-toggle-btn';
-      aiToggleBtn.className = 'view-toggle-btn';
-      aiToggleBtn.title = 'Switch to AI Assistant';
-      aiToggleBtn.innerHTML = `<i class="uil uil-robot"></i>`;
-      toggleContainer.appendChild(aiToggleBtn);
-
-      document.getElementById('search').prepend(toggleContainer);
+      const toggleBtn = document.createElement('button');
+      toggleBtn.className = 'view-toggle-btn';
+      toggleBtn.title = 'Switch to AI Assistant';
+      toggleBtn.innerHTML = `<i class="uil uil-robot"></i>`;
+      document.getElementById('search').prepend(toggleBtn);
 
       aiChatWidget = document.getElementById('ai-chat-widget');
-      const calendarWidget = document.getElementById('calendar-widget');
 
-      // View Switching Logic
-      const switchView = (view) => {
-          // Hide all
-          appsLoop.classList.add('hidden');
-          aiChatWidget.classList.add('hidden');
-          calendarWidget.classList.add('hidden');
-          
-          // Reset buttons
-          aiToggleBtn.classList.remove('active');
-          calToggleBtn.classList.remove('active');
-          aiToggleBtn.style.borderColor = 'rgba(255,255,255,0.18)';
-          calToggleBtn.style.borderColor = 'rgba(255,255,255,0.18)';
-
-          if (view === 'ai') {
-              aiChatWidget.classList.remove('hidden');
-              aiToggleBtn.style.borderColor = 'var(--brand-color)';
-          } else if (view === 'calendar') {
-              calendarWidget.classList.remove('hidden');
-              calToggleBtn.style.borderColor = 'var(--brand-color)';
-          } else {
-              appsLoop.classList.remove('hidden');
-          }
-      };
-
-      aiToggleBtn.addEventListener('click', () => {
+      toggleBtn.addEventListener('click', () => {
         const isAiVisible = !aiChatWidget.classList.contains('hidden');
-        switchView(isAiVisible ? 'apps' : 'ai');
-      });
-
-      calToggleBtn.addEventListener('click', () => {
-        const isCalVisible = !calendarWidget.classList.contains('hidden');
-        switchView(isCalVisible ? 'apps' : 'calendar');
+        const icon = toggleBtn.querySelector('i');
+        if (isAiVisible) {
+          // Switch to Apps view
+          aiChatWidget.classList.add('hidden');
+          appsLoop.classList.remove('hidden');
+          icon.classList.remove('uil-apps');
+          icon.classList.add('uil-robot');
+          toggleBtn.title = 'Switch to AI Assistant';
+        } else {
+          // Switch to AI view
+          aiChatWidget.classList.remove('hidden');
+          appsLoop.classList.add('hidden');
+          icon.classList.remove('uil-robot');
+          icon.classList.add('uil-apps');
+          toggleBtn.title = 'Switch to Apps';
+        }
       });
     }
 

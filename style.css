@@ -379,7 +379,7 @@ a {
 }
 
 /* AI Chat Widget */
-#ai-chat-widget, #calendar-widget {
+#ai-chat-widget {
   display: flex;
   flex-direction: column;
   /* Set a height to match 4 rows of apps + gaps */
@@ -802,7 +802,6 @@ a {
   cursor: pointer;
   text-align: center;
   transition: background-color 0.2s ease;
-  font-size: 1rem;
 }
 .settings-btn:hover {
   background-color: rgba(255,255,255,0.2);
@@ -881,5 +880,4 @@ a {
   cursor: pointer;
   text-align: center;
   transition: background-color 0.2s ease;
-  font-size: 1rem;
 }
