@@ -508,7 +508,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (response.status === 403) {
             const err = await response.json().catch(() => null);
             console.error("Google Photos API Error:", err);
-            alert("Google Photos Access Denied.\n\n1. Go to Google Cloud Console > APIs & Services > Enabled APIs.\n2. Click '+ ENABLE APIS AND SERVICES'.\n3. Search for 'Google Photos Library API' and enable it.\n4. Sign Out and Sign In again.");
+            
+            if (CONFIG.GOOGLE.CLIENT_ID.startsWith('660239609424')) {
+                alert("Google Photos Access Denied.\n\nYou are using the default demo Client ID. You MUST create your own Google Cloud Project to use Google Photos.\n\n1. Create a project in Google Cloud Console.\n2. Enable 'Google Photos Library API'.\n3. Create a new OAuth Client ID.\n4. Replace the CLIENT_ID in script.js.");
+            } else {
+                alert("Google Photos Access Denied.\n\n1. Go to Google Cloud Console > APIs & Services > Enabled APIs.\n2. Ensure 'Google Photos Library API' is ENABLED.\n3. If just enabled, wait 5 minutes.\n4. Sign Out and Sign In again.");
+            }
             return [];
         }
 
@@ -533,7 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (response.status === 403) {
-            console.warn("Google Photos 403: Missing permissions or API not enabled.");
+            console.warn("Google Photos 403: Missing permissions, API not enabled, or Quota exceeded.");
             return [];
         }
 
@@ -634,12 +639,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const response = await fetch(`${cleanServer}/api/albums`, {
           headers: { 'x-api-key': key, 'Accept': 'application/json' }
         });
-        if (!response.ok) throw new Error('Failed to fetch albums');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         return data || [];
       } catch (e) {
         console.error('Error listing Immich albums:', e);
-        alert('Could not connect to Immich. Check URL, Key, and CORS settings.');
+        
+        let msg = `Immich Connection Error: ${e.message}`;
+        if (e.name === 'TypeError' && (e.message.includes('fetch') || e.message.includes('NetworkError'))) {
+            msg = "Immich Connection Failed.\n\nCommon causes:\n1. CORS: Your Immich server does not allow requests from this domain.\n2. Mixed Content: You are on HTTPS but Immich is HTTP.\n3. Server unreachable (Check URL).";
+        }
+        alert(msg);
         return [];
       }
     },
