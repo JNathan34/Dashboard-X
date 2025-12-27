@@ -2400,7 +2400,7 @@ document.addEventListener('DOMContentLoaded', () => {
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
       
       // Inject Calendar Widget Placeholder
-      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"><button class="widget-btn" id="calendar-search-toggle" title="Search Events"><i class="uil uil-search"></i></button></div></div><div id="calendar-search-container" style="display:none; margin-bottom: 10px;"><input type="text" id="calendar-search-input" class="settings-input" placeholder="Search events..." style="width:100%;"></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column;"></div></div>`;
+      const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"><button class="widget-btn" id="calendar-search-toggle" title="Search Events"><i class="uil uil-search"></i></button></div></div><div id="calendar-search-container" style="display:none; margin-bottom: 10px;"><input type="text" id="calendar-search-input" class="settings-input" placeholder="Search events..." style="width:100%;"></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column; overflow:hidden; min-height:0;"></div></div>`;
       appsSection.insertAdjacentHTML('beforeend', calendarHtml);
 
       // Create View Toggle Buttons Container

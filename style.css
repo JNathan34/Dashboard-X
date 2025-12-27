@@ -903,6 +903,8 @@ a {
   height: 100%;
   gap: 15px;
   padding: 5px;
+  min-height: 0;
+  overflow: hidden;
 }
 .calendar-header {
   display: flex;
