@@ -155,7 +155,6 @@ document.addEventListener('DOMContentLoaded', () => {
     btnEl: null,
     userCardEl: null,
     syncBtnEl: null,
-    detailedStatusEl: null,
 
     init() {
       if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
@@ -266,11 +265,6 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     log(msg, isError = false) {
-      if (this.detailedStatusEl) {
-        const time = new Date().toLocaleTimeString();
-        this.detailedStatusEl.textContent = `[${time}] ${msg}`;
-        this.detailedStatusEl.style.color = isError ? '#ff8a80' : 'rgba(255,255,255,0.5)';
-      }
       if (this.statusEl) {
         this.statusEl.textContent = msg;
         this.statusEl.style.color = isError ? '#ff8a80' : (msg.includes('Success') || msg.includes('Saved') || msg.includes('Synced') ? '#81c784' : 'rgba(255,255,255,0.7)');
@@ -305,11 +299,6 @@ document.addEventListener('DOMContentLoaded', () => {
       // Toggle Sync Button & Detailed Status
       if (this.syncBtnEl) {
         this.syncBtnEl.style.display = isSignedIn ? 'flex' : 'none';
-      }
-      if (this.detailedStatusEl) {
-        this.detailedStatusEl.style.display = isSignedIn ? 'block' : 'none';
-        if (!isSignedIn) this.detailedStatusEl.textContent = '';
-        else if (!this.detailedStatusEl.textContent) this.detailedStatusEl.textContent = 'Ready to sync';
       }
 
       if (this.btnEl) {
@@ -913,8 +902,6 @@ document.addEventListener('DOMContentLoaded', () => {
             <!-- Injected via JS -->
         </div>
         
-        <div id="cloud-detailed-status" style="display:none; font-size: 0.75rem; color: rgba(255,255,255,0.5); background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; font-family: monospace; margin-top: -5px;"></div>
-
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
             <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> 
             <span>Sign in with Google</span>
@@ -929,7 +916,6 @@ document.addEventListener('DOMContentLoaded', () => {
       CloudManager.userCardEl = document.getElementById('cloud-user-card');
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
       CloudManager.syncBtnEl = document.getElementById('cloud-sync-btn');
-      CloudManager.detailedStatusEl = document.getElementById('cloud-detailed-status');
       
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
       if (CloudManager.syncBtnEl) {
