@@ -1914,7 +1914,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
             <div style="font-weight:700; font-size:1rem; text-align:right;">${dateStr}</div>
           </div>
-          <div class="calendar-events-list" style="max-height:none; padding-right:5px;">
+          <div class="calendar-events-list" style="padding-right:5px;">
       `;
       
       const selectedEvents = this.events.filter(e => {
@@ -1952,7 +1952,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
             <div style="font-weight:700; font-size:1rem; text-align:right;">Search Results</div>
           </div>
-          <div class="calendar-events-list" style="max-height:none; padding-right:5px;">
+          <div class="calendar-events-list" style="padding-right:5px;">
       `;
       
       const results = this.searchResults;
