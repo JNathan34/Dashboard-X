@@ -72,6 +72,7 @@ a {
   align-items: center;
   gap: 1rem;
   margin-top: 1.8rem;
+  z-index: 20;
 }
 .searchbox {
   width: 60%;
@@ -107,6 +108,7 @@ a {
   overflow: hidden;
   border: 1px solid rgba(255,255,255,0.1);
   display: none; /* Hidden by default */
+  top: 100%;
 }
 
 .autocomplete-item {
