@@ -357,7 +357,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isSignedIn && user) {
             picContainer.innerHTML = `
                 <img src="${user.picture}" style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);">
-                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${user.given_name}</span>
+                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${user.name}</span>
             `;
         } else {
             picContainer.innerHTML = `
