@@ -919,6 +919,8 @@ a {
   grid-template-columns: repeat(7, 1fr);
   gap: 5px;
   text-align: center;
+  flex: 1;
+  overflow-y: auto;
 }
 .calendar-day-header {
   font-weight: 600;
@@ -928,7 +930,6 @@ a {
   text-transform: uppercase;
 }
 .calendar-day {
-  aspect-ratio: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -938,6 +939,7 @@ a {
   transition: background 0.2s;
   position: relative;
   font-size: 0.95rem;
+  min-height: 50px;
 }
 .calendar-day:hover {
   background: rgba(255,255,255,0.1);
