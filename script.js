@@ -504,6 +504,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const response = await fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
           headers: { 'Authorization': `Bearer ${CloudManager.accessToken}` }
         });
+        
+        if (response.status === 403) {
+            alert("Google Photos access denied. Please Sign Out and Sign In again to grant the new permissions.");
+            return [];
+        }
+
         const data = await response.json();
         return data.albums || [];
       } catch (e) {
@@ -523,6 +529,12 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           body: JSON.stringify({ albumId, pageSize: 100 })
         });
+
+        if (response.status === 403) {
+            console.warn("Google Photos 403: Missing permissions.");
+            return [];
+        }
+
         const data = await response.json();
         if (!data.mediaItems) return [];
         // Append params to baseUrl to get the image
