@@ -891,6 +891,7 @@ document.addEventListener('DOMContentLoaded', () => {
     shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
     shuffleCard.addEventListener('click', () => {
       updateSetting('bgMode', 'shuffle');
+      updateSetting('background', 'shuffle');
       setRandomBackgroundImage();
     });
     backgroundOptionsContainer.prepend(shuffleCard);
