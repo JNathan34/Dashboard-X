@@ -176,8 +176,13 @@ document.addEventListener('DOMContentLoaded', () => {
       // Check for stored token
       const storedToken = localStorage.getItem('google_access_token');
       const storedExpiry = localStorage.getItem('google_token_expiry');
-      if (storedToken && storedExpiry && Date.now() < parseInt(storedExpiry)) {
-        this.accessToken = storedToken;
+      if (storedToken && storedExpiry) {
+        if (Date.now() < parseInt(storedExpiry)) {
+          this.accessToken = storedToken;
+        } else {
+          localStorage.removeItem('google_access_token');
+          localStorage.removeItem('google_token_expiry');
+        }
       }
       
       // Render default/guest state initially
@@ -246,21 +251,26 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (this.accessToken) {
-        // Sign Out
-        google.accounts.oauth2.revoke(this.accessToken);
-        if (gapi.client) gapi.client.setToken(null);
-        this.accessToken = null;
-        this.saveFileId = null;
-        
-        localStorage.removeItem('google_access_token');
-        localStorage.removeItem('google_token_expiry');
-        
-        this.updateUI(false);
-        CalendarManager.renderError("Please sign in to view your calendar.");
+        this.signOut();
       } else {
         // Sign In
-        this.tokenClient.requestAccessToken({prompt: 'consent'});
+        this.tokenClient.requestAccessToken({});
       }
+    },
+
+    signOut() {
+      if (this.accessToken) {
+        try { google.accounts.oauth2.revoke(this.accessToken); } catch(e) {}
+      }
+      if (gapi.client) gapi.client.setToken(null);
+      this.accessToken = null;
+      this.saveFileId = null;
+      
+      localStorage.removeItem('google_access_token');
+      localStorage.removeItem('google_token_expiry');
+      
+      this.updateUI(false);
+      CalendarManager.renderError("Please sign in to view your calendar.");
     },
 
     async fetchUserInfo() {
@@ -268,11 +278,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
           headers: { 'Authorization': `Bearer ${this.accessToken}` }
         });
+        if (!res.ok) throw new Error('Token invalid');
         const data = await res.json();
         this.updateUI(true, data);
       } catch (e) {
         console.error('User Info Error:', e);
-        this.updateUI(true); // Fallback to simple connected state
+        this.signOut();
       }
     },
 
