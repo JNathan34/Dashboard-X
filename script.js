@@ -2060,21 +2060,82 @@ document.addEventListener('DOMContentLoaded', () => {
     chatHistories: [],
     currentChatIndex: 0,
     isHistoryView: false,
+    isGenerating: false,
+    abortController: null,
+    typingTimer: null,
 
     init() {
       if (!aiChatForm) return; // Don't initialize if widget is disabled
 
-      this.loadHistories();
-      this.renderCurrentChat();
+      // Auto-resize textarea
+      aiChatInput.addEventListener('input', () => {
+        aiChatInput.style.height = 'auto';
+        const maxHeight = 220; // Limit to approx 10 lines
+        if (aiChatInput.scrollHeight > maxHeight) {
+          aiChatInput.style.height = maxHeight + 'px';
+          aiChatInput.style.overflowY = 'auto';
+        } else {
+          aiChatInput.style.height = aiChatInput.scrollHeight + 'px';
+          aiChatInput.style.overflowY = 'hidden';
+        }
+      });
+
+      // Handle Enter to submit, Shift+Enter for new line
+      aiChatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if (typeof aiChatForm.requestSubmit === 'function') {
+            aiChatForm.requestSubmit();
+          } else {
+            aiChatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+          }
+        }
+      });
 
       aiChatForm.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (this.isGenerating) {
+          this.stopGeneration();
+          return;
+        }
+
         const userInput = aiChatInput.value.trim();
         if (userInput) {
           this.sendMessage(userInput);
           aiChatInput.value = '';
+          aiChatInput.style.height = 'auto';
+          aiChatInput.style.overflowY = 'hidden';
         }
       });
+
+      try {
+        this.loadHistories();
+        this.renderCurrentChat();
+      } catch (e) {
+        console.error('Error initializing chat history:', e);
+        this.startNewChat();
+      }
+    },
+    stopGeneration() {
+      if (this.abortController) {
+        this.abortController.abort();
+        this.abortController = null;
+      }
+      if (this.typingTimer) {
+        clearTimeout(this.typingTimer);
+        this.typingTimer = null;
+      }
+      this.isGenerating = false;
+      this.updateSubmitButtonState(false);
+      if (aiChatMessages) {
+        const typingIndicator = aiChatMessages.querySelector('.typing-indicator');
+        if (typingIndicator) typingIndicator.remove();
+      }
+    },
+    updateSubmitButtonState(isGenerating) {
+      const btn = aiChatForm.querySelector('button[type="submit"]');
+      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-square"></i>' : '<i class="uil uil-message"></i>';
+      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
     },
     loadHistories() {
       const savedHistories = JSON.parse(localStorage.getItem('dashboard_chat_histories'));
@@ -2098,6 +2159,11 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       this.chatHistories.push(newConversation);
       this.currentChatIndex = this.chatHistories.length - 1;
+      this.isHistoryView = false;
+
+      const deleteAllBtn = aiChatWidget.querySelector('.delete-all-history-btn');
+      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
+
       this.renderCurrentChat();
       this.saveHistories();
     },
@@ -2162,6 +2228,10 @@ document.addEventListener('DOMContentLoaded', () => {
     loadChat(index) {
       this.currentChatIndex = index;
       this.isHistoryView = false;
+
+      const deleteAllBtn = aiChatWidget.querySelector('.delete-all-history-btn');
+      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
+
       this.renderCurrentChat();
     },
     renderCurrentChat() {
@@ -2275,43 +2345,52 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Apply syntax highlighting to any new code blocks
       messageEl.querySelectorAll('pre code').forEach((block) => {
-        hljs.highlightElement(block);
+        try {
+          if (typeof hljs !== 'undefined') {
+            hljs.highlightElement(block);
+          }
+        } catch (e) {
+          console.warn('Syntax highlighting error:', e);
+        }
+      });
 
-        // Add a copy button
-        const pre = block.parentElement;
-        const wrapper = pre.parentElement;
+      // Add copy buttons to code wrappers
+      messageEl.querySelectorAll('.code-block-wrapper').forEach(wrapper => {
+        if (wrapper.querySelector('.copy-code-btn')) return;
+        
+        const block = wrapper.querySelector('code');
+        if (!block) return;
+
         const copyBtn = document.createElement('button');
         copyBtn.className = 'copy-code-btn';
-        copyBtn.textContent = 'Copy';
+        copyBtn.innerHTML = '<i class="uil uil-copy"></i> Copy';
         
-        // Ensure button is positioned correctly at bottom right
         copyBtn.style.position = 'absolute';
         copyBtn.style.bottom = '10px';
         copyBtn.style.right = '10px';
-        copyBtn.style.zIndex = '100';
+        copyBtn.style.zIndex = '10';
         copyBtn.style.padding = '6px 10px';
-        copyBtn.style.background = '#2d2d2d';
+        copyBtn.style.background = 'rgba(45, 45, 45, 0.8)';
         copyBtn.style.color = '#fff';
-        copyBtn.style.border = '1px solid #444';
+        copyBtn.style.display = 'flex';
+        copyBtn.style.alignItems = 'center';
+        copyBtn.style.gap = '5px';
+        copyBtn.style.fontSize = '0.75rem';
+        copyBtn.style.border = '1px solid rgba(255,255,255,0.1)';
         copyBtn.style.borderRadius = '4px';
         copyBtn.style.cursor = 'pointer';
-
-        if (wrapper && wrapper.classList.contains('code-block-wrapper')) {
-          wrapper.style.position = 'relative';
-          wrapper.appendChild(copyBtn);
-        } else {
-          pre.style.position = 'relative';
-          pre.appendChild(copyBtn);
-        }
+        copyBtn.style.backdropFilter = 'blur(4px)';
 
         copyBtn.addEventListener('click', () => {
           navigator.clipboard.writeText(block.textContent).then(() => {
-            copyBtn.textContent = 'Copied!';
+            copyBtn.innerHTML = '<i class="uil uil-check"></i> Copied!';
             setTimeout(() => {
-              copyBtn.textContent = 'Copy';
+              copyBtn.innerHTML = '<i class="uil uil-copy"></i> Copy';
             }, 2000);
           });
         });
+        
+        wrapper.appendChild(copyBtn);
       });
     },
     async sendMessage(userInput) {
@@ -2326,6 +2405,10 @@ document.addEventListener('DOMContentLoaded', () => {
         errorEl.appendChild(link);
         return;
       }
+
+      this.isGenerating = true;
+      this.updateSubmitButtonState(true);
+      this.abortController = new AbortController();
 
       this.addMessage('user', userInput);
       this.chatHistories[this.currentChatIndex].messages.push({ role: 'user', parts: [{ text: userInput }] });
@@ -2352,6 +2435,7 @@ document.addEventListener('DOMContentLoaded', () => {
           headers: {
             'Content-Type': 'application/json',
           },
+          signal: this.abortController.signal,
           body: JSON.stringify({
             contents: chatHistoryForApi,
           })
@@ -2371,23 +2455,30 @@ document.addEventListener('DOMContentLoaded', () => {
         // Simulate typing
         let i = 0;
         const typeWriter = () => {
+          if (!this.isGenerating) return;
           if (i < assistantReply.length) {
             const chunk = assistantReply.slice(0, i + 3); // Type 3 chars at a time
             i += 3;
             this.updateMessage(contentEl, chunk);
             aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
-            setTimeout(typeWriter, 10);
+            this.typingTimer = setTimeout(typeWriter, 10);
           } else {
             this.updateMessage(contentEl, assistantReply);
             this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
             this.saveHistories();
+            this.isGenerating = false;
+            this.updateSubmitButtonState(false);
           }
         };
         typeWriter();
 
       } catch (error) {
-        this.addMessage('error', `Error: ${error.message}`);
-        console.error('AI Chat Error:', error);
+        if (error.name !== 'AbortError') {
+          this.addMessage('error', `Error: ${error.message}`);
+          console.error('AI Chat Error:', error);
+        }
+        this.isGenerating = false;
+        this.updateSubmitButtonState(false);
       } finally {
         // This will always run, ensuring the indicator is removed.
         if (aiChatMessages.contains(typingIndicator)) {
@@ -2408,7 +2499,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Inject the AI chat widget into the apps section and set up the toggle
     const appsSection = document.getElementById('apps');
     if (appsSection) {
-      const aiChatHtml = `<div id="ai-chat-widget" class="widget hidden" data-widget-id="ai_chat"><div class="widget-header"><div class="widget-title-container"><select id="ai-model-select-widget" class="widget-title-select"></select></div><div class="widget-actions"><button class="widget-btn history-btn" title="Chat History"><i class="uil uil-history"></i></button><button class="widget-btn delete-all-history-btn hidden" title="Delete All Chats"><i class="uil uil-trash"></i></button><button class="widget-btn clear-chat-btn" title="New Chat"><i class="uil uil-plus-circle"></i></button><button class="widget-btn fullscreen-btn" title="Toggle Fullscreen"><i class="uil uil-expand-arrows-alt"></i></button></div></div><div id="ai-chat-messages"></div><form id="ai-chat-form"><input type="text" id="ai-chat-input" class="settings-input" placeholder="Ask something..."><button type="submit" class="settings-btn"><i class="uil uil-message"></i></button></form></div>`;
+      const aiChatHtml = `<div id="ai-chat-widget" class="widget hidden" data-widget-id="ai_chat"><div class="widget-header"><div class="widget-title-container"><select id="ai-model-select-widget" class="widget-title-select"></select></div><div class="widget-actions"><button class="widget-btn history-btn" title="Chat History"><i class="uil uil-history"></i></button><button class="widget-btn delete-all-history-btn hidden" title="Delete All Chats"><i class="uil uil-trash"></i></button><button class="widget-btn clear-chat-btn" title="New Chat"><i class="uil uil-plus-circle"></i></button><button class="widget-btn fullscreen-btn" title="Toggle Fullscreen"><i class="uil uil-expand-arrows-alt"></i></button></div></div><div id="ai-chat-messages"></div><form id="ai-chat-form" style="display:flex; align-items:flex-end; gap:8px;"><textarea id="ai-chat-input" class="settings-input" placeholder="Ask something..." rows="1" style="resize:none; overflow-y:hidden; min-height:42px; padding:12px; height:42px;"></textarea><button type="submit" class="settings-btn" style="height:42px; margin-bottom:0;"><i class="uil uil-message"></i></button></form></div>`;
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
       
       // Inject Calendar Widget Placeholder
