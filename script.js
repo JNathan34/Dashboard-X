@@ -77,12 +77,12 @@ const CONFIG = {
     layout: [],
     timeFormat: '12',
     clockColor: false,
-    centerApps: false,
+    centerApps: true,
     gridColumns: 4,
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh', // refresh, or ms value
-    hideFooter: false
+    hideFooter: true
   },
   // Google Cloud Configuration
   GOOGLE: {
