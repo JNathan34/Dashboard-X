@@ -738,15 +738,23 @@ document.addEventListener('DOMContentLoaded', () => {
     editingState = { type, index };
     if (type === 'app') {
       const app = APPS[index];
-      newAppNameInput.value = app.name;
-      newAppUrlInput.value = app.url;
-      newAppIconInput.value = app.icon;
-      addNewAppBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+      if (app) {
+        newAppNameInput.value = app.name;
+        newAppUrlInput.value = app.url;
+        newAppIconInput.value = app.icon;
+        addNewAppBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+        newAppNameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        newAppNameInput.focus();
+      }
     } else if (type === 'site') {
       const site = SITES[index];
-      newSiteNameInput.value = site.name;
-      newSiteUrlInput.value = site.url;
-      addNewSiteBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+      if (site) {
+        newSiteNameInput.value = site.name;
+        newSiteUrlInput.value = site.url;
+        addNewSiteBtn.innerHTML = '<i class="uil uil-check"></i> Update';
+        newSiteNameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        newSiteNameInput.focus();
+      }
     }
   };
 
