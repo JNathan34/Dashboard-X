@@ -173,20 +173,27 @@ document.addEventListener('DOMContentLoaded', () => {
       CONFIG.GOOGLE.CLIENT_ID = CONFIG.GOOGLE.CLIENT_ID.trim();
       CONFIG.GOOGLE.API_KEY = CONFIG.GOOGLE.API_KEY.trim();
 
+      // Check for stored user info (Persistence)
+      const storedUser = localStorage.getItem('google_user_info');
+      if (storedUser) {
+        try {
+          const user = JSON.parse(storedUser);
+          this.updateUI(true, user);
+        } catch (e) {
+          console.error('Error parsing stored user:', e);
+        }
+      }
+
       // Check for stored token
       const storedToken = localStorage.getItem('google_access_token');
-      const storedExpiry = localStorage.getItem('google_token_expiry');
-      if (storedToken && storedExpiry) {
-        if (Date.now() < parseInt(storedExpiry)) {
-          this.accessToken = storedToken;
-        } else {
-          localStorage.removeItem('google_access_token');
-          localStorage.removeItem('google_token_expiry');
-        }
+      if (storedToken) {
+        this.accessToken = storedToken;
       }
       
       // Render default/guest state initially
-      this.renderProfilePic(false);
+      if (!storedUser) {
+        this.renderProfilePic(false);
+      }
 
       // Load Google Scripts dynamically
       const scriptApi = document.createElement('script');
@@ -250,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return alert("Google Services are still loading or failed to load. Check the browser console for errors.");
       }
 
-      if (this.accessToken) {
+      if (this.accessToken || localStorage.getItem('google_user_info')) {
         this.signOut();
       } else {
         // Sign In
@@ -268,6 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       localStorage.removeItem('google_access_token');
       localStorage.removeItem('google_token_expiry');
+      localStorage.removeItem('google_user_info');
       
       this.updateUI(false);
       CalendarManager.renderError("Please sign in to view your calendar.");
@@ -280,10 +288,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (!res.ok) throw new Error('Token invalid');
         const data = await res.json();
+        localStorage.setItem('google_user_info', JSON.stringify(data));
         this.updateUI(true, data);
       } catch (e) {
         console.error('User Info Error:', e);
-        this.signOut();
+        if (!localStorage.getItem('google_user_info')) {
+          this.signOut();
+        }
       }
     },
 
