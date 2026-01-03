@@ -106,7 +106,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Inject styles for keyboard navigation (to clear hover effects)
   const styleKeyboardNav = document.createElement('style');
   styleKeyboardNav.textContent = `
-    .autocomplete-results.using-keyboard .autocomplete-item { pointer-events: none; }
+    #autocomplete-results.using-keyboard .autocomplete-item { pointer-events: none; }
   `;
   document.head.appendChild(styleKeyboardNav);
 
