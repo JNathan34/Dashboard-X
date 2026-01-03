@@ -81,7 +81,8 @@ const CONFIG = {
     gridColumns: 4,
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
-    bgInterval: 'refresh' // refresh, or ms value
+    bgInterval: 'refresh', // refresh, or ms value
+    hideFooter: false
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -1098,12 +1099,29 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
         </label>
         <style>
-            #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider { background-color: var(--brand-color); }
-            #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before { transform: translateX(20px); }
+        #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider, #hide-footer-toggle:checked + .slider { background-color: var(--brand-color); }
+        #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before, #hide-footer-toggle:checked + .slider:before { transform: translateX(20px); }
             .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
         </style>
       `;
       togglesRow.appendChild(clockGroup);
+
+  // Separator 4
+  const sep4 = document.createElement('div');
+  sep4.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
+  togglesRow.appendChild(sep4);
+
+  // Hide Footer Toggle
+  const footerGroup = document.createElement('div');
+  footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
+  footerGroup.innerHTML = `
+    <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Hide Info</label>
+    <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
+        <input type="checkbox" id="hide-footer-toggle" style="opacity: 0; width: 0; height: 0;">
+        <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
+    </label>
+  `;
+  togglesRow.appendChild(footerGroup);
 
       // Insert new elements and hide old slider parent
       originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
@@ -1116,6 +1134,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('center-apps-toggle').addEventListener('change', (e) => updateSetting('centerApps', e.target.checked));
       
       document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
+      document.getElementById('hide-footer-toggle').addEventListener('change', (e) => updateSetting('hideFooter', e.target.checked));
       
       applySetting('timeFormat', currentSettings.timeFormat || '12');
     }
@@ -1297,6 +1316,22 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'bgInterval':
         if (bgIntervalSelect) bgIntervalSelect.value = value;
         break;
+  case 'hideFooter':
+    let footer = document.querySelector('footer') || document.getElementById('footer');
+    if (!footer) {
+        const matches = Array.from(document.querySelectorAll('div, section')).filter(el => 
+            el.textContent.includes('Jacob Dashboard') && 
+            el.textContent.includes('Privacy Policy')
+        );
+        if (matches.length > 0) {
+            matches.sort((a, b) => a.textContent.length - b.textContent.length);
+            footer = matches[0];
+        }
+    }
+    if (footer) footer.style.display = (value === true || value === 'true') ? 'none' : '';
+    const footerToggle = document.getElementById('hide-footer-toggle');
+    if (footerToggle) footerToggle.checked = (value === true || value === 'true');
+    break;
     }
   }
 
