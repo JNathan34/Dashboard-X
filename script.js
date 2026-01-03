@@ -103,6 +103,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const resultsContainer = document.getElementById("autocomplete-results");
   const weatherWidget = document.getElementById('weather-widget');
 
+  // Inject styles for keyboard navigation (to clear hover effects)
+  const styleKeyboardNav = document.createElement('style');
+  styleKeyboardNav.textContent = `
+    .autocomplete-results.using-keyboard .autocomplete-item { pointer-events: none; }
+  `;
+  document.head.appendChild(styleKeyboardNav);
+
+  document.addEventListener('mousemove', () => {
+    if (resultsContainer) resultsContainer.classList.remove('using-keyboard');
+  });
+
   // Create wrapper for alignment to ensure dropdown matches search bar width/position
   const searchWrapper = document.createElement('div');
   searchWrapper.className = 'search-wrapper';
@@ -150,6 +161,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let currentSettings = {};
   let suggestionIndex = -1;
+  let originalSearchQuery = '';
   let editingState = { type: null, index: -1 };
   let bgCycleIntervalId = null;
 
@@ -586,6 +598,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let debounceTimer;
   searchInput.addEventListener('input', (e) => {
+    originalSearchQuery = e.target.value;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(async () => {
       const query = e.target.value.trim();
@@ -596,6 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   searchInput.addEventListener('focus', async () => {
+    originalSearchQuery = searchInput.value;
     const query = searchInput.value.trim();
     if (query) {
       const suggestions = await fetchSuggestions(query);
@@ -629,13 +643,19 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle arrow keys only if there are suggestions
     if (items.length > 0) {
       if (e.key === "ArrowDown") {
+        resultsContainer.classList.add('using-keyboard');
         e.preventDefault();
-        suggestionIndex = (suggestionIndex + 1) % items.length;
+        if (suggestionIndex === items.length - 1) suggestionIndex = -1;
+        else suggestionIndex++;
         updateSuggestionHighlight(items);
+        searchInput.value = (suggestionIndex === -1) ? originalSearchQuery : items[suggestionIndex].textContent;
       } else if (e.key === "ArrowUp") {
+        resultsContainer.classList.add('using-keyboard');
         e.preventDefault();
-        suggestionIndex = (suggestionIndex - 1 + items.length) % items.length;
+        if (suggestionIndex === -1) suggestionIndex = items.length - 1;
+        else suggestionIndex--;
         updateSuggestionHighlight(items);
+        searchInput.value = (suggestionIndex === -1) ? originalSearchQuery : items[suggestionIndex].textContent;
       }
     }
   });
