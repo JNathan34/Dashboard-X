@@ -591,6 +591,10 @@ document.addEventListener('DOMContentLoaded', () => {
         performSearch(suggestion);
         resultsContainer.style.display = 'none';
       });
+      item.addEventListener('mouseenter', () => {
+        suggestionIndex = index;
+        updateSuggestionHighlight(resultsContainer.querySelectorAll('.autocomplete-item'));
+      });
       resultsContainer.appendChild(item);
     });
     resultsContainer.style.display = 'block';
