@@ -617,6 +617,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return; // Stop further processing for Enter key
     }
 
+    if (e.key === "Tab") {
+      if (items.length > 0 && suggestionIndex > -1) {
+        e.preventDefault();
+        searchInput.value = items[suggestionIndex].textContent;
+        resultsContainer.style.display = 'none';
+      }
+      return;
+    }
+
     // Handle arrow keys only if there are suggestions
     if (items.length > 0) {
       if (e.key === "ArrowDown") {
@@ -635,7 +644,6 @@ document.addEventListener('DOMContentLoaded', () => {
     items.forEach((item, index) => {
       item.classList.toggle('active', index === suggestionIndex);
     });
-    searchInput.value = items[suggestionIndex].textContent;
   }
 
   // Hide suggestions when clicking outside
