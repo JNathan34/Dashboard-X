@@ -2220,6 +2220,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     updateSubmitButtonState(isGenerating) {
       const btn = aiChatForm.querySelector('button[type="submit"]');
+      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-square"></i>' : '<i class="uil uil-message"></i>';
       if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
     },
     loadHistories() {
