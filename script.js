@@ -2220,7 +2220,6 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     updateSubmitButtonState(isGenerating) {
       const btn = aiChatForm.querySelector('button[type="submit"]');
-      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-square"></i>' : '<i class="uil uil-message"></i>';
       if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
     },
     loadHistories() {
@@ -2513,7 +2512,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .filter(msg => msg.role !== 'system')
             .map(msg => ({
                 role: msg.role === 'assistant' ? 'model' : 'user', // Gemini uses 'model' for assistant
-                parts: msg.parts,
+                parts: msg.parts || [{ text: msg.content || '' }],
             }));
 
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${currentSettings.aiModel}:generateContent?key=${apiKey}`, {
