@@ -383,7 +383,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     if (settingsPanel) {
                         settingsPanel.classList.add('open');
-                        settingsPanel.scrollTop = 0;
+                        const content = settingsPanel.querySelector('.settings-panel-content');
+                        if (content) content.scrollTop = content.scrollHeight;
                     }
                 }
             });
