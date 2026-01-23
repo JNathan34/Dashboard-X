@@ -180,13 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncBtnEl: null,
 
     init() {
-      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
-
-      // Sanitize keys (remove accidental spaces)
-      CONFIG.GOOGLE.CLIENT_ID = CONFIG.GOOGLE.CLIENT_ID.trim();
-      CONFIG.GOOGLE.API_KEY = CONFIG.GOOGLE.API_KEY.trim();
-
-      // Check for stored user info (Persistence)
+      // Always render the initial UI state for the cloud features.
       const storedUser = localStorage.getItem('google_user_info');
       if (storedUser) {
         try {
@@ -194,18 +188,23 @@ document.addEventListener('DOMContentLoaded', () => {
           this.updateUI(true, user);
         } catch (e) {
           console.error('Error parsing stored user:', e);
+          this.updateUI(false); // Fallback to signed-out state
         }
+      } else {
+        this.updateUI(false);
       }
+
+      // If API keys are missing, we can't initialize the cloud sync functionality.
+      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
+
+      // Sanitize keys (remove accidental spaces)
+      CONFIG.GOOGLE.CLIENT_ID = CONFIG.GOOGLE.CLIENT_ID.trim();
+      CONFIG.GOOGLE.API_KEY = CONFIG.GOOGLE.API_KEY.trim();
 
       // Check for stored token
       const storedToken = localStorage.getItem('google_access_token');
       if (storedToken) {
         this.accessToken = storedToken;
-      }
-      
-      // Render default/guest state initially
-      if (!storedUser) {
-        this.renderProfilePic(false);
       }
 
       // Load Google Scripts dynamically
@@ -384,7 +383,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     if (settingsPanel) {
                         settingsPanel.classList.add('open');
-                        settingsPanel.scrollTop = 0;
+                        const content = settingsPanel.querySelector('.settings-panel-content');
+                        if (content) content.scrollTop = content.scrollHeight;
                     }
                 }
             });
@@ -2512,22 +2512,28 @@ document.addEventListener('DOMContentLoaded', () => {
       this.isGenerating = true;
       this.updateSubmitButtonState(true);
       this.abortController = new AbortController();
-
-      if (!this.chatHistories[this.currentChatIndex]) {
-        this.startNewChat();
-      }
-
-      this.addMessage('user', userInput);
-      this.chatHistories[this.currentChatIndex].messages.push({ role: 'user', parts: [{ text: userInput }] });
-
-      // Show typing indicator
-      const typingIndicator = document.createElement('div');
-      typingIndicator.className = 'typing-indicator';
-      typingIndicator.textContent = 'Assistant is typing...';
-      aiChatMessages.appendChild(typingIndicator);
-      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+      let typingIndicator = null;
 
       try {
+        if (!this.chatHistories[this.currentChatIndex]) {
+          this.startNewChat();
+        }
+        
+        // Ensure messages array exists
+        if (!this.chatHistories[this.currentChatIndex].messages) {
+            this.chatHistories[this.currentChatIndex].messages = [];
+        }
+
+        this.addMessage('user', userInput);
+        this.chatHistories[this.currentChatIndex].messages.push({ role: 'user', parts: [{ text: userInput }] });
+
+        // Show typing indicator
+        typingIndicator = document.createElement('div');
+        typingIndicator.className = 'typing-indicator';
+        typingIndicator.textContent = 'Assistant is typing...';
+        aiChatMessages.appendChild(typingIndicator);
+        aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+
         // Gemini uses a different role structure and doesn't have a 'system' role in the main chat.
         // We filter it out and will add it as a system instruction if needed.
         const chatHistoryForApi = this.chatHistories[this.currentChatIndex].messages
@@ -2595,7 +2601,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.updateSubmitButtonState(false);
       } finally {
         // This will always run, ensuring the indicator is removed.
-        if (aiChatMessages.contains(typingIndicator)) {
+        if (typingIndicator && aiChatMessages.contains(typingIndicator)) {
           aiChatMessages.removeChild(typingIndicator);
         }
       }
