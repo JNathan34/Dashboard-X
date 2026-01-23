@@ -2239,11 +2239,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
     },
     loadHistories() {
-      const savedHistories = JSON.parse(localStorage.getItem('dashboard_chat_histories'));
-      if (savedHistories && savedHistories.length > 0) {
+      let savedHistories;
+      try {
+        savedHistories = JSON.parse(localStorage.getItem('dashboard_chat_histories'));
+      } catch (e) { savedHistories = []; }
+
+      if (Array.isArray(savedHistories) && savedHistories.length > 0) {
         this.chatHistories = savedHistories;
         this.currentChatIndex = this.chatHistories.length - 1;
       } else {
+        this.chatHistories = [];
         // Start with a fresh conversation
         this.startNewChat();
       }
@@ -2515,17 +2520,18 @@ document.addEventListener('DOMContentLoaded', () => {
       let typingIndicator = null;
 
       try {
+        if (!Array.isArray(this.chatHistories)) this.chatHistories = [];
+
         if (!this.chatHistories[this.currentChatIndex]) {
           this.startNewChat();
         }
-        
+
         // Ensure messages array exists
-        if (!this.chatHistories[this.currentChatIndex].messages) {
-            this.chatHistories[this.currentChatIndex].messages = [];
-        }
+        const currentChat = this.chatHistories[this.currentChatIndex];
+        if (!currentChat.messages) currentChat.messages = [];
 
         this.addMessage('user', userInput);
-        this.chatHistories[this.currentChatIndex].messages.push({ role: 'user', parts: [{ text: userInput }] });
+        currentChat.messages.push({ role: 'user', parts: [{ text: userInput }] });
 
         // Show typing indicator
         typingIndicator = document.createElement('div');
