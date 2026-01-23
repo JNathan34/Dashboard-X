@@ -2340,6 +2340,8 @@ document.addEventListener('DOMContentLoaded', () => {
         currentConversation.messages.forEach(msg => {
           if (msg.role !== 'system') {
             this.addMessage(msg.role, msg.parts[0].text);
+            const text = (msg.parts && msg.parts[0]) ? msg.parts[0].text : (msg.content || '');
+            this.addMessage(msg.role, text);
             hasMessages = true;
           }
         });
@@ -2505,6 +2507,10 @@ document.addEventListener('DOMContentLoaded', () => {
       this.isGenerating = true;
       this.updateSubmitButtonState(true);
       this.abortController = new AbortController();
+
+      if (!this.chatHistories[this.currentChatIndex]) {
+        this.startNewChat();
+      }
 
       this.addMessage('user', userInput);
       this.chatHistories[this.currentChatIndex].messages.push({ role: 'user', parts: [{ text: userInput }] });
