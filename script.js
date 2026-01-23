@@ -540,10 +540,20 @@ document.addEventListener('DOMContentLoaded', () => {
   // SEARCH WITH AUTOCOMPLETE & KEYBOARD NAV
   // ------------------------------
   const performSearch = (query) => {
-    if (query) {
+    if (!query) return;
+
+    // Check if the query is a URL (starts with http/https) or a domain-like string (contains '.' and no spaces)
+    const isUrlLike = query.startsWith('http://') || query.startsWith('https://') || (query.includes('.') && !query.includes(' '));
+
+    if (isUrlLike) {
+      // If it's a URL-like string but doesn't have a protocol, add https://
+      const fullUrl = (query.startsWith('http://') || query.startsWith('https://')) ? query : `https://${query}`;
+      window.open(fullUrl, "_blank");
+    } else {
+      // Otherwise, treat it as a search term
       window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, "_blank");
-      searchInput.value = ''; // Clear the input after search
     }
+    searchInput.value = ''; // Clear the input after search
   };
 
   const fetchSuggestions = (query) => {

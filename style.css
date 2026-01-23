@@ -21,7 +21,8 @@
 /* BODY + BACKGROUND IMAGE SETTINGS */
 body {
   min-height: 100vh;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 
   /* Background image injected via JS */
   background-size: cover;
@@ -35,6 +36,21 @@ body {
 
   color: var(--white);
   position: relative;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
 }
 
 /* DARK OVERLAY ON TOP OF IMAGE (readability boost) */
