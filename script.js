@@ -64,7 +64,7 @@ const CONFIG = {
     'gemini-2.5-flash': 'Gemini 2.5 Flash',
     'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
     'gemini-2.0-flash': 'Gemini 2.0 Flash',
-    'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
+    'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite'
   },
   DEFAULT_SETTINGS: {
     brandColor: '#5e81ff',
@@ -72,7 +72,7 @@ const CONFIG = {
     bgDim: 0.55,
     iconSize: 3,
     geminiApiKey: '',
-    aiModel: 'gemini-2.5-flash',
+    aiModel: 'gemini-3-flash-preview',
     // Layout is now simpler, AI chat is nested within Apps
     layout: [],
     timeFormat: '12',
@@ -1381,6 +1381,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = JSON.parse(localStorage.getItem('dashboard_settings')) || {};
     currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...saved };
 
+    // Validate AI Model (reset if invalid/deprecated)
+    if (!CONFIG.AI_MODELS[currentSettings.aiModel]) {
+      currentSettings.aiModel = CONFIG.DEFAULT_SETTINGS.aiModel;
+    }
+
     // Backward compatibility for old 'shuffle' setting
     if (currentSettings.background === 'shuffle' && currentSettings.bgMode === 'static') {
         currentSettings.bgMode = 'shuffle';
@@ -2532,16 +2537,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 parts: msg.parts || [{ text: msg.content || '' }],
             }));
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${currentSettings.aiModel}:generateContent?key=${apiKey}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          signal: this.abortController.signal,
-          body: JSON.stringify({
-            contents: chatHistoryForApi,
-          })
-        });
+        const makeRequest = async (model) => {
+            return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: this.abortController.signal,
+                body: JSON.stringify({ contents: chatHistoryForApi })
+            });
+        };
+
+        let response = await makeRequest(currentSettings.aiModel);
+
+        // Fallback: If the chosen model doesn't exist (404/400), try a stable one so it still works
+        if (!response.ok && (response.status === 404 || response.status === 400)) {
+            if (currentSettings.aiModel !== 'gemini-2.0-flash') {
+                response = await makeRequest('gemini-2.0-flash');
+            }
+        }
 
         if (!response.ok) {
           const errorData = await response.json();
