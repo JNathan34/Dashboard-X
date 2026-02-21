@@ -18,7 +18,19 @@
 
 </head>
 
-<body>
+  <body>
+  <script>
+    (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('dashboard_settings') || '{}') || {};
+        const mode = String(saved.dashboardMode || 'classic').trim().toLowerCase();
+        const isClassic = mode === 'classic' || mode === 'old';
+        document.body.classList.toggle('one-button-mode', !isClassic);
+      } catch (e) {
+        // Classic is the default.
+      }
+    })();
+  </script>
   <!-- HEADER -->
   <header id="header">
     <div class="header-top">
@@ -59,7 +71,7 @@
 
   </main>
 
-  <section style="max-width:800px;margin:60px auto 40px;text-align:center;">
+  <section id="info-section" style="max-width:800px;margin:60px auto 40px;text-align:center;">
     <h1 style="font-size:32px;margin-bottom:12px;">
       Jacob Dashboard
     </h1>
@@ -86,9 +98,45 @@
   <div id="settings-icon">
     <i class="uil uil-cog"></i>
   </div>
+  <button id="single-button-add-btn" type="button">Add</button>
+  <button id="single-button-edit-btn" type="button" aria-pressed="false">Edit</button>
+
+  <div id="widget-picker-modal" aria-hidden="true">
+    <div class="widget-picker-panel" role="dialog" aria-modal="true" aria-labelledby="widget-picker-title">
+      <div class="widget-picker-header">
+        <h3 id="widget-picker-title">Add Widget</h3>
+        <button id="widget-picker-close-btn" type="button" aria-label="Close widget picker">
+          <i class="uil uil-times"></i>
+        </button>
+      </div>
+      <input type="text" id="widget-picker-search" class="settings-input widget-picker-search-input" placeholder="Search widgets..." autocomplete="off">
+      <div id="widget-picker-grid" class="widget-picker-grid"></div>
+    </div>
+  </div>
+
+  <div id="widget-settings-modal" aria-hidden="true">
+    <div class="widget-settings-panel" role="dialog" aria-modal="true" aria-labelledby="widget-settings-title">
+      <div class="widget-settings-header">
+        <h3 id="widget-settings-title">Widget Settings</h3>
+        <button id="widget-settings-close-btn" type="button" aria-label="Close widget settings">
+          <i class="uil uil-times"></i>
+        </button>
+      </div>
+      <div id="widget-settings-body" class="widget-settings-body"></div>
+    </div>
+  </div>
 
   <div id="settings-panel">
     <div class="settings-panel-content">
+      <div class="settings-section">
+        <h3>Dashboard Layout</h3>
+        <select id="dashboard-mode-select" class="settings-input">
+          <option value="classic">Classic Mode (Default)</option>
+          <option value="widgets">Widget Mode (New)</option>
+        </select>
+        <p class="settings-subtitle">Switching layout reloads the page.</p>
+      </div>
+
       <div class="settings-section">
         <h3>Accent Color</h3>
         <div id="color-options" class="options-grid">
@@ -130,6 +178,15 @@
       </div>
 
       <div class="settings-section">
+        <h3>App Icon Source</h3>
+        <label style="display:flex; align-items:center; gap:10px; font-size:0.95rem;">
+          <input type="checkbox" id="website-icon-toggle">
+          Use website favicon
+        </label>
+        <p class="settings-subtitle">When enabled, app tiles use each website&apos;s icon instead of the custom icon class.</p>
+      </div>
+
+      <div class="settings-section">
         <h3>Manage Apps</h3>
         <div id="apps-management-list">
           <!-- App management UI will be injected here -->
@@ -137,10 +194,15 @@
         <div class="add-new-form">
           <input type="text" id="new-app-name" placeholder="Name (e.g., YouTube)" class="settings-input">
           <input type="text" id="new-app-url" placeholder="URL (e.g., https://youtube.com)" class="settings-input">
-          <input type="text" id="new-app-icon" placeholder="Icon (e.g., uil-youtube)" class="settings-input">
+          <input type="text" id="new-app-icon" placeholder="Icon class, image URL, or favicon" class="settings-input">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="new-app-icon-upload-btn" class="settings-btn" type="button">Upload Icon File</button>
+            <button id="new-app-icon-website-btn" class="settings-btn" type="button" title="Use website favicon">Use Website Icon</button>
+            <input type="file" id="new-app-icon-file" accept="image/*,.svg" style="display:none;">
+          </div>
           <button id="add-new-app-btn" class="settings-btn">Add App</button>
         </div>
-        <p class="settings-subtitle" style="margin-top: 10px;">Find icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>. Copy the text inside the quotes (e.g. from <code>&lt;i class="<span style="color: var(--brand-color); font-weight: bold;">uil-youtube</span>"&gt;&lt;/i&gt;</code>) and paste it in the Icon field.</p>
+        <p class="settings-subtitle" style="margin-top: 10px;">Use Unicons classes (e.g. <code>uil-youtube</code>) or image links/files (SVG, PNG, JPG, WEBP). To use the website icon, click "Use Website Icon" or set the icon to <code>favicon</code>. Find class icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>.</p>
       </div>
 
       <div class="settings-section">
@@ -187,6 +249,10 @@
 
   <!-- Syntax Highlighting Script -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+
+  <!-- Markdown Rendering (for AI chat formatting) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
 
   <!-- Script must be at the end of the body -->
   <script src="script.js"></script>

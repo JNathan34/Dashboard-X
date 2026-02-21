@@ -3,6 +3,11 @@
 :root {
   --radius: 18px;
   --blur: 18px;
+  --snap-unit: 77px;
+  --snap-gap: 12px;
+  --snap-stride: calc(var(--snap-unit) + var(--snap-gap));
+  --snap-move-step: var(--snap-stride);
+  --snap-dot-opacity: 0.35;
 
   --white: #ffffff;
   --sub: #d3d3d3;
@@ -59,7 +64,7 @@ body::before {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, var(--bg-dim, 0.55)); /* adjust dim strength here */
-  z-index: -1;
+  z-index: -2;
 }
 
 /* Remove purple underline */
@@ -190,7 +195,20 @@ a {
   transition: .2s;
 }
 
+.apps-icon .apps-favicon {
+  width: var(--icon-size, 3rem);
+  height: var(--icon-size, 3rem);
+  margin-bottom: 10px;
+  object-fit: contain;
+  border-radius: 12px;
+  transition: .2s;
+}
+
 .apps-item:hover i {
+  transform: scale(1.15);
+}
+
+.apps-item:hover .apps-favicon {
   transform: scale(1.15);
 }
 
@@ -212,26 +230,36 @@ a {
   padding: 10px 15px;
 }
 
-#weather-info {
+#weather-info,
+.weather-info {
   display: flex;
   align-items: center;
   gap: 15px;
 }
 
-#weather-icon {
+#weather-icon,
+.weather-icon {
   font-size: 3rem;
   color: var(--brand-color);
 }
 
-#weather-temp {
+#weather-temp,
+.weather-temp {
   font-size: 1.5rem;
   font-weight: 700;
 }
 
-#weather-desc {
+#weather-desc,
+.weather-desc {
   font-size: 0.9rem;
   color: var(--sub);
   text-transform: capitalize;
+}
+
+#weather-error,
+.weather-error {
+  font-size: 0.82rem;
+  color: #ffb4b4;
 }
 
 /* WEBSITES LIST */
@@ -435,13 +463,20 @@ a {
   border-color: var(--brand-color);
 }
 
-#ai-chat-widget.fullscreen {
-  position: fixed;
-  inset: 25px;
+#ai-chat-widget.fullscreen,
+body.one-button-mode .one-button-ai-widget.fullscreen {
+  position: fixed !important;
+  inset: 25px !important;
   z-index: 2000;
-  height: auto; /* Override fixed height */
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
   border-width: 2px;
   box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+}
+
+body.ai-chat-fullscreen {
+  overflow: hidden;
 }
 
 #ai-chat-messages {
@@ -535,6 +570,97 @@ a {
   background-color: rgba(229, 115, 115, 0.2);
   color: #e57373;
   align-self: flex-start;
+}
+
+.chat-message.assistant a,
+.chat-message.error a {
+  color: var(--brand-color);
+  text-decoration: underline;
+}
+
+.chat-message.user a {
+  color: var(--white);
+  text-decoration: underline;
+}
+
+.chat-message > :first-child {
+  margin-top: 0;
+}
+
+.chat-message > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-message p {
+  margin: 0.45em 0;
+}
+
+.chat-message h1,
+.chat-message h2,
+.chat-message h3,
+.chat-message h4,
+.chat-message h5,
+.chat-message h6 {
+  margin: 0.75em 0 0.35em;
+  line-height: 1.25;
+}
+
+.chat-message h1 { font-size: 1.35em; }
+.chat-message h2 { font-size: 1.2em; }
+.chat-message h3 { font-size: 1.08em; }
+.chat-message h4 { font-size: 1em; }
+.chat-message h5 { font-size: 0.95em; }
+.chat-message h6 { font-size: 0.9em; opacity: 0.9; }
+
+.chat-message ul,
+.chat-message ol {
+  margin: 0.45em 0;
+  padding-left: 1.2em;
+}
+
+.chat-message li {
+  margin: 0.18em 0;
+}
+
+.chat-message blockquote {
+  margin: 0.55em 0;
+  padding: 0.25em 0 0.25em 12px;
+  border-left: 3px solid rgba(94,129,255,0.6);
+  color: var(--sub);
+  background: rgba(255,255,255,0.03);
+  border-radius: 8px;
+}
+
+.chat-message hr {
+  border: none;
+  height: 1px;
+  background: rgba(255,255,255,0.14);
+  margin: 0.75em 0;
+}
+
+.chat-message table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.55em 0;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.chat-message th,
+.chat-message td {
+  border: 1px solid rgba(255,255,255,0.16);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-message th {
+  background: rgba(255,255,255,0.08);
+}
+
+.chat-message del {
+  opacity: 0.9;
 }
 
 .typing-indicator {
@@ -849,7 +975,7 @@ a {
   position: relative; /* Needed for positioning the copy button */
   background-color: rgba(0,0,0,0.4);
   border-radius: 8px;
-  padding: 1em;
+  padding: 2.2em 1em 1em;
   overflow-x: auto;
   max-width: 100%; /* This should work, but let's be more explicit */
   margin-top: 10px;
@@ -859,6 +985,11 @@ a {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  z-index: 1;
   background-color: rgba(255,255,255,0.1);
   border: 1px solid rgba(255,255,255,0.2);
   color: var(--sub);
@@ -881,7 +1012,24 @@ a {
 .chat-message code {
   font-family: 'Courier New', Courier, monospace;
   font-size: 0.9rem;
-  white-space: pre-wrap; /* Allow long lines of code to wrap */
+}
+
+.chat-message pre code {
+  white-space: pre;
+}
+
+.chat-inline-code,
+.chat-message :not(pre) > code {
+  background: rgba(255,255,255,0.12);
+  padding: 1px 4px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+@media (hover: none) {
+  .copy-code-btn {
+    opacity: 1;
+  }
 }
 
 #search-engine-select {
@@ -1021,4 +1169,2449 @@ a {
 .calendar-event-title {
   font-weight: 500;
   font-size: 0.9rem;
+}
+
+/* SINGLE BUTTON MODE */
+body.one-button-mode.one-button-edit::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image: radial-gradient(circle at 1.5px 1.5px, rgba(255, 255, 255, var(--snap-dot-opacity)) 1.5px, transparent 1.6px);
+  background-size: var(--snap-move-step) var(--snap-move-step);
+  background-position: 0 0;
+}
+
+body.one-button-mode #header,
+body.one-button-mode #sites,
+body.one-button-mode #info-section,
+body.one-button-mode #ai-chat-widget:not(.one-button-ai-widget),
+body.one-button-mode #weather-widget:not(.one-button-weather-widget),
+body.one-button-mode #calendar-widget:not(.one-button-calendar-widget) {
+  display: none !important;
+}
+
+body.one-button-mode .one-button-search-widget {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-top: 0;
+  padding: 0 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(var(--blur));
+  z-index: 2;
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+body.one-button-mode .one-button-search-widget .search-wrapper {
+  width: 100%;
+}
+
+body.one-button-mode .one-button-search-widget .searchbox {
+  height: 46px;
+}
+
+body.one-button-mode .one-button-search-widget .single-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+body.one-button-mode .one-button-search-widget .single-settings-handle {
+  position: absolute;
+  right: 28px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+body.one-button-mode .one-button-weather-widget,
+body.one-button-mode .one-button-calendar-widget,
+body.one-button-mode .one-button-time-widget,
+body.one-button-mode .one-button-date-widget,
+body.one-button-mode .one-button-analog-clock-widget,
+body.one-button-mode .one-button-ai-widget,
+body.one-button-mode .one-button-image-widget,
+body.one-button-mode .one-button-text-widget,
+body.one-button-mode .one-button-notes-widget,
+body.one-button-mode .one-button-todo-widget,
+body.one-button-mode .one-button-timer-widget,
+body.one-button-mode .one-button-countdown-widget,
+body.one-button-mode .one-button-calculator-widget {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(var(--blur));
+  z-index: 2;
+  overflow: hidden;
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+body.one-button-mode .one-button-weather-widget {
+  --weather-scale: 1;
+  --weather-user-scale: 1;
+  --weather-display-scale: calc(var(--weather-scale) * var(--weather-user-scale));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px * var(--weather-display-scale)) calc(12px * var(--weather-display-scale));
+  gap: calc(10px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-info,
+body.one-button-mode .one-button-weather-widget #weather-info {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--weather-display-scale));
+  width: 100%;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-icon,
+body.one-button-mode .one-button-weather-widget #weather-icon {
+  font-size: calc(1.7rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-temp,
+body.one-button-mode .one-button-weather-widget #weather-temp {
+  font-size: calc(1.05rem * var(--weather-display-scale));
+  line-height: 1.1;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-desc,
+body.one-button-mode .one-button-weather-widget #weather-desc {
+  font-size: calc(0.72rem * var(--weather-display-scale));
+  line-height: 1.15;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-main-copy {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--weather-display-scale));
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-main-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--weather-display-scale));
+  width: 100%;
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-extra-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(6px * var(--weather-display-scale));
+  width: 100%;
+  font-size: calc(0.66rem * var(--weather-display-scale));
+  opacity: 0.84;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-extra-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-detail-compact .weather-info {
+  justify-content: center;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-detail-normal .weather-info {
+  justify-content: flex-start;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-normal .weather-info {
+  justify-content: center;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-normal .weather-main-copy {
+  align-items: center;
+  text-align: center;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-normal .weather-icon {
+  font-size: calc(2.15rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-normal .weather-temp {
+  font-size: calc(1.45rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-normal .weather-desc {
+  font-size: calc(0.84rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-detail-detailed {
+  align-items: flex-start;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-detail-detailed .weather-info {
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(8px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-short {
+  padding: calc(8px * var(--weather-display-scale)) calc(10px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-view-hourly,
+body.one-button-mode .one-button-weather-widget.weather-view-forecast {
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-view-hourly .weather-info,
+body.one-button-mode .one-button-weather-widget.weather-view-forecast .weather-info {
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(10px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-now,
+body.one-button-mode .one-button-weather-widget .weather-forecast-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10px * var(--weather-display-scale));
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  padding: calc(10px * var(--weather-display-scale));
+  background: rgba(255,255,255,0.04);
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-now-main,
+body.one-button-mode .one-button-weather-widget .weather-forecast-now-main {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--weather-display-scale));
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-now-copy,
+body.one-button-mode .one-button-weather-widget .weather-forecast-now-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--weather-hourly-cols, 2), minmax(0, 1fr));
+  gap: calc(8px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-scroll,
+body.one-button-mode .one-button-weather-widget .weather-forecast-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-narrow .weather-hourly-grid {
+  grid-template-columns: 1fr;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--weather-display-scale));
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  padding: calc(8px * var(--weather-display-scale));
+  background: rgba(255,255,255,0.03);
+  font-size: calc(0.72rem * var(--weather-display-scale));
+  opacity: 0.95;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-time {
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-hourly-temp {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-days {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10px * var(--weather-display-scale));
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  padding: calc(8px * var(--weather-display-scale)) calc(10px * var(--weather-display-scale));
+  background: rgba(255,255,255,0.03);
+  font-size: calc(0.74rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-left {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--weather-display-scale));
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-temps {
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(6px * var(--weather-display-scale));
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-hi {
+  font-weight: 800;
+}
+
+body.one-button-mode .one-button-weather-widget .weather-forecast-lo {
+  opacity: 0.7;
+}
+
+body.one-button-mode .one-button-ai-widget {
+  --ai-scale: 1;
+  --ai-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ai-scale));
+  padding: calc(8px * var(--ai-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--ai-scale));
+  min-width: 0;
+  width: 100%;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-title {
+  font-size: calc(0.86rem * var(--ai-scale) * var(--ai-font-scale));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ai-scale));
+  min-width: 0;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-model-select {
+  min-width: 0;
+  width: clamp(82px, 30%, 165px);
+  height: calc(26px * var(--ai-scale));
+  padding: 2px 8px;
+  font-size: calc(0.66rem * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-btn,
+body.one-button-mode .one-button-ai-widget .one-button-ai-new-btn,
+body.one-button-mode .one-button-ai-widget .one-button-ai-clear-btn,
+body.one-button-mode .one-button-ai-widget .one-button-ai-fullscreen-btn {
+  width: calc(26px * var(--ai-scale));
+  height: calc(26px * var(--ai-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ai-scale));
+  min-height: 0;
+  flex: 1;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(0,0,0,0.24);
+  padding: calc(8px * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-panel[hidden] {
+  display: none;
+}
+
+body.one-button-mode .one-button-ai-widget.show-history .one-button-ai-messages,
+body.one-button-mode .one-button-ai-widget.show-history .one-button-ai-form {
+  display: none;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(0.74rem * var(--ai-scale));
+  font-weight: 600;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-close {
+  width: calc(24px * var(--ai-scale));
+  height: calc(24px * var(--ai-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ai-scale));
+  min-height: 0;
+  overflow: auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-select {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  text-align: left;
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-item.is-active .one-button-ai-history-select {
+  border-color: rgba(94,129,255,0.52);
+  background: rgba(94,129,255,0.14);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-title {
+  font-size: calc(0.72rem * var(--ai-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-meta {
+  font-size: calc(0.62rem * var(--ai-scale));
+  color: var(--sub);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-delete {
+  width: calc(30px * var(--ai-scale));
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.03);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-clear-history-btn {
+  width: 100%;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-history-empty {
+  text-align: center;
+  color: var(--sub);
+  font-size: calc(0.72rem * var(--ai-scale));
+  padding: 10px;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-messages {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ai-scale));
+  padding: calc(8px * var(--ai-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(0,0,0,0.18);
+  font-size: calc(0.74rem * var(--ai-scale) * var(--ai-font-scale));
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--sub);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg {
+  max-width: 100%;
+  display: flex;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble {
+  max-width: min(100%, 92%);
+  line-height: 1.38;
+  padding: calc(7px * var(--ai-scale)) calc(9px * var(--ai-scale));
+  border-radius: 10px;
+  word-break: break-word;
+  white-space: normal;
+  font-size: calc(0.74rem * var(--ai-scale) * var(--ai-font-scale));
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-user {
+  justify-content: flex-end;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-user .one-button-ai-msg-bubble {
+  background: rgba(94,129,255,0.26);
+  border: 1px solid rgba(94,129,255,0.4);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-assistant {
+  justify-content: flex-start;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-assistant .one-button-ai-msg-bubble {
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.14);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-typing .one-button-ai-msg-bubble {
+  opacity: 0.9;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble a {
+  color: var(--brand-color);
+  text-decoration: underline;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble > :first-child {
+  margin-top: 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble > :last-child {
+  margin-bottom: 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble p {
+  margin: 0.45em 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h1,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h2,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h3,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h4,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h5,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h6 {
+  margin: 0.75em 0 0.35em;
+  line-height: 1.25;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h1 { font-size: 1.25em; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h2 { font-size: 1.14em; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h3 { font-size: 1.06em; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h4 { font-size: 1em; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h5 { font-size: 0.95em; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble h6 { font-size: 0.9em; opacity: 0.9; }
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble ul,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble ol {
+  margin: 0.45em 0;
+  padding-left: 1.2em;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble li {
+  margin: 0.18em 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble blockquote {
+  margin: 0.55em 0;
+  padding: 0.25em 0 0.25em 12px;
+  border-left: 3px solid rgba(94,129,255,0.55);
+  color: var(--sub);
+  background: rgba(255,255,255,0.03);
+  border-radius: 8px;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble hr {
+  border: none;
+  height: 1px;
+  background: rgba(255,255,255,0.14);
+  margin: 0.75em 0;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.55em 0;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble th,
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble td {
+  border: 1px solid rgba(255,255,255,0.16);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble th {
+  background: rgba(255,255,255,0.08);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble del {
+  opacity: 0.9;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-inline-code {
+  font-family: "Consolas", "Menlo", "Monaco", monospace;
+  font-size: 0.92em;
+  background: rgba(255,255,255,0.1);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble :not(pre) > code {
+  font-family: "Consolas", "Menlo", "Monaco", monospace;
+  font-size: 0.92em;
+  background: rgba(255,255,255,0.1);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-code-block {
+  margin-top: 8px;
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(10, 14, 22, 0.86);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-code-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+  font-size: 0.68em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sub);
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-copy-code-btn {
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 6px;
+  background: rgba(255,255,255,0.06);
+  color: var(--white);
+  font-size: 0.9em;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-code-block pre {
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-code-block pre code {
+  background: transparent !important;
+  font-size: 0.95em;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-form {
+  display: flex;
+  align-items: stretch;
+  gap: calc(6px * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-input {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(36px * var(--ai-scale));
+  max-height: calc(132px * var(--ai-scale));
+  resize: none;
+  border-radius: 10px;
+  padding: calc(8px * var(--ai-scale));
+  border: 1px solid rgba(255,255,255,0.15);
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  font-size: calc(0.78rem * var(--ai-scale) * var(--ai-font-scale));
+  line-height: 1.25;
+  overflow-y: auto;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-input::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-send {
+  width: calc(36px * var(--ai-scale));
+  height: calc(36px * var(--ai-scale));
+  border-radius: 10px;
+  border: 1px solid rgba(94,129,255,0.42);
+  background: rgba(94,129,255,0.25);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact {
+  gap: calc(6px * var(--ai-scale));
+  padding: calc(6px * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact .one-button-ai-title {
+  font-size: calc(0.78rem * var(--ai-scale) * var(--ai-font-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact .one-button-ai-model-select {
+  width: clamp(68px, 26%, 128px);
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact .one-button-ai-messages {
+  padding: calc(6px * var(--ai-scale));
+  font-size: calc(0.7rem * var(--ai-scale) * var(--ai-font-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact .one-button-ai-input {
+  font-size: calc(0.72rem * var(--ai-scale) * var(--ai-font-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-compact .one-button-ai-send {
+  width: calc(32px * var(--ai-scale));
+  height: calc(32px * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-tiny .one-button-ai-clear-btn {
+  display: none;
+}
+
+body.one-button-mode .one-button-ai-widget.ai-tiny .one-button-ai-history-btn,
+body.one-button-mode .one-button-ai-widget.ai-tiny .one-button-ai-new-btn {
+  width: calc(22px * var(--ai-scale));
+  height: calc(22px * var(--ai-scale));
+}
+
+body.one-button-mode .one-button-ai-widget.ai-tiny .one-button-ai-empty {
+  font-size: 0.84em;
+  text-align: left;
+}
+
+body.one-button-mode .one-button-ai-widget.ai-widget-loading .one-button-ai-send {
+  opacity: 0.7;
+}
+
+body.one-button-mode .one-button-image-widget {
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 6px;
+}
+
+body.one-button-mode .one-button-image-widget .one-button-image-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+}
+
+body.one-button-mode .one-button-image-widget .one-button-image-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+body.one-button-mode .one-button-image-widget .one-button-image-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--sub);
+  font-size: 0.8rem;
+  padding: 10px;
+}
+
+body.one-button-mode .one-button-text-widget {
+  --text-widget-scale: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px * var(--text-widget-scale));
+}
+
+body.one-button-mode .one-button-text-widget .one-button-text-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(1rem * var(--text-widget-scale));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+
+body.one-button-mode .one-button-notes-widget {
+  --notes-scale: 1;
+  --notes-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--notes-scale));
+  padding: calc(10px * var(--notes-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--notes-scale));
+  min-width: 0;
+  width: 100%;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-title {
+  font-size: calc(0.86rem * var(--notes-scale) * var(--notes-font-scale));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--notes-scale));
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--notes-scale));
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-tool {
+  width: calc(26px * var(--notes-scale));
+  height: calc(26px * var(--notes-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 1;
+}
+
+body.one-button-mode .one-button-notes-widget .notes-tool-label {
+  font-size: calc(0.82rem * var(--notes-scale) * var(--notes-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-notes-widget .notes-tool-bold {
+  font-weight: 900;
+}
+
+body.one-button-mode .one-button-notes-widget .notes-tool-italic {
+  font-style: italic;
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-notes-widget .notes-tool-underline {
+  text-decoration: underline;
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-clear-btn {
+  width: calc(26px * var(--notes-scale));
+  height: calc(26px * var(--notes-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-clear-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: calc(10px * var(--notes-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.82rem * var(--notes-scale) * var(--notes-font-scale));
+  line-height: 1.35;
+  outline: none;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor:focus {
+  border-color: rgba(255,255,255,0.26);
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(255,255,255,0.55);
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor ul,
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor ol {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-editor li {
+  margin: 0.15em 0;
+}
+
+body.one-button-mode .one-button-notes-widget.notes-compact {
+  gap: calc(6px * var(--notes-scale));
+}
+
+body.one-button-mode .one-button-notes-widget.notes-compact .one-button-notes-toolbar {
+  gap: calc(3px * var(--notes-scale));
+}
+
+body.one-button-mode .one-button-notes-widget.notes-compact .notes-tool-label {
+  font-size: calc(0.72rem * var(--notes-scale) * var(--notes-font-scale));
+}
+
+body.one-button-mode .one-button-todo-widget {
+  --todo-scale: 1;
+  --todo-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--todo-scale));
+  padding: calc(10px * var(--todo-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--todo-scale));
+  min-width: 0;
+  width: 100%;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-title {
+  font-size: calc(0.86rem * var(--todo-scale) * var(--todo-font-scale));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--todo-scale));
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-actions button {
+  width: calc(26px * var(--todo-scale));
+  height: calc(26px * var(--todo-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--todo-scale));
+  padding-right: 2px;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-empty {
+  color: var(--sub);
+  opacity: 0.92;
+  font-size: calc(0.8rem * var(--todo-scale) * var(--todo-font-scale));
+  padding: calc(8px * var(--todo-scale));
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(8px * var(--todo-scale));
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 12px;
+  padding: calc(8px * var(--todo-scale));
+  background: rgba(255,255,255,0.04);
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-label {
+  display: flex;
+  gap: calc(8px * var(--todo-scale));
+  align-items: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-checkbox {
+  margin-top: calc(2px * var(--todo-scale));
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-text {
+  font-size: calc(0.82rem * var(--todo-scale) * var(--todo-font-scale));
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-item.is-done .one-button-todo-text {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--todo-scale));
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-item-actions button {
+  width: calc(26px * var(--todo-scale));
+  height: calc(26px * var(--todo-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-form {
+  display: flex;
+  gap: calc(8px * var(--todo-scale));
+  align-items: center;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: calc(38px * var(--todo-scale));
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: 0 calc(10px * var(--todo-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.82rem * var(--todo-scale) * var(--todo-font-scale));
+  outline: none;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-input::placeholder {
+  color: rgba(255,255,255,0.55);
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-add-btn {
+  width: calc(38px * var(--todo-scale));
+  height: calc(38px * var(--todo-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-timer-widget {
+  --timer-scale: 1;
+  --timer-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--timer-scale));
+  padding: calc(10px * var(--timer-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--timer-scale));
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-title {
+  font-size: calc(0.86rem * var(--timer-scale) * var(--timer-font-scale));
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-actions button {
+  width: calc(26px * var(--timer-scale));
+  height: calc(26px * var(--timer-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-display {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(1.7rem * var(--timer-scale) * var(--timer-font-scale));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-controls {
+  display: flex;
+  justify-content: center;
+  gap: calc(8px * var(--timer-scale));
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-start-btn {
+  height: calc(40px * var(--timer-scale));
+  padding: 0 calc(14px * var(--timer-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--timer-scale));
+  font-size: calc(0.9rem * var(--timer-scale) * var(--timer-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-reset2-btn {
+  height: calc(40px * var(--timer-scale));
+  padding: 0 calc(14px * var(--timer-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--timer-scale));
+  font-size: calc(0.9rem * var(--timer-scale) * var(--timer-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-set-form {
+  display: flex;
+  gap: calc(8px * var(--timer-scale));
+  align-items: center;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: calc(38px * var(--timer-scale));
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: 0 calc(10px * var(--timer-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.82rem * var(--timer-scale) * var(--timer-font-scale));
+  outline: none;
+}
+
+body.one-button-mode .one-button-timer-widget .one-button-timer-set-btn {
+  width: calc(38px * var(--timer-scale));
+  height: calc(38px * var(--timer-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact {
+  gap: calc(8px * var(--timer-scale));
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-start-btn {
+  width: calc(48px * var(--timer-scale));
+  padding: 0;
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-start-btn span {
+  display: none;
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset2-btn {
+  width: calc(48px * var(--timer-scale));
+  padding: 0;
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset2-btn span {
+  display: none;
+}
+
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-set-form {
+  display: none;
+}
+
+body.one-button-mode .one-button-countdown-widget {
+  --countdown-scale: 1;
+  --countdown-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--countdown-scale));
+  padding: calc(10px * var(--countdown-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-title {
+  font-size: calc(0.86rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-actions button {
+  width: calc(26px * var(--countdown-scale));
+  height: calc(26px * var(--countdown-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-display {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(1.65rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+  padding: calc(12px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-finished .one-button-countdown-display {
+  border-color: rgba(255, 179, 71, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 179, 71, 0.18) inset;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-set-form {
+  display: flex;
+  gap: calc(8px * var(--countdown-scale));
+  align-items: center;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: calc(38px * var(--countdown-scale));
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: 0 calc(10px * var(--countdown-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.82rem * var(--countdown-scale) * var(--countdown-font-scale));
+  outline: none;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-set-btn {
+  width: calc(38px * var(--countdown-scale));
+  height: calc(38px * var(--countdown-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-controls {
+  display: flex;
+  justify-content: center;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-start-btn {
+  height: calc(40px * var(--countdown-scale));
+  padding: 0 calc(14px * var(--countdown-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--countdown-scale));
+  font-size: calc(0.9rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-compact {
+  gap: calc(8px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-set-form {
+  display: none;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn {
+  width: calc(56px * var(--countdown-scale));
+  padding: 0;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn span {
+  display: none;
+}
+
+body.one-button-mode .one-button-calculator-widget {
+  --calculator-scale: 1;
+  --calculator-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--calculator-scale));
+  padding: calc(10px * var(--calculator-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-title {
+  font-size: calc(0.86rem * var(--calculator-scale) * var(--calculator-font-scale));
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-display {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--calculator-scale));
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+  padding: calc(10px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-input {
+  width: 100%;
+  height: calc(38px * var(--calculator-scale));
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: 0 calc(10px * var(--calculator-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.95rem * var(--calculator-scale) * var(--calculator-font-scale));
+  outline: none;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-result {
+  min-height: calc(18px * var(--calculator-scale));
+  font-size: calc(0.74rem * var(--calculator-scale) * var(--calculator-font-scale));
+  opacity: 0.7;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(8px * var(--calculator-scale));
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  align-content: start;
+  padding-right: 2px;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-key {
+  height: calc(40px * var(--calculator-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  font-size: calc(0.9rem * var(--calculator-scale) * var(--calculator-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-key.is-op {
+  border-color: rgba(255, 179, 71, 0.22);
+  background: rgba(255, 179, 71, 0.10);
+}
+
+body.one-button-mode .one-button-calculator-widget .one-button-calculator-key.is-action {
+  background: rgba(255,255,255,0.07);
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-short {
+  gap: calc(8px * var(--calculator-scale));
+  padding: calc(8px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-short .one-button-calculator-display {
+  padding: calc(8px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-short .one-button-calculator-input {
+  height: calc(34px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-short .one-button-calculator-result {
+  display: none;
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-compact .one-button-calculator-keys {
+  gap: calc(6px * var(--calculator-scale));
+}
+
+body.one-button-mode .one-button-calculator-widget.calculator-compact .one-button-calculator-key {
+  height: calc(34px * var(--calculator-scale));
+  border-radius: 10px;
+  font-size: calc(0.82rem * var(--calculator-scale) * var(--calculator-font-scale));
+}
+
+body.one-button-mode .one-button-calendar-widget {
+  --calendar-user-scale: 1;
+  --calendar-user-accent: var(--brand-color);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  font-size: calc(1rem * var(--calendar-user-scale));
+  border-color: color-mix(in srgb, var(--calendar-user-accent) 35%, rgba(255,255,255,0.1));
+}
+
+body.one-button-mode .one-button-calendar-widget .widget-header h3 {
+  color: var(--calendar-user-accent);
+}
+
+body.one-button-mode .one-button-calendar-widget .calendar-event-time {
+  color: var(--calendar-user-accent);
+}
+
+body.one-button-mode .one-button-time-widget {
+  --time-scale: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px * var(--time-scale));
+}
+
+body.one-button-mode .one-button-time-widget .one-button-time-value {
+  font-size: calc(1.6rem * var(--time-scale));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-date-widget {
+  --date-scale: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px * var(--date-scale));
+}
+
+body.one-button-mode .one-button-date-widget .one-button-date-value {
+  font-size: calc(0.95rem * var(--date-scale));
+  line-height: 1.2;
+  font-weight: 600;
+  opacity: 0.85;
+  text-align: center;
+}
+
+body.one-button-mode .one-button-analog-clock-widget {
+  --analog-scale: 1;
+  --analog-accent: var(--brand-color);
+  --analog-face-size: 120px;
+  --analog-hour-width: 4px;
+  --analog-minute-width: 3px;
+  --analog-second-width: 2px;
+  --analog-center-size: 8px;
+  --analog-border-width: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(6px, calc(6px + (3px * var(--analog-scale))), 14px);
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-clock-face {
+  position: relative;
+  width: min(100%, var(--analog-face-size));
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  border: var(--analog-border-width) solid color-mix(in srgb, var(--analog-accent) 45%, rgba(255,255,255,0.35));
+  background: radial-gradient(circle at center, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.02) 70%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-number {
+  position: absolute;
+  left: var(--num-x);
+  top: var(--num-y);
+  transform: translate(-50%, -50%);
+  color: rgba(255,255,255,0.82);
+  font-size: clamp(0.58rem, calc(var(--analog-face-size) / 10), 1.35rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.45);
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+
+body.one-button-mode .one-button-analog-clock-widget.analog-hide-numbers .analog-number {
+  display: none;
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-hand {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  transform-origin: 50% 100%;
+  border-radius: 999px;
+  z-index: 2;
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-hour-hand {
+  width: var(--analog-hour-width);
+  height: 24%;
+  background: color-mix(in srgb, var(--analog-accent) 55%, #fff);
+  transform: translate(-50%, 0) rotate(var(--analog-hour-rotation, 0deg));
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-minute-hand {
+  width: var(--analog-minute-width);
+  height: 34%;
+  background: rgba(255,255,255,0.92);
+  transform: translate(-50%, 0) rotate(var(--analog-minute-rotation, 0deg));
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-second-hand {
+  width: var(--analog-second-width);
+  height: 40%;
+  background: var(--analog-accent);
+  transform: translate(-50%, 0) rotate(var(--analog-second-rotation, 0deg));
+}
+
+body.one-button-mode .one-button-analog-clock-widget .analog-center-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--analog-center-size);
+  height: var(--analog-center-size);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--analog-accent);
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.7);
+  z-index: 3;
+}
+
+body.one-button-mode .one-button-calendar-widget .widget-header {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+}
+
+body.one-button-mode .one-button-calendar-widget .calendar-content,
+body.one-button-mode .one-button-calendar-widget #calendar-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body.one-button-mode .one-button-weather-widget .single-resize-handle,
+body.one-button-mode .one-button-calendar-widget .single-resize-handle,
+body.one-button-mode .one-button-time-widget .single-resize-handle,
+body.one-button-mode .one-button-date-widget .single-resize-handle,
+body.one-button-mode .one-button-analog-clock-widget .single-resize-handle,
+body.one-button-mode .one-button-ai-widget .single-resize-handle,
+body.one-button-mode .one-button-image-widget .single-resize-handle,
+body.one-button-mode .one-button-text-widget .single-resize-handle,
+body.one-button-mode .one-button-notes-widget .single-resize-handle,
+body.one-button-mode .one-button-todo-widget .single-resize-handle,
+body.one-button-mode .one-button-timer-widget .single-resize-handle,
+body.one-button-mode .one-button-countdown-widget .single-resize-handle,
+body.one-button-mode .one-button-calculator-widget .single-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+body.one-button-mode .one-button-weather-widget .single-settings-handle,
+body.one-button-mode .one-button-calendar-widget .single-settings-handle,
+body.one-button-mode .one-button-time-widget .single-settings-handle,
+body.one-button-mode .one-button-date-widget .single-settings-handle,
+body.one-button-mode .one-button-analog-clock-widget .single-settings-handle,
+body.one-button-mode .one-button-ai-widget .single-settings-handle,
+body.one-button-mode .one-button-image-widget .single-settings-handle,
+body.one-button-mode .one-button-text-widget .single-settings-handle,
+body.one-button-mode .one-button-notes-widget .single-settings-handle,
+body.one-button-mode .one-button-todo-widget .single-settings-handle,
+body.one-button-mode .one-button-timer-widget .single-settings-handle,
+body.one-button-mode .one-button-countdown-widget .single-settings-handle,
+body.one-button-mode .one-button-calculator-widget .single-settings-handle {
+  position: absolute;
+  right: 28px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+body.one-button-mode #container {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: block;
+  position: relative;
+  overflow: hidden;
+}
+
+body.one-button-mode #apps {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  position: relative;
+}
+
+body.one-button-mode #apps-loop {
+  position: relative;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  grid-template-columns: none !important;
+  gap: 0;
+}
+
+body.one-button-mode #apps-loop .apps-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--snap-unit);
+  min-width: 0;
+  min-height: 0;
+  height: var(--snap-unit);
+  padding-top: 0;
+  border-radius: 16px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+body.one-button-mode #apps-loop .apps-item .apps-text {
+  display: none;
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(0,0,0,0.55);
+  color: var(--white);
+  pointer-events: none;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+body.one-button-mode:not(.one-button-edit) #apps-loop .apps-item:hover .apps-text,
+body.one-button-mode:not(.one-button-edit) #apps-loop .apps-item:focus-visible .apps-text {
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+body.one-button-mode #apps-loop .apps-item .apps-text span {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+body.one-button-mode #apps-loop .apps-item .apps-icon i,
+body.one-button-mode #apps-loop .apps-item .apps-icon .apps-favicon {
+  margin: 0;
+  font-size: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
+  width: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
+  height: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
+}
+
+body.one-button-mode #apps-loop .apps-item:hover {
+  transform: none;
+}
+
+body.one-button-mode #apps-loop .apps-item:hover .apps-icon i,
+body.one-button-mode #apps-loop .apps-item:hover .apps-icon .apps-favicon {
+  transform: none;
+}
+
+body.one-button-mode #apps-loop .apps-item .single-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+body.one-button-mode #apps-loop .apps-item .single-settings-handle {
+  position: absolute;
+  right: 28px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 6px;
+  background: rgba(0,0,0,0.45);
+  color: var(--white);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.82rem;
+  z-index: 3;
+}
+
+#single-button-edit-btn {
+  display: none;
+}
+
+body.one-button-mode #single-button-edit-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 84px;
+  z-index: 1000;
+  height: 42px;
+  min-width: 78px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(0,0,0,0.35);
+  color: var(--white);
+  backdrop-filter: blur(var(--blur));
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  padding: 0 14px;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+body.one-button-mode #single-button-edit-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255,255,255,0.34);
+}
+
+body.one-button-mode.one-button-edit #single-button-edit-btn {
+  background: rgba(94,129,255,0.24);
+  border-color: var(--brand-color);
+}
+
+#single-button-add-btn {
+  display: none;
+}
+
+body.one-button-mode #single-button-add-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 136px;
+  z-index: 1000;
+  height: 42px;
+  min-width: 78px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(0,0,0,0.35);
+  color: var(--white);
+  backdrop-filter: blur(var(--blur));
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  padding: 0 14px;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+body.one-button-mode #single-button-add-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255,255,255,0.34);
+}
+
+#widget-picker-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+#widget-picker-modal.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.widget-picker-panel {
+  width: min(640px, 100%);
+  max-height: min(86vh, 760px);
+  overflow-y: auto;
+  border-radius: 18px;
+  background: rgba(18, 18, 18, 0.94);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 14px 48px rgba(0,0,0,0.45);
+  padding: 16px;
+}
+
+.widget-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.widget-picker-header h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.widget-picker-search-input {
+  margin-bottom: 12px;
+}
+
+#widget-picker-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.06);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+#widget-picker-close-btn:hover {
+  border-color: rgba(255,255,255,0.3);
+  background: rgba(255,255,255,0.12);
+}
+
+.widget-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+}
+
+.widget-picker-category-label {
+  grid-column: 1 / -1;
+  margin-top: 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.widget-picker-category-label:first-child {
+  margin-top: 0;
+}
+
+.widget-picker-empty {
+  grid-column: 1 / -1;
+  padding: 16px 12px;
+  border-radius: 14px;
+  border: 1px dashed rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.03);
+  color: var(--sub);
+  text-align: center;
+  font-size: 0.82rem;
+}
+
+.widget-picker-item {
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 14px;
+  padding: 12px 10px;
+  min-height: 104px;
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.widget-picker-item:hover {
+  border-color: var(--brand-color);
+  background: rgba(94,129,255,0.12);
+  transform: translateY(-2px);
+}
+
+.widget-picker-item i {
+  font-size: 1.6rem;
+  color: var(--brand-color);
+}
+
+.widget-picker-item .widget-picker-preview-icon {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.widget-picker-item strong {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.widget-picker-item span {
+  font-size: 0.76rem;
+  color: var(--sub);
+}
+
+.widget-picker-item[disabled] {
+  cursor: not-allowed;
+  opacity: 0.65;
+  transform: none;
+}
+
+.widget-picker-custom {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255,255,255,0.08);
+}
+
+.widget-picker-custom h4 {
+  font-size: 0.96rem;
+  margin-bottom: 10px;
+}
+
+.widget-picker-form {
+  display: grid;
+  gap: 8px;
+}
+
+.widget-picker-icon-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#widget-settings-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1015;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+#widget-settings-modal.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.widget-settings-panel {
+  width: min(560px, 100%);
+  max-height: min(86vh, 760px);
+  overflow-y: auto;
+  border-radius: 18px;
+  background: rgba(18, 18, 18, 0.94);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 14px 48px rgba(0,0,0,0.45);
+  padding: 16px;
+}
+
+.widget-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.widget-settings-header h3 {
+  font-size: 1.06rem;
+  font-weight: 600;
+}
+
+#widget-settings-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.06);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+#widget-settings-close-btn:hover {
+  border-color: rgba(255,255,255,0.3);
+  background: rgba(255,255,255,0.12);
+}
+
+.widget-settings-body {
+  display: grid;
+  gap: 12px;
+}
+
+.widget-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.widget-settings-divider {
+  height: 1px;
+  background: rgba(255,255,255,0.1);
+  margin: 2px 0 4px;
+}
+
+.widget-settings-group {
+  display: grid;
+  gap: 8px;
+}
+
+.widget-settings-group label {
+  font-size: 0.83rem;
+  opacity: 0.9;
+}
+
+.widget-settings-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.widget-settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.03);
+}
+
+.widget-settings-note {
+  font-size: 0.78rem;
+  color: var(--sub);
+}
+
+.widget-color-input {
+  height: 42px;
+  padding: 6px;
+}
+
+.widget-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.widget-settings-reset-btn {
+  width: auto;
+}
+
+@media (max-width: 640px) {
+  .widget-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+body.one-button-mode.one-button-edit #apps-loop .apps-item {
+  cursor: grab;
+}
+
+body.one-button-mode.one-button-edit #apps-loop .apps-item .single-resize-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit #apps-loop .apps-item .single-settings-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit #apps-loop .apps-item.is-dragging {
+  cursor: grabbing;
+  z-index: 5;
+  transition: none;
+}
+
+body.one-button-mode.one-button-edit #apps-loop .apps-item.is-resizing {
+  cursor: nwse-resize;
+  z-index: 5;
+  transition: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-search-widget {
+  cursor: grab;
+  touch-action: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-search-widget .single-resize-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit .one-button-search-widget .single-settings-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit .one-button-search-widget.is-dragging {
+  cursor: grabbing;
+  z-index: 5;
+  transition: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-search-widget.is-resizing {
+  cursor: nwse-resize;
+  z-index: 5;
+  transition: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-weather-widget,
+body.one-button-mode.one-button-edit .one-button-calendar-widget,
+body.one-button-mode.one-button-edit .one-button-time-widget,
+body.one-button-mode.one-button-edit .one-button-date-widget,
+body.one-button-mode.one-button-edit .one-button-analog-clock-widget,
+body.one-button-mode.one-button-edit .one-button-ai-widget,
+body.one-button-mode.one-button-edit .one-button-image-widget,
+body.one-button-mode.one-button-edit .one-button-text-widget,
+body.one-button-mode.one-button-edit .one-button-notes-widget,
+body.one-button-mode.one-button-edit .one-button-todo-widget,
+body.one-button-mode.one-button-edit .one-button-timer-widget,
+body.one-button-mode.one-button-edit .one-button-countdown-widget,
+body.one-button-mode.one-button-edit .one-button-calculator-widget {
+  cursor: grab;
+  touch-action: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-weather-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-calendar-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-time-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-date-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-analog-clock-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-ai-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-image-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-text-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-notes-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-todo-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-timer-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-countdown-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-calculator-widget .single-resize-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit .one-button-weather-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-calendar-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-time-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-date-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-analog-clock-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-ai-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-image-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-text-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-notes-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-todo-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-timer-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-countdown-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-calculator-widget .single-settings-handle {
+  display: inline-flex;
+}
+
+body.one-button-mode.one-button-edit .one-button-weather-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-calendar-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-time-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-date-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-analog-clock-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-ai-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-image-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-text-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-notes-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-todo-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-timer-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-countdown-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-calculator-widget.is-dragging {
+  cursor: grabbing;
+  z-index: 5;
+  transition: none;
+}
+
+body.one-button-mode.one-button-edit .one-button-weather-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-calendar-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-time-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-date-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-analog-clock-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-ai-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-image-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-text-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-notes-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-todo-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-timer-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-countdown-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-calculator-widget.is-resizing {
+  cursor: nwse-resize;
+  z-index: 5;
+  transition: none;
 }

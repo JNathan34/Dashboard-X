@@ -71,14 +71,17 @@ const CONFIG = {
     background: 'shuffle', // Default to shuffle mode
     bgDim: 0.55,
     iconSize: 3,
+    useWebsiteIcons: false,
     geminiApiKey: '',
     aiModel: 'gemini-3-flash-preview',
+    dashboardMode: 'classic', // widgets (new) or classic (old)
     // Layout is now simpler, AI chat is nested within Apps
     layout: [],
     timeFormat: '12',
     clockColor: false,
     centerApps: true,
     gridColumns: 4,
+    gridSize: 1,
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh', // refresh, or ms value
@@ -96,8 +99,6 @@ const CONFIG = {
 // =================================================================================
 document.addEventListener('DOMContentLoaded', () => {
   // --- DOM Elements ---
-  const timeEl = document.getElementById("header-time");
-  const dateEl = document.getElementById("header-date");
   const searchInput = document.getElementById("main-search");
   const mainContainer = document.getElementById('container');
   const resultsContainer = document.getElementById("autocomplete-results");
@@ -123,11 +124,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (resultsContainer) searchWrapper.appendChild(resultsContainer);
   }
 
-  const weatherInfo = document.getElementById('weather-info');
-  const weatherError = document.getElementById('weather-error');
   const settingsIcon = document.getElementById('settings-icon');
   const settingsPanel = document.getElementById('settings-panel');
   const settingsCloseBtn = document.getElementById('settings-close-btn');
+  const widgetPickerModal = document.getElementById('widget-picker-modal');
+  const widgetPickerGrid = document.getElementById('widget-picker-grid');
+  const widgetPickerCloseBtn = document.getElementById('widget-picker-close-btn');
+  const widgetPickerSearchInput = document.getElementById('widget-picker-search');
+  const widgetSettingsModal = document.getElementById('widget-settings-modal');
+  const widgetSettingsCloseBtn = document.getElementById('widget-settings-close-btn');
+  const widgetSettingsTitle = document.getElementById('widget-settings-title');
+  const widgetSettingsBody = document.getElementById('widget-settings-body');
   const colorOptionsContainer = document.getElementById('color-options');
   const backgroundOptionsContainer = document.getElementById('background-options');
   
@@ -138,9 +145,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const customBgList = document.getElementById('custom-bg-list');
   const bgModeSelect = document.getElementById('bg-mode-select');
   const bgIntervalSelect = document.getElementById('bg-interval-select');
+  const dashboardModeSelect = document.getElementById('dashboard-mode-select');
 
   const bgDimSlider = document.getElementById('bg-dim-slider');
   const iconSizeSlider = document.getElementById('icon-size-slider');
+  const websiteIconToggle = document.getElementById('website-icon-toggle');
   const openaiApiKeyInput = document.getElementById('openai-api-key');
   const exportSettingsBtn = document.getElementById('export-settings-btn');
   const deleteAllChatsBtn = document.getElementById('delete-all-chats-btn');
@@ -153,6 +162,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const newAppNameInput = document.getElementById('new-app-name');
   const newAppUrlInput = document.getElementById('new-app-url');
   const newAppIconInput = document.getElementById('new-app-icon');
+  const newAppIconUploadBtn = document.getElementById('new-app-icon-upload-btn');
+  const newAppIconWebsiteBtn = document.getElementById('new-app-icon-website-btn');
+  const newAppIconFileInput = document.getElementById('new-app-icon-file');
   const newSiteNameInput = document.getElementById('new-site-name');
   const newSiteUrlInput = document.getElementById('new-site-url');
 
@@ -164,6 +176,5463 @@ document.addEventListener('DOMContentLoaded', () => {
   let originalSearchQuery = '';
   let editingState = { type: null, index: -1 };
   let bgCycleIntervalId = null;
+  let timeUpdateTimer = null;
+
+  const normalizeDashboardMode = (value) => {
+    const token = String(value || '').trim().toLowerCase();
+    if (token === 'classic' || token === 'old') return 'classic';
+    return 'widgets';
+  };
+
+  const normalizeDashboardUrl = (value) => {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    if (/^(?:#|\.{1,2}\/|\/)/.test(raw)) return raw;
+    if (/^[a-zA-Z]:[\\/]/.test(raw)) return raw;
+    if (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw)) return raw;
+    if (/^(?:mailto|tel|sms|data|blob|about|chrome|edge|brave|opera|vivaldi|file):/i.test(raw)) return raw;
+    if (raw.startsWith('//')) return `https:${raw}`;
+
+    const isLocalhost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(raw);
+    const isIpAddress = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$)/.test(raw);
+    const scheme = (isLocalhost || isIpAddress) ? 'http' : 'https';
+    return `${scheme}://${raw}`;
+  };
+
+  let persistedSettings = {};
+  try {
+    persistedSettings = JSON.parse(localStorage.getItem('dashboard_settings') || '{}') || {};
+  } catch (e) {
+    persistedSettings = {};
+  }
+
+  let ONE_BUTTON_MODE = normalizeDashboardMode(persistedSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode) !== 'classic';
+  const SNAP_UNIT_PX = 77;
+  const SNAP_GAP_PX = 12;
+  const SNAP_STRIDE_PX = SNAP_UNIT_PX + SNAP_GAP_PX;
+  const ONE_BUTTON_DEFAULT_APP = Object.freeze({
+    id: 'app-single',
+    name: 'Google',
+    url: 'https://www.google.com/',
+    icon: 'uil-search',
+  });
+  const ONE_BUTTON_SEARCH_WIDGET_ID = 'widget-search';
+  const ONE_BUTTON_TIME_WIDGET_ID = 'widget-time';
+  const ONE_BUTTON_DATE_WIDGET_ID = 'widget-date';
+  const ONE_BUTTON_ANALOG_WIDGET_ID = 'widget-analog';
+  const ONE_BUTTON_AI_WIDGET_ID = 'widget-ai';
+  const ONE_BUTTON_AI_LAUNCHER_WIDGET_ID = 'widget-ai-launcher';
+  const ONE_BUTTON_IMAGE_WIDGET_ID = 'widget-image';
+  const ONE_BUTTON_TEXT_WIDGET_ID = 'widget-text';
+  const ONE_BUTTON_NOTES_WIDGET_ID = 'widget-notes';
+  const ONE_BUTTON_TODO_WIDGET_ID = 'widget-todo';
+  const ONE_BUTTON_TIMER_WIDGET_ID = 'widget-timer';
+  const ONE_BUTTON_COUNTDOWN_WIDGET_ID = 'widget-countdown';
+  const ONE_BUTTON_CALCULATOR_WIDGET_ID = 'widget-calculator';
+  const ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID = 'widget-clock';
+  const ONE_BUTTON_WEATHER_WIDGET_ID = 'widget-weather';
+  const ONE_BUTTON_CALENDAR_WIDGET_ID = 'widget-calendar';
+  const ONE_BUTTON_LAYOUT_KEY = 'dashboard_single_button_layout';
+  const ONE_BUTTON_WIDGET_SETTINGS_KEY = 'dashboard_single_widget_settings';
+
+  document.body.classList.toggle('one-button-mode', ONE_BUTTON_MODE);
+  document.documentElement.style.setProperty('--snap-unit', `${SNAP_UNIT_PX}px`);
+  document.documentElement.style.setProperty('--snap-gap', `${SNAP_GAP_PX}px`);
+  document.documentElement.style.setProperty('--snap-stride', `${SNAP_STRIDE_PX}px`);
+  document.documentElement.style.setProperty('--snap-move-step', `${SNAP_STRIDE_PX}px`);
+  document.documentElement.style.setProperty('--snap-dot-opacity', '0.35');
+
+  const OneButtonEditor = {
+    isEditMode: false,
+    draggedDuringGesture: false,
+    toggleBtn: null,
+    addBtn: null,
+    moveHandler: null,
+    upHandler: null,
+    resizeBound: false,
+    pickerBound: false,
+    settingsBound: false,
+    aiFullscreenEscapeBound: false,
+    interaction: null,
+    layoutById: {},
+    widgetSettingsById: {},
+    activeSettingsWidgetId: null,
+    initialized: false,
+    snapScale: 1,
+    snapUnitPx: SNAP_UNIT_PX,
+    snapGapPx: SNAP_GAP_PX,
+    snapStridePx: SNAP_STRIDE_PX,
+    moveStepPx: SNAP_STRIDE_PX,
+    aiTypingTokens: {},
+    timerTickersById: {},
+    countdownTickersById: {},
+
+    normalizeGridScale(value) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return 1;
+      if (numeric <= 0) return 0;
+      if (numeric <= 0.1) return 0.1;
+      if (numeric <= 0.2) return 0.2;
+      if (numeric <= 0.5) return 0.5;
+      return 1;
+    },
+
+    setGridScale(value) {
+      const normalizedScale = this.normalizeGridScale(value);
+      const stepPx = normalizedScale === 0 ? 0 : SNAP_STRIDE_PX * normalizedScale;
+
+      this.snapScale = normalizedScale;
+      this.snapUnitPx = SNAP_UNIT_PX;
+      this.snapGapPx = SNAP_GAP_PX;
+      this.snapStridePx = SNAP_STRIDE_PX;
+      this.moveStepPx = stepPx;
+
+      document.documentElement.style.setProperty('--snap-move-step', `${Math.max(1, stepPx)}px`);
+      document.documentElement.style.setProperty('--snap-dot-opacity', normalizedScale === 0 ? '0' : '0.35');
+
+      if (ONE_BUTTON_MODE && this.initialized && typeof this.refresh === 'function') {
+        this.refresh();
+      }
+    },
+
+    init() {
+      if (!ONE_BUTTON_MODE) return;
+      this.setGridScale(currentSettings.gridSize ?? 1);
+
+      this.toggleBtn = document.getElementById('single-button-edit-btn');
+      if (this.toggleBtn && this.toggleBtn.dataset.bound !== 'true') {
+        this.toggleBtn.addEventListener('click', () => this.setEditMode(!this.isEditMode));
+        this.toggleBtn.dataset.bound = 'true';
+      }
+
+      this.addBtn = document.getElementById('single-button-add-btn');
+      if (this.addBtn && this.addBtn.dataset.bound !== 'true') {
+        this.addBtn.addEventListener('click', () => this.openAddWidgetPanel());
+        this.addBtn.dataset.bound = 'true';
+      }
+
+      this.bindWidgetPickerEvents();
+      this.bindWidgetSettingsEvents();
+      this.loadLayout();
+      this.loadWidgetSettings();
+      this.ensureSearchWidget();
+      this.ensureSavedUtilityWidgets();
+      this.refresh();
+      this.initialized = true;
+
+      if (!this.resizeBound) {
+        window.addEventListener('resize', () => this.refresh());
+        this.resizeBound = true;
+      }
+    },
+
+    getContainer() {
+      return document.getElementById('container');
+    },
+
+    getLoop() {
+      return document.getElementById('apps-loop');
+    },
+
+    getSearchWidget() {
+      return this.getWidgetsByType('search')[0] || null;
+    },
+
+    getTimeWidget() {
+      return this.getWidgetsByType('time')[0] || null;
+    },
+
+    getDateWidget() {
+      return this.getWidgetsByType('date')[0] || null;
+    },
+
+    getAnalogClockWidget() {
+      return this.getWidgetsByType('analog')[0] || null;
+    },
+
+    getLegacyClockWidget() {
+      return document.getElementById('clock-widget');
+    },
+
+    getWeatherWidget() {
+      return this.getWidgetsByType('weather')[0] || document.getElementById('weather-widget');
+    },
+
+    getCalendarWidget() {
+      return this.getWidgetsByType('calendar')[0] || document.getElementById('calendar-widget');
+    },
+
+    getCalendarPrimaryWidget() {
+      return this.getWidgetById(ONE_BUTTON_CALENDAR_WIDGET_ID) || document.getElementById('calendar-widget');
+    },
+
+    getWidgetsByType(widgetType) {
+      return Array.from(document.querySelectorAll(`#apps .one-button-widget[data-widget-type="${widgetType}"][data-id]`));
+    },
+
+    getWidgets() {
+      const appWidgets = Array.from(this.getLoop()?.querySelectorAll('.apps-item[data-id]') || []);
+      const utilityWidgets = Array.from(document.querySelectorAll('#apps .one-button-widget[data-id]'));
+      return [...appWidgets, ...utilityWidgets];
+    },
+
+    getContainerRect() {
+      const container = this.getContainer();
+      if (!container) return null;
+      return container.getBoundingClientRect();
+    },
+
+    isSearchWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'search';
+    },
+
+    isTimeWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'time';
+    },
+
+    isDateWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'date';
+    },
+
+    isAnalogClockWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'analog';
+    },
+
+    isAiWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'ai';
+    },
+
+    isImageWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'image';
+    },
+
+    isTextWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'text';
+    },
+
+    isNotesWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'notes';
+    },
+
+    isTodoWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'todo';
+    },
+
+    isTimerWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'timer';
+    },
+
+    isCountdownWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'countdown';
+    },
+
+    isCalculatorWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'calculator';
+    },
+
+    isWeatherWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'weather';
+    },
+
+    isCalendarWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'calendar';
+    },
+
+    buildResizeHandle(label = 'Resize widget') {
+      const resizeHandle = document.createElement('button');
+      resizeHandle.type = 'button';
+      resizeHandle.className = 'single-resize-handle';
+      resizeHandle.setAttribute('aria-label', label);
+      resizeHandle.title = 'Drag corner to resize';
+      resizeHandle.innerHTML = '<span aria-hidden="true">+</span>';
+      return resizeHandle;
+    },
+
+    buildSettingsHandle(label = 'Widget settings') {
+      const settingsHandle = document.createElement('button');
+      settingsHandle.type = 'button';
+      settingsHandle.className = 'single-settings-handle';
+      settingsHandle.setAttribute('aria-label', label);
+      settingsHandle.title = 'Widget settings';
+      settingsHandle.innerHTML = '<i class="uil uil-cog" aria-hidden="true"></i>';
+      return settingsHandle;
+    },
+
+    inferWidgetType(widgetEl) {
+      if (!widgetEl) return '';
+      if (widgetEl.classList.contains('apps-item')) return 'app';
+      return String(widgetEl.dataset.widgetType || '').trim();
+    },
+
+    getUtilityWidgetTypeFromId(widgetId) {
+      const id = String(widgetId || '').trim();
+      if (!id.startsWith('widget-')) return '';
+      if (id === ONE_BUTTON_SEARCH_WIDGET_ID || id.startsWith(`${ONE_BUTTON_SEARCH_WIDGET_ID}-`)) return 'search';
+      if (id === ONE_BUTTON_TIME_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TIME_WIDGET_ID}-`)) return 'time';
+      if (id === ONE_BUTTON_DATE_WIDGET_ID || id.startsWith(`${ONE_BUTTON_DATE_WIDGET_ID}-`)) return 'date';
+      if (id === ONE_BUTTON_ANALOG_WIDGET_ID || id.startsWith(`${ONE_BUTTON_ANALOG_WIDGET_ID}-`)) return 'analog';
+      if (id === ONE_BUTTON_AI_WIDGET_ID || id.startsWith(`${ONE_BUTTON_AI_WIDGET_ID}-`)) return 'ai';
+      if (id === ONE_BUTTON_IMAGE_WIDGET_ID || id.startsWith(`${ONE_BUTTON_IMAGE_WIDGET_ID}-`)) return 'image';
+      if (id === ONE_BUTTON_TEXT_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TEXT_WIDGET_ID}-`)) return 'text';
+      if (id === ONE_BUTTON_NOTES_WIDGET_ID || id.startsWith(`${ONE_BUTTON_NOTES_WIDGET_ID}-`)) return 'notes';
+      if (id === ONE_BUTTON_TODO_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TODO_WIDGET_ID}-`)) return 'todo';
+      if (id === ONE_BUTTON_TIMER_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TIMER_WIDGET_ID}-`)) return 'timer';
+      if (id === ONE_BUTTON_COUNTDOWN_WIDGET_ID || id.startsWith(`${ONE_BUTTON_COUNTDOWN_WIDGET_ID}-`)) return 'countdown';
+      if (id === ONE_BUTTON_CALCULATOR_WIDGET_ID || id.startsWith(`${ONE_BUTTON_CALCULATOR_WIDGET_ID}-`)) return 'calculator';
+      if (id === ONE_BUTTON_WEATHER_WIDGET_ID || id.startsWith(`${ONE_BUTTON_WEATHER_WIDGET_ID}-`)) return 'weather';
+      if (id === ONE_BUTTON_CALENDAR_WIDGET_ID || id.startsWith(`${ONE_BUTTON_CALENDAR_WIDGET_ID}-`)) return 'calendar';
+      return '';
+    },
+
+    buildUtilityWidgetId(widgetType) {
+      const baseByType = {
+        search: ONE_BUTTON_SEARCH_WIDGET_ID,
+        time: ONE_BUTTON_TIME_WIDGET_ID,
+        date: ONE_BUTTON_DATE_WIDGET_ID,
+        analog: ONE_BUTTON_ANALOG_WIDGET_ID,
+        ai: ONE_BUTTON_AI_WIDGET_ID,
+        image: ONE_BUTTON_IMAGE_WIDGET_ID,
+        text: ONE_BUTTON_TEXT_WIDGET_ID,
+        notes: ONE_BUTTON_NOTES_WIDGET_ID,
+        todo: ONE_BUTTON_TODO_WIDGET_ID,
+        timer: ONE_BUTTON_TIMER_WIDGET_ID,
+        countdown: ONE_BUTTON_COUNTDOWN_WIDGET_ID,
+        calculator: ONE_BUTTON_CALCULATOR_WIDGET_ID,
+        weather: ONE_BUTTON_WEATHER_WIDGET_ID,
+        calendar: ONE_BUTTON_CALENDAR_WIDGET_ID,
+      };
+      const baseId = baseByType[widgetType];
+      if (!baseId) return '';
+
+      const exists = (candidateId) => (
+        !!this.getWidgetById(candidateId)
+        || !!this.layoutById[candidateId]
+        || APPS.some((app) => String(app?.id || '').trim() === candidateId)
+      );
+
+      if (!exists(baseId)) return baseId;
+      let suffix = 2;
+      while (exists(`${baseId}-${suffix}`)) suffix += 1;
+      return `${baseId}-${suffix}`;
+    },
+
+    getWidgetTypeById(widgetId) {
+      if (!widgetId) return '';
+      const utilityType = this.getUtilityWidgetTypeFromId(widgetId);
+      if (utilityType) return utilityType;
+      if (String(widgetId).trim() === ONE_BUTTON_DEFAULT_APP.id) return 'app';
+      return APPS.some((app) => String(app?.id || '').trim() === widgetId) ? 'app' : '';
+    },
+
+    getWidgetById(widgetId) {
+      if (!widgetId) return null;
+      return this.getWidgets().find((widget) => String(widget?.dataset?.id || '').trim() === widgetId) || null;
+    },
+
+    getWidgetLabel(widgetId, widgetType = '') {
+      if (widgetType === 'app') {
+        const app = APPS.find((item) => String(item?.id || '').trim() === widgetId)
+          || (widgetId === ONE_BUTTON_DEFAULT_APP.id ? ONE_BUTTON_DEFAULT_APP : null);
+        if (app?.name) return app.name;
+      }
+      if (widgetType === 'search') return 'Search';
+      if (widgetType === 'time') return 'Time';
+      if (widgetType === 'date') return 'Date';
+      if (widgetType === 'analog') return 'Analog Clock';
+      if (widgetType === 'ai') return 'AI Chat';
+      if (widgetType === 'image') return 'Image';
+      if (widgetType === 'text') return 'Text';
+      if (widgetType === 'notes') {
+        const settings = this.getWidgetSettings(widgetId, 'notes');
+        return String(settings.title || 'Notes').trim() || 'Notes';
+      }
+      if (widgetType === 'todo') {
+        const settings = this.getWidgetSettings(widgetId, 'todo');
+        return String(settings.title || 'To-do').trim() || 'To-do';
+      }
+      if (widgetType === 'timer') {
+        const settings = this.getWidgetSettings(widgetId, 'timer');
+        return String(settings.title || 'Timer').trim() || 'Timer';
+      }
+      if (widgetType === 'countdown') {
+        const settings = this.getWidgetSettings(widgetId, 'countdown');
+        return String(settings.title || 'Countdown').trim() || 'Countdown';
+      }
+      if (widgetType === 'calculator') {
+        const settings = this.getWidgetSettings(widgetId, 'calculator');
+        return String(settings.title || 'Calculator').trim() || 'Calculator';
+      }
+      if (widgetType === 'weather') return 'Weather';
+      if (widgetType === 'calendar') return 'Calendar';
+      return 'Widget';
+    },
+
+    getDefaultWidgetSettings(widgetType) {
+      switch (widgetType) {
+        case 'app':
+          return {
+            iconSource: 'default',
+            customIcon: '',
+            iconScale: 1,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'search':
+          return {
+            placeholder: 'Search Google...',
+            fontSize: 1,
+            textColor: '',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'time':
+          return {
+            fontFamily: 'inherit',
+            fontSize: 0,
+            color: '',
+            timeFormat: 'global',
+            showSeconds: true,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'date':
+          return {
+            fontFamily: 'inherit',
+            fontSize: 0,
+            color: '',
+            dateFormat: 'long',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'analog':
+          return {
+            showSeconds: true,
+            showNumbers: true,
+            accentColor: '',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'ai':
+          return {
+            title: 'AI Chat',
+            placeholder: 'Ask something...',
+            fontScale: 1,
+            model: '',
+            typingSpeed: 16,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+            chatHistory: [],
+            conversations: [],
+            activeConversationId: '',
+          };
+        case 'image':
+          return {
+            imageUrl: '',
+            imageFit: 'cover',
+            imageOpacity: 1,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'text':
+          return {
+            text: 'Custom Text',
+            fontFamily: 'inherit',
+            fontSize: 1,
+            fontWeight: '600',
+            textAlign: 'center',
+            textColor: '',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'notes':
+          return {
+            title: 'Notes',
+            placeholder: 'Write a note...',
+            text: '',
+            html: '',
+            fontScale: 1,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'todo':
+          return {
+            title: 'To-do',
+            placeholder: 'Add a task...',
+            items: [],
+            showCompleted: true,
+            fontScale: 1,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'timer':
+          return {
+            title: 'Timer',
+            fontScale: 1,
+            elapsedMs: 0,
+            running: false,
+            startedAt: 0,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'countdown':
+          return {
+            title: 'Countdown',
+            fontScale: 1,
+            durationMs: 5 * 60 * 1000,
+            remainingMs: 5 * 60 * 1000,
+            running: false,
+            endsAt: 0,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'calculator':
+          return {
+            title: 'Calculator',
+            fontScale: 1,
+            expression: '',
+            result: '',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'weather':
+          return {
+            fontScale: 1,
+            textColor: '',
+            temperatureUnit: 'c',
+            view: 'summary',
+            autoDetailBySize: true,
+            detailLevel: 'normal',
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'calendar':
+          return {
+            fontScale: 1,
+            accentColor: '',
+            showSearch: true,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        default:
+          return {};
+      }
+    },
+
+    loadWidgetSettings() {
+      this.widgetSettingsById = {};
+      try {
+        const raw = localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        this.widgetSettingsById = parsed;
+
+        let migrated = false;
+        Object.values(this.widgetSettingsById).forEach((settings) => {
+          if (!settings || typeof settings !== 'object') return;
+          if (!Object.prototype.hasOwnProperty.call(settings, 'showBackground')) return;
+          if (settings.showBackground === false) {
+            settings.transparency = 1;
+          }
+          delete settings.showBackground;
+          migrated = true;
+        });
+        if (migrated) this.saveWidgetSettings();
+      } catch (error) {
+        this.widgetSettingsById = {};
+      }
+    },
+
+    saveWidgetSettings() {
+      try {
+        localStorage.setItem(ONE_BUTTON_WIDGET_SETTINGS_KEY, JSON.stringify(this.widgetSettingsById));
+        CloudManager.scheduleSave();
+      } catch (error) {
+        // ignore
+      }
+    },
+
+    getWidgetSettings(widgetId, widgetType = '') {
+      const type = widgetType || this.getWidgetTypeById(widgetId);
+      const defaults = this.getDefaultWidgetSettings(type);
+      const saved = this.widgetSettingsById[widgetId] && typeof this.widgetSettingsById[widgetId] === 'object'
+        ? this.widgetSettingsById[widgetId]
+        : {};
+      return { ...defaults, ...saved };
+    },
+
+    setWidgetSettings(widgetId, patch, widgetType = '') {
+      if (!widgetId || !patch || typeof patch !== 'object') return;
+      const type = widgetType || this.getWidgetTypeById(widgetId);
+      const previous = this.getWidgetSettings(widgetId, type);
+      const next = { ...previous, ...patch };
+      delete next.showBackground;
+      this.widgetSettingsById[widgetId] = next;
+      this.saveWidgetSettings();
+
+      const widgetEl = this.getWidgetById(widgetId);
+      if (widgetEl) this.applyWidgetSettings(widgetEl);
+
+      if (type === 'time' || type === 'date') {
+        updateTime();
+      }
+      if (type === 'weather' && weatherDataCache) {
+        renderWeatherSummaryFromCache();
+      }
+      if (type === 'calendar') {
+        const widgetEl = this.getWidgetById(widgetId) || this.getCalendarPrimaryWidget();
+        const searchContainer = widgetEl?.querySelector('.calendar-search-container, #calendar-search-container');
+        const searchToggleBtn = widgetEl?.querySelector('.calendar-search-toggle, #calendar-search-toggle');
+        const isPrimaryCalendar = widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID;
+        if (searchContainer instanceof HTMLElement && (!isPrimaryCalendar || next.showSearch === false)) {
+          searchContainer.style.display = 'none';
+        }
+        if (searchToggleBtn instanceof HTMLElement) {
+          searchToggleBtn.style.display = (!isPrimaryCalendar || next.showSearch === false) ? 'none' : '';
+        }
+      }
+    },
+
+    clearWidgetSettings(widgetId) {
+      if (!widgetId) return;
+      if (this.widgetSettingsById[widgetId]) {
+        delete this.widgetSettingsById[widgetId];
+        this.saveWidgetSettings();
+      }
+      const widgetEl = this.getWidgetById(widgetId);
+      if (widgetEl) this.applyWidgetSettings(widgetEl);
+      updateTime();
+      if (weatherDataCache) renderWeatherSummaryFromCache();
+    },
+
+    bindWidgetSettingsEvents() {
+      if (this.settingsBound) return;
+
+      if (widgetSettingsCloseBtn) {
+        widgetSettingsCloseBtn.addEventListener('click', () => this.closeWidgetSettingsPanel());
+      }
+      if (widgetSettingsModal) {
+        widgetSettingsModal.addEventListener('click', (event) => {
+          if (event.target === widgetSettingsModal) {
+            this.closeWidgetSettingsPanel();
+          }
+        });
+      }
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && widgetSettingsModal?.classList.contains('open')) {
+          this.closeWidgetSettingsPanel();
+        }
+      });
+
+      this.settingsBound = true;
+    },
+
+    openWidgetSettingsPanel(widgetEl) {
+      const targetWidget = widgetEl || null;
+      const widgetId = String(targetWidget?.dataset?.id || '').trim();
+      const widgetType = this.inferWidgetType(targetWidget);
+      if (!widgetId || !widgetType || !widgetSettingsModal || !widgetSettingsBody) return;
+
+      settingsPanel?.classList.remove('open');
+      this.closeAddWidgetPanel();
+      this.activeSettingsWidgetId = widgetId;
+      this.renderWidgetSettingsPanel(widgetId, widgetType);
+      widgetSettingsModal.classList.add('open');
+      widgetSettingsModal.setAttribute('aria-hidden', 'false');
+    },
+
+    closeWidgetSettingsPanel() {
+      if (!widgetSettingsModal) return;
+      widgetSettingsModal.classList.remove('open');
+      widgetSettingsModal.setAttribute('aria-hidden', 'true');
+      this.activeSettingsWidgetId = null;
+    },
+
+    buildCommonAppearanceSettingsMarkup() {
+      return `
+        <div class="widget-settings-divider"></div>
+        <div class="widget-settings-grid">
+          <div class="widget-settings-group">
+            <label>Show Border</label>
+            <label class="widget-settings-check">
+              <input type="checkbox" data-setting="showBorder">
+              <span>Enabled</span>
+            </label>
+          </div>
+          <div class="widget-settings-group">
+            <label>Transparency</label>
+            <input type="range" min="0" max="1" step="0.05" data-setting="transparency">
+            <p class="widget-settings-note">0 = solid, 1 = transparent</p>
+          </div>
+        </div>
+      `;
+    },
+
+    renderWidgetSettingsPanel(widgetId, widgetType) {
+      if (!widgetSettingsBody || !widgetSettingsTitle) return;
+      const label = this.getWidgetLabel(widgetId, widgetType);
+      const settings = this.getWidgetSettings(widgetId, widgetType);
+      const aiModelOptions = Object.entries(CONFIG.AI_MODELS)
+        .map(([value, name]) => `<option value="${value}">${name}</option>`)
+        .join('');
+      const globalAiModelName = CONFIG.AI_MODELS[currentSettings.aiModel] || currentSettings.aiModel || 'Default';
+      widgetSettingsTitle.textContent = `${label} Settings`;
+
+      if (widgetType === 'app') {
+        const app = APPS.find((item) => String(item?.id || '').trim() === widgetId)
+          || (widgetId === ONE_BUTTON_DEFAULT_APP.id ? ONE_BUTTON_DEFAULT_APP : null);
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Name</label>
+              <input type="text" class="settings-input" data-app-setting="name" placeholder="e.g. YouTube">
+            </div>
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>URL</label>
+              <input type="text" class="settings-input" data-app-setting="url" placeholder="https://youtube.com">
+              <p class="widget-settings-note">Tip: you can type youtube.com</p>
+            </div>
+          </div>
+          <div class="widget-settings-divider"></div>
+          <div class="widget-settings-group">
+            <label>Icon Source</label>
+            <select class="settings-input" data-setting="iconSource">
+              <option value="default">Default</option>
+              <option value="website">Website Icon</option>
+              <option value="custom">Custom Icon</option>
+            </select>
+          </div>
+          <div class="widget-settings-group">
+            <label>Icon Class / Image URL</label>
+            <input type="text" class="settings-input" data-setting="customIcon" placeholder="uil-youtube or https://.../icon.png">
+            <div class="widget-settings-inline">
+              <button type="button" class="settings-btn" id="widget-settings-icon-upload-btn">Upload Icon</button>
+              <input type="file" id="widget-settings-icon-file" accept="image/*,.svg" style="display:none;">
+            </div>
+            <p class="widget-settings-note widget-settings-app-target">Target: ${this.escapeAiHtml(app?.name || 'App shortcut')}</p>
+          </div>
+          <div class="widget-settings-group">
+            <label>Icon Scale</label>
+            <input type="range" min="0.6" max="1.8" step="0.05" data-setting="iconScale">
+          </div>
+        `;
+      } else if (widgetType === 'time') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Time Format</label>
+              <select class="settings-input" data-setting="timeFormat">
+                <option value="global">Use Global</option>
+                <option value="12">12 hour</option>
+                <option value="24">24 hour</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Show Seconds</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showSeconds">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font</label>
+              <select class="settings-input" data-setting="fontFamily">
+                <option value="inherit">Default</option>
+                <option value="Inter, sans-serif">Inter</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                <option value="'Courier New', monospace">Courier</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font Size (rem)</label>
+              <input type="number" min="0" max="8" step="0.1" class="settings-input" data-setting="fontSize" placeholder="Auto">
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="color">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'date') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Date Format</label>
+              <select class="settings-input" data-setting="dateFormat">
+                <option value="long">Long</option>
+                <option value="short">Short</option>
+                <option value="numeric">Numeric</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font</label>
+              <select class="settings-input" data-setting="fontFamily">
+                <option value="inherit">Default</option>
+                <option value="Inter, sans-serif">Inter</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                <option value="'Courier New', monospace">Courier</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font Size (rem)</label>
+              <input type="number" min="0" max="6" step="0.1" class="settings-input" data-setting="fontSize" placeholder="Auto">
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="color">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'analog') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Show Seconds Hand</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showSeconds">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Show Numbers</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showNumbers">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Accent Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="accentColor">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'ai') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="AI Chat">
+            </div>
+            <div class="widget-settings-group">
+              <label>Input Placeholder</label>
+              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Ask something...">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+            <div class="widget-settings-group">
+              <label>Model</label>
+              <select class="settings-input" data-setting="model">
+                <option value="">Use Global (${globalAiModelName})</option>
+                ${aiModelOptions}
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Typing Speed (ms)</label>
+              <input type="range" min="8" max="60" step="2" data-setting="typingSpeed">
+            </div>
+            <div class="widget-settings-group">
+              <label>Chat History</label>
+              <button type="button" class="settings-btn" id="widget-settings-ai-clear-chat-btn">Clear all chats</button>
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'image') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Image URL or Data URL</label>
+              <input type="text" class="settings-input" data-setting="imageUrl" placeholder="https://.../image.png">
+              <div class="widget-settings-inline">
+                <button type="button" class="settings-btn" id="widget-settings-image-upload-btn">Upload Image</button>
+                <input type="file" id="widget-settings-image-file" accept="image/*,.svg" style="display:none;">
+              </div>
+            </div>
+            <div class="widget-settings-group">
+              <label>Fit Mode</label>
+              <select class="settings-input" data-setting="imageFit">
+                <option value="cover">Cover</option>
+                <option value="contain">Contain</option>
+                <option value="fill">Fill</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Image Opacity</label>
+              <input type="range" min="0.2" max="1" step="0.05" data-setting="imageOpacity">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'text') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Text Content</label>
+              <textarea class="settings-input" data-setting="text" rows="4" placeholder="Type your text..."></textarea>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font</label>
+              <select class="settings-input" data-setting="fontFamily">
+                <option value="inherit">Default</option>
+                <option value="Inter, sans-serif">Inter</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                <option value="'Courier New', monospace">Courier</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Font Size</label>
+              <input type="range" min="0.7" max="2.4" step="0.05" data-setting="fontSize">
+            </div>
+            <div class="widget-settings-group">
+              <label>Weight</label>
+              <select class="settings-input" data-setting="fontWeight">
+                <option value="400">Regular</option>
+                <option value="500">Medium</option>
+                <option value="600">Semi Bold</option>
+                <option value="700">Bold</option>
+                <option value="800">Extra Bold</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Align</label>
+              <select class="settings-input" data-setting="textAlign">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'notes') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="Notes">
+            </div>
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Placeholder</label>
+              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Write a note...">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+              <p class="widget-settings-note">Scales text inside the widget.</p>
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'todo') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="To-do">
+            </div>
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Placeholder</label>
+              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Add a task...">
+            </div>
+            <div class="widget-settings-group">
+              <label>Show Completed</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showCompleted">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'timer') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="Timer">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'countdown') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="Countdown">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'calculator') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="Calculator">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'search') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Placeholder</label>
+              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Search Google...">
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Size</label>
+              <input type="range" min="0.8" max="1.6" step="0.05" data-setting="fontSize">
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'weather') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Temperature Unit</label>
+              <select class="settings-input" data-setting="temperatureUnit">
+                <option value="c">Celsius</option>
+                <option value="f">Fahrenheit</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Widget Style</label>
+              <select class="settings-input" data-setting="view">
+                <option value="summary">Summary</option>
+                <option value="hourly">Hourly</option>
+                <option value="forecast">Forecast</option>
+              </select>
+              <p class="widget-settings-note">Hourly and forecast views work best in a taller widget.</p>
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.7" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+            <div class="widget-settings-group">
+              <label>Text Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
+            </div>
+            <div class="widget-settings-group">
+              <label>Auto Details by Size</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="autoDetailBySize">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Fixed Detail Level</label>
+              <select class="settings-input" data-setting="detailLevel">
+                <option value="compact">Compact</option>
+                <option value="normal">Normal</option>
+                <option value="detailed">Detailed</option>
+              </select>
+              <p class="widget-settings-note">Used when auto size mode is off.</p>
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'calendar') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.8" max="1.35" step="0.05" data-setting="fontScale">
+            </div>
+            <div class="widget-settings-group">
+              <label>Accent Color</label>
+              <input type="color" class="settings-input widget-color-input" data-setting="accentColor">
+            </div>
+            ${widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID ? `
+            <div class="widget-settings-group">
+              <label>Show Search Bar</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showSearch">
+                <span>Enabled</span>
+              </label>
+            </div>
+            ` : `
+            <div class="widget-settings-group">
+              <label>Search Bar</label>
+              <p class="widget-settings-note">Search is controlled by the primary calendar widget.</p>
+            </div>
+            `}
+          </div>
+        `;
+      } else {
+        widgetSettingsBody.innerHTML = '<p class="widget-settings-note">No custom settings available for this widget.</p>';
+      }
+
+      widgetSettingsBody.insertAdjacentHTML('beforeend', this.buildCommonAppearanceSettingsMarkup());
+      widgetSettingsBody.insertAdjacentHTML('beforeend', `
+        <div class="widget-settings-actions">
+          <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset Widget Settings</button>
+        </div>
+      `);
+
+      this.bindWidgetSettingsFormEvents(widgetId, widgetType, settings);
+    },
+
+    bindWidgetSettingsFormEvents(widgetId, widgetType, settings) {
+      if (!widgetSettingsBody) return;
+      const inputs = Array.from(widgetSettingsBody.querySelectorAll('[data-setting]'));
+      inputs.forEach((input) => {
+        const key = input.getAttribute('data-setting');
+        if (!key) return;
+
+        const value = settings[key];
+        if (input instanceof HTMLInputElement) {
+          if (input.type === 'checkbox') {
+            input.checked = value === true;
+          } else if (input.type === 'color') {
+            input.value = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#ffffff';
+          } else if (input.type === 'range' || input.type === 'number') {
+            input.value = Number.isFinite(Number(value)) ? String(value) : '';
+          } else {
+            input.value = value == null ? '' : String(value);
+          }
+        } else if (input instanceof HTMLTextAreaElement) {
+          input.value = value == null ? '' : String(value);
+        } else if (input instanceof HTMLSelectElement) {
+          input.value = value == null ? input.value : String(value);
+        }
+
+        const eventName = (
+          (input instanceof HTMLInputElement && (input.type === 'range' || input.type === 'color' || input.type === 'text'))
+          || input instanceof HTMLTextAreaElement
+        ) ? 'input' : 'change';
+        input.addEventListener(eventName, () => {
+          let nextValue;
+          if (input instanceof HTMLInputElement && input.type === 'checkbox') {
+            nextValue = input.checked;
+          } else if (input instanceof HTMLInputElement && (input.type === 'range' || input.type === 'number')) {
+            nextValue = input.value === '' ? 0 : Number(input.value);
+          } else {
+            nextValue = input.value;
+          }
+          this.setWidgetSettings(widgetId, { [key]: nextValue }, widgetType);
+        });
+      });
+
+      if (widgetType === 'app') {
+        const appIndex = APPS.findIndex((app) => String(app?.id || '').trim() === widgetId);
+        if (appIndex !== -1) {
+          const nameInput = widgetSettingsBody.querySelector('[data-app-setting="name"]');
+          const urlInput = widgetSettingsBody.querySelector('[data-app-setting="url"]');
+          const targetNote = widgetSettingsBody.querySelector('.widget-settings-app-target');
+
+          const syncUi = () => {
+            const currentApp = APPS[appIndex];
+            const nextName = String(currentApp?.name || '').trim() || 'App shortcut';
+            if (widgetSettingsTitle) widgetSettingsTitle.textContent = `${nextName} Settings`;
+            if (targetNote instanceof HTMLElement) targetNote.textContent = `Target: ${nextName}`;
+          };
+
+          const applyAppPatch = (patch) => {
+            APPS[appIndex] = { ...APPS[appIndex], ...patch };
+            saveLinks();
+            rerenderAllLinks();
+            syncUi();
+          };
+
+          if (nameInput instanceof HTMLInputElement) {
+            nameInput.value = String(APPS[appIndex]?.name || '');
+            nameInput.addEventListener('change', () => {
+              const nextName = nameInput.value.trim() || 'App shortcut';
+              applyAppPatch({ name: nextName });
+            });
+          }
+
+          if (urlInput instanceof HTMLInputElement) {
+            urlInput.value = String(APPS[appIndex]?.url || '');
+            urlInput.addEventListener('change', () => {
+              const normalized = normalizeDashboardUrl(urlInput.value);
+              if (!normalized) {
+                alert('Please enter a valid URL.');
+                urlInput.value = String(APPS[appIndex]?.url || '');
+                return;
+              }
+              urlInput.value = normalized;
+              applyAppPatch({ url: normalized });
+            });
+          }
+
+          syncUi();
+        }
+      }
+
+      const uploadBtn = document.getElementById('widget-settings-icon-upload-btn');
+      const uploadInput = document.getElementById('widget-settings-icon-file');
+      if (uploadBtn && uploadInput && widgetType === 'app') {
+        uploadBtn.addEventListener('click', () => uploadInput.click());
+        uploadInput.addEventListener('change', async (event) => {
+          const file = event.target?.files?.[0];
+          if (!file) return;
+          try {
+            const dataUrl = await readIconFileAsDataUrl(file);
+            const iconInput = widgetSettingsBody.querySelector('[data-setting="customIcon"]');
+            const iconSourceInput = widgetSettingsBody.querySelector('[data-setting="iconSource"]');
+            if (iconInput instanceof HTMLInputElement) {
+              iconInput.value = dataUrl;
+            }
+            if (iconSourceInput instanceof HTMLSelectElement) {
+              iconSourceInput.value = 'custom';
+            }
+            this.setWidgetSettings(widgetId, { iconSource: 'custom', customIcon: dataUrl }, widgetType);
+          } catch (error) {
+            alert(error.message || 'Unable to use this icon file.');
+          } finally {
+            uploadInput.value = '';
+          }
+        });
+      }
+
+      const imageUploadBtn = document.getElementById('widget-settings-image-upload-btn');
+      const imageUploadInput = document.getElementById('widget-settings-image-file');
+      if (imageUploadBtn && imageUploadInput && widgetType === 'image') {
+        imageUploadBtn.addEventListener('click', () => imageUploadInput.click());
+        imageUploadInput.addEventListener('change', async (event) => {
+          const file = event.target?.files?.[0];
+          if (!file) return;
+          try {
+            const dataUrl = await readIconFileAsDataUrl(file);
+            const imageUrlInput = widgetSettingsBody.querySelector('[data-setting="imageUrl"]');
+            if (imageUrlInput instanceof HTMLInputElement) {
+              imageUrlInput.value = dataUrl;
+            }
+            this.setWidgetSettings(widgetId, { imageUrl: dataUrl }, widgetType);
+          } catch (error) {
+            alert(error.message || 'Unable to use this image file.');
+          } finally {
+            imageUploadInput.value = '';
+          }
+        });
+      }
+
+      const clearAiChatBtn = document.getElementById('widget-settings-ai-clear-chat-btn');
+      if (clearAiChatBtn && widgetType === 'ai') {
+        clearAiChatBtn.addEventListener('click', () => {
+          this.clearAiAllHistory(widgetId);
+          const widgetEl = this.getWidgetById(widgetId);
+          if (widgetEl) {
+            this.setAiHistoryOpen(widgetEl, false);
+            this.renderAiWidgetHistory(widgetEl);
+          }
+        });
+      }
+
+      if (widgetType === 'weather') {
+        const autoDetailInput = widgetSettingsBody.querySelector('[data-setting="autoDetailBySize"]');
+        const fixedDetailInput = widgetSettingsBody.querySelector('[data-setting="detailLevel"]');
+        const viewSelect = widgetSettingsBody.querySelector('[data-setting="view"]');
+        if (autoDetailInput instanceof HTMLInputElement && fixedDetailInput instanceof HTMLSelectElement) {
+          const syncDetailControlState = () => {
+            const view = viewSelect instanceof HTMLSelectElement ? String(viewSelect.value || 'summary') : 'summary';
+            const isSummary = view === 'summary';
+            autoDetailInput.disabled = !isSummary;
+            autoDetailInput.style.opacity = isSummary ? '1' : '0.55';
+
+            const usingAutoDetail = autoDetailInput.checked;
+            fixedDetailInput.disabled = !isSummary || usingAutoDetail;
+            fixedDetailInput.style.opacity = (!isSummary || usingAutoDetail) ? '0.55' : '1';
+          };
+          syncDetailControlState();
+          autoDetailInput.addEventListener('change', syncDetailControlState);
+          if (viewSelect instanceof HTMLSelectElement) {
+            viewSelect.addEventListener('change', syncDetailControlState);
+          }
+        }
+      }
+
+      const resetBtn = document.getElementById('widget-settings-reset-btn');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          this.clearWidgetSettings(widgetId);
+          this.renderWidgetSettingsPanel(widgetId, widgetType);
+        });
+      }
+    },
+
+    bindSimpleSearchInput(searchWidgetEl) {
+      if (!searchWidgetEl) return;
+      const inputEl = searchWidgetEl.querySelector('.searchbox');
+      if (!(inputEl instanceof HTMLInputElement)) return;
+      if (inputEl.id === 'main-search' || inputEl.dataset.simpleSearchBound === 'true') return;
+
+      inputEl.dataset.simpleSearchBound = 'true';
+      inputEl.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        performSearch(inputEl.value.trim(), inputEl);
+      });
+    },
+
+    ensureSearchWidget(widgetId = ONE_BUTTON_SEARCH_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let searchWidget = this.getWidgetById(widgetId);
+      if (!searchWidget && widgetId === ONE_BUTTON_SEARCH_WIDGET_ID) {
+        searchWidget = document.getElementById('search');
+      }
+      if (!searchWidget) {
+        searchWidget = document.createElement('section');
+        searchWidget.className = 'searchbar one-button-search-widget one-button-widget';
+        searchWidget.innerHTML = `
+          <label class="visually-hidden">Search Google</label>
+          <div class="search-wrapper">
+            <input type="text" class="searchbox" placeholder="Search Google..." autocomplete="off">
+          </div>
+        `;
+        appsSection.appendChild(searchWidget);
+      } else if (searchWidget.parentElement !== appsSection) {
+        appsSection.appendChild(searchWidget);
+      }
+
+      if (widgetId === ONE_BUTTON_SEARCH_WIDGET_ID && !searchWidget.id) {
+        searchWidget.id = 'search';
+      }
+
+      searchWidget.classList.add('one-button-search-widget', 'one-button-widget');
+      searchWidget.dataset.widgetType = 'search';
+      searchWidget.dataset.id = widgetId;
+
+      if (!searchWidget.querySelector('.single-resize-handle')) {
+        searchWidget.appendChild(this.buildResizeHandle('Resize search bar'));
+      }
+      if (!searchWidget.querySelector('.single-settings-handle')) {
+        searchWidget.appendChild(this.buildSettingsHandle('Search widget settings'));
+      }
+      this.bindSimpleSearchInput(searchWidget);
+      return searchWidget;
+    },
+
+    buildAnalogClockFaceMarkup() {
+      const numbersMarkup = Array.from({ length: 12 }).map((_, index) => {
+        const number = index + 1;
+        const angle = ((number / 12) * Math.PI * 2) - (Math.PI / 2);
+        const x = 50 + (Math.cos(angle) * 39);
+        const y = 50 + (Math.sin(angle) * 39);
+        return `<span class="analog-number" style="--num-x:${x.toFixed(3)}%;--num-y:${y.toFixed(3)}%;">${number}</span>`;
+      }).join('');
+
+      return `
+          <div class="analog-clock-face">
+            ${numbersMarkup}
+            <span class="analog-hand analog-hour-hand"></span>
+            <span class="analog-hand analog-minute-hand"></span>
+            <span class="analog-hand analog-second-hand"></span>
+            <span class="analog-center-dot"></span>
+          </div>
+      `;
+    },
+
+    ensureTimeWidget(widgetId = ONE_BUTTON_TIME_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let timeWidgetEl = this.getWidgetById(widgetId);
+      if (!timeWidgetEl && widgetId === ONE_BUTTON_TIME_WIDGET_ID) {
+        timeWidgetEl = document.getElementById('time-widget');
+      }
+      if (!timeWidgetEl) {
+        timeWidgetEl = document.createElement('section');
+        timeWidgetEl.className = 'widget one-button-widget one-button-time-widget';
+        timeWidgetEl.innerHTML = '<div class="one-button-time-value">--:--:--</div>';
+        appsSection.appendChild(timeWidgetEl);
+      } else if (timeWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(timeWidgetEl);
+      }
+
+      if (widgetId === ONE_BUTTON_TIME_WIDGET_ID && !timeWidgetEl.id) {
+        timeWidgetEl.id = 'time-widget';
+      }
+
+      timeWidgetEl.classList.add('one-button-widget', 'one-button-time-widget');
+      timeWidgetEl.dataset.widgetType = 'time';
+      timeWidgetEl.dataset.id = widgetId;
+
+      if (!timeWidgetEl.querySelector('.single-resize-handle')) {
+        timeWidgetEl.appendChild(this.buildResizeHandle('Resize time widget'));
+      }
+      if (!timeWidgetEl.querySelector('.single-settings-handle')) {
+        timeWidgetEl.appendChild(this.buildSettingsHandle('Time widget settings'));
+      }
+      return timeWidgetEl;
+    },
+
+    ensureDateWidget(widgetId = ONE_BUTTON_DATE_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let dateWidgetEl = this.getWidgetById(widgetId);
+      if (!dateWidgetEl && widgetId === ONE_BUTTON_DATE_WIDGET_ID) {
+        dateWidgetEl = document.getElementById('date-widget');
+      }
+      if (!dateWidgetEl) {
+        dateWidgetEl = document.createElement('section');
+        dateWidgetEl.className = 'widget one-button-widget one-button-date-widget';
+        dateWidgetEl.innerHTML = '<div class="one-button-date-value">Date</div>';
+        appsSection.appendChild(dateWidgetEl);
+      } else if (dateWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(dateWidgetEl);
+      }
+
+      if (widgetId === ONE_BUTTON_DATE_WIDGET_ID && !dateWidgetEl.id) {
+        dateWidgetEl.id = 'date-widget';
+      }
+
+      dateWidgetEl.classList.add('one-button-widget', 'one-button-date-widget');
+      dateWidgetEl.dataset.widgetType = 'date';
+      dateWidgetEl.dataset.id = widgetId;
+
+      if (!dateWidgetEl.querySelector('.single-resize-handle')) {
+        dateWidgetEl.appendChild(this.buildResizeHandle('Resize date widget'));
+      }
+      if (!dateWidgetEl.querySelector('.single-settings-handle')) {
+        dateWidgetEl.appendChild(this.buildSettingsHandle('Date widget settings'));
+      }
+      return dateWidgetEl;
+    },
+
+    ensureAnalogClockWidget(widgetId = ONE_BUTTON_ANALOG_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let analogWidgetEl = this.getWidgetById(widgetId);
+      if (!analogWidgetEl) {
+        analogWidgetEl = document.createElement('section');
+        analogWidgetEl.className = 'widget one-button-widget one-button-analog-clock-widget';
+        analogWidgetEl.innerHTML = this.buildAnalogClockFaceMarkup();
+        appsSection.appendChild(analogWidgetEl);
+      } else if (analogWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(analogWidgetEl);
+      }
+
+      const hasLegacyTicks = analogWidgetEl.querySelector('.analog-tick');
+      const numberCount = analogWidgetEl.querySelectorAll('.analog-number').length;
+      const hasClockFace = analogWidgetEl.querySelector('.analog-clock-face');
+      if (!hasClockFace || hasLegacyTicks || numberCount !== 12) {
+        analogWidgetEl.innerHTML = this.buildAnalogClockFaceMarkup();
+      }
+
+      if (widgetId === ONE_BUTTON_ANALOG_WIDGET_ID && !analogWidgetEl.id) {
+        analogWidgetEl.id = 'analog-widget';
+      }
+
+      analogWidgetEl.classList.add('one-button-widget', 'one-button-analog-clock-widget');
+      analogWidgetEl.dataset.widgetType = 'analog';
+      analogWidgetEl.dataset.id = widgetId;
+
+      if (!analogWidgetEl.querySelector('.single-resize-handle')) {
+        analogWidgetEl.appendChild(this.buildResizeHandle('Resize analog clock widget'));
+      }
+      if (!analogWidgetEl.querySelector('.single-settings-handle')) {
+        analogWidgetEl.appendChild(this.buildSettingsHandle('Analog clock settings'));
+      }
+      return analogWidgetEl;
+    },
+
+    buildAiModelOptionsMarkup(selectedModel = '') {
+      const selected = String(selectedModel || '').trim();
+      const globalModel = String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-2.0-flash').trim();
+      const globalLabel = CONFIG.AI_MODELS[globalModel] || globalModel || 'Global model';
+      const modelOptions = Object.entries(CONFIG.AI_MODELS)
+        .map(([value, label]) => `<option value="${value}"${selected === value ? ' selected' : ''}>${label}</option>`)
+        .join('');
+      return `
+        <option value=""${selected === '' ? ' selected' : ''}>Global (${globalLabel})</option>
+        ${modelOptions}
+      `.trim();
+    },
+
+    buildAiWidgetMarkup() {
+      return `
+        <div class="one-button-ai-header">
+          <div class="one-button-ai-title">AI Chat</div>
+          <div class="one-button-ai-toolbar">
+            <select class="one-button-ai-model-select settings-input" aria-label="Select AI model">
+              ${this.buildAiModelOptionsMarkup('')}
+            </select>
+            <button type="button" class="one-button-ai-history-btn" title="Chat history">
+              <i class="uil uil-history"></i>
+            </button>
+            <button type="button" class="one-button-ai-new-btn" title="New chat">
+              <i class="uil uil-plus"></i>
+            </button>
+            <button type="button" class="one-button-ai-clear-btn" title="Clear current chat">
+              <i class="uil uil-trash-alt"></i>
+            </button>
+            <button type="button" class="one-button-ai-fullscreen-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+              <i class="uil uil-expand-arrows-alt"></i>
+            </button>
+          </div>
+        </div>
+        <div class="one-button-ai-history-panel" hidden>
+          <div class="one-button-ai-history-head">
+            <span>Chat History</span>
+            <button type="button" class="one-button-ai-history-close" aria-label="Close history">
+              <i class="uil uil-times"></i>
+            </button>
+          </div>
+          <div class="one-button-ai-history-list"></div>
+          <button type="button" class="one-button-ai-clear-history-btn settings-btn">Clear All History</button>
+        </div>
+        <div class="one-button-ai-messages" role="log" aria-live="polite"></div>
+        <form class="one-button-ai-form">
+          <textarea class="one-button-ai-input settings-input" rows="1" placeholder="Ask something..."></textarea>
+          <button type="submit" class="one-button-ai-send settings-btn" aria-label="Send message">
+            <i class="uil uil-message"></i>
+          </button>
+        </form>
+      `;
+    },
+
+    escapeAiHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    },
+
+    formatAiInlineText(segment) {
+      let html = this.escapeAiHtml(segment);
+      html = html.replace(/`([^`\n]+)`/g, '<code class="one-button-ai-inline-code">$1</code>');
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+      html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      html = html.replace(/\n/g, '<br>');
+      return html;
+    },
+
+    renderAiMarkdown(content) {
+      const rawText = String(content || '');
+      if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
+        return this.formatAiMessageToHtml(rawText);
+      }
+
+      let markdownText = rawText;
+      const fenceCount = (markdownText.match(/```/g) || []).length;
+      if (fenceCount % 2 === 1) markdownText += '\n```';
+
+      const dirtyHtml = marked.parse(markdownText, {
+        gfm: true,
+        breaks: true,
+        headerIds: false,
+        mangle: false,
+      });
+
+      return DOMPurify.sanitize(dirtyHtml, {
+        ADD_ATTR: ['target', 'rel', 'class', 'align'],
+        ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
+      });
+    },
+
+    formatAiMessageToHtml(content) {
+      const text = String(content || '');
+      const codeBlockRegex = /```([\w+-]*)?\n?([\s\S]*?)```/g;
+      let html = '';
+      let cursor = 0;
+      let match;
+
+      while ((match = codeBlockRegex.exec(text)) !== null) {
+        html += this.formatAiInlineText(text.slice(cursor, match.index));
+        const languageRaw = String(match[1] || '').trim().toLowerCase().replace(/[^a-z0-9_+-]/g, '');
+        const language = languageRaw || 'plaintext';
+        const codeContent = String(match[2] || '').replace(/\n$/, '');
+        html += `
+          <div class="one-button-ai-code-block">
+            <div class="one-button-ai-code-meta">
+              <span>${this.escapeAiHtml(language)}</span>
+              <button type="button" class="one-button-ai-copy-code-btn">Copy</button>
+            </div>
+            <pre><code class="language-${language}">${this.escapeAiHtml(codeContent)}</code></pre>
+          </div>
+        `;
+        cursor = codeBlockRegex.lastIndex;
+      }
+
+      html += this.formatAiInlineText(text.slice(cursor));
+      return html;
+    },
+
+    enhanceAiRenderedMessage(containerEl) {
+      if (!(containerEl instanceof HTMLElement)) return;
+
+      containerEl.querySelectorAll('a').forEach((link) => {
+        if (!(link instanceof HTMLAnchorElement)) return;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      });
+
+      // Normalize code blocks: wrap plain <pre><code>... into the widget code block container
+      containerEl.querySelectorAll('pre').forEach((preEl) => {
+        if (!(preEl instanceof HTMLElement)) return;
+        if (preEl.closest('.one-button-ai-code-block')) return;
+        const codeEl = preEl.querySelector('code');
+        if (!(codeEl instanceof HTMLElement)) return;
+
+        const classMatch = String(codeEl.className || '').match(/language-([^\s]+)/);
+        const language = String(classMatch?.[1] || '').trim().toLowerCase() || 'plaintext';
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'one-button-ai-code-block';
+
+        const meta = document.createElement('div');
+        meta.className = 'one-button-ai-code-meta';
+        const label = document.createElement('span');
+        label.textContent = language;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'one-button-ai-copy-code-btn';
+        copyBtn.textContent = 'Copy';
+        meta.appendChild(label);
+        meta.appendChild(copyBtn);
+
+        wrapper.appendChild(meta);
+        preEl.parentNode?.insertBefore(wrapper, preEl);
+        wrapper.appendChild(preEl);
+      });
+
+      containerEl.querySelectorAll('pre code').forEach((codeEl) => {
+        try {
+          if (typeof hljs !== 'undefined') hljs.highlightElement(codeEl);
+        } catch (error) {
+          // ignore highlight errors
+        }
+      });
+
+      containerEl.querySelectorAll('.one-button-ai-copy-code-btn').forEach((copyBtn) => {
+        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
+        copyBtn.dataset.bound = 'true';
+        copyBtn.addEventListener('click', async () => {
+          const codeEl = copyBtn.closest('.one-button-ai-code-block')?.querySelector('pre code');
+          const codeText = String(codeEl?.textContent || '').trim();
+          if (!codeText) return;
+          try {
+            await navigator.clipboard.writeText(codeText);
+            const originalText = copyBtn.textContent || 'Copy';
+            copyBtn.textContent = 'Copied';
+            setTimeout(() => {
+              copyBtn.textContent = originalText;
+            }, 1200);
+          } catch (error) {
+            // ignore clipboard errors
+          }
+        });
+      });
+    },
+
+    normalizeAiMessages(messages, maxItems = 120) {
+      const normalized = Array.isArray(messages)
+        ? messages
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            role: String(item.role || '').trim() === 'user' ? 'user' : 'assistant',
+            content: String(item.content || '').trim(),
+          }))
+          .filter((item) => item.content)
+        : [];
+      return normalized.slice(-Math.max(1, Number(maxItems) || 120));
+    },
+
+    buildAiConversationPreview(conversation) {
+      const firstUserMessage = Array.isArray(conversation?.messages)
+        ? conversation.messages.find((item) => item?.role === 'user' && String(item?.content || '').trim())
+        : null;
+      const source = String(firstUserMessage?.content || '').trim();
+      if (!source) return 'New Chat';
+      return source.length > 34 ? `${source.slice(0, 34)}…` : source;
+    },
+
+    normalizeAiConversation(conversation, index = 0) {
+      const nowIso = new Date().toISOString();
+      const id = String(conversation?.id || '').trim() || `chat-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`;
+      const messages = this.normalizeAiMessages(conversation?.messages || []);
+      const createdAt = String(conversation?.createdAt || '').trim() || nowIso;
+      const updatedAt = String(conversation?.updatedAt || '').trim() || createdAt;
+      const titleRaw = String(conversation?.title || '').trim();
+      const title = titleRaw || this.buildAiConversationPreview({ messages });
+      return {
+        id,
+        title,
+        createdAt,
+        updatedAt,
+        messages,
+      };
+    },
+
+    getAiConversationState(widgetId) {
+      const settings = this.getWidgetSettings(widgetId, 'ai');
+      let needsMigration = false;
+      let conversations = [];
+
+      if (Array.isArray(settings.conversations) && settings.conversations.length > 0) {
+        conversations = settings.conversations
+          .map((conversation, index) => this.normalizeAiConversation(conversation, index))
+          .filter((conversation) => conversation && conversation.id);
+      }
+
+      if (conversations.length === 0) {
+        const legacyHistory = this.normalizeAiMessages(settings.chatHistory || []);
+        conversations = [this.normalizeAiConversation({
+          id: `chat-${Date.now()}-legacy`,
+          title: this.buildAiConversationPreview({ messages: legacyHistory }),
+          messages: legacyHistory,
+        })];
+        needsMigration = true;
+      }
+
+      let activeConversationId = String(settings.activeConversationId || '').trim();
+      if (!activeConversationId || !conversations.some((conversation) => conversation.id === activeConversationId)) {
+        activeConversationId = conversations[0].id;
+        needsMigration = true;
+      }
+
+      if (needsMigration) {
+        this.setWidgetSettings(widgetId, {
+          conversations,
+          activeConversationId,
+          chatHistory: [],
+        }, 'ai');
+      }
+
+      return { conversations, activeConversationId };
+    },
+
+    saveAiConversationState(widgetId, state, extraPatch = {}) {
+      if (!widgetId || !state || !Array.isArray(state.conversations) || state.conversations.length === 0) return;
+      this.setWidgetSettings(widgetId, {
+        conversations: state.conversations,
+        activeConversationId: state.activeConversationId || state.conversations[0].id,
+        chatHistory: [],
+        ...extraPatch,
+      }, 'ai');
+    },
+
+    getAiActiveConversation(widgetId, options = {}) {
+      const createIfMissing = options?.createIfMissing !== false;
+      const state = this.getAiConversationState(widgetId);
+      let conversation = state.conversations.find((item) => item.id === state.activeConversationId);
+      if (!conversation && createIfMissing) {
+        conversation = this.normalizeAiConversation({ id: `chat-${Date.now()}-new`, messages: [] });
+        state.conversations = [conversation];
+        state.activeConversationId = conversation.id;
+        this.saveAiConversationState(widgetId, state);
+      }
+      return { state, conversation };
+    },
+
+    cancelAiTyping(widgetId) {
+      if (!widgetId) return;
+      this.aiTypingTokens[widgetId] = `cancel-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    },
+
+    getAiSelectedModel(widgetId) {
+      const settings = this.getWidgetSettings(widgetId, 'ai');
+      const selected = String(settings.model || '').trim();
+      if (selected && CONFIG.AI_MODELS[selected]) return selected;
+      return String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-2.0-flash').trim();
+    },
+
+    setAiActiveConversation(widgetId, conversationId) {
+      const nextConversationId = String(conversationId || '').trim();
+      if (!widgetId || !nextConversationId) return;
+      const state = this.getAiConversationState(widgetId);
+      if (!state.conversations.some((conversation) => conversation.id === nextConversationId)) return;
+      this.cancelAiTyping(widgetId);
+      state.activeConversationId = nextConversationId;
+      this.saveAiConversationState(widgetId, state);
+    },
+
+    createAiConversation(widgetId, initialMessages = []) {
+      if (!widgetId) return null;
+      const state = this.getAiConversationState(widgetId);
+      this.cancelAiTyping(widgetId);
+      const conversation = this.normalizeAiConversation({
+        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        messages: this.normalizeAiMessages(initialMessages),
+      });
+      state.conversations = [...state.conversations, conversation].slice(-40);
+      state.activeConversationId = conversation.id;
+      this.saveAiConversationState(widgetId, state);
+      return conversation;
+    },
+
+    clearAiActiveConversation(widgetId) {
+      if (!widgetId) return;
+      const state = this.getAiConversationState(widgetId);
+      const activeConversation = state.conversations.find((conversation) => conversation.id === state.activeConversationId);
+      if (!activeConversation) return;
+      this.cancelAiTyping(widgetId);
+      activeConversation.messages = [];
+      activeConversation.updatedAt = new Date().toISOString();
+      activeConversation.title = 'New Chat';
+      this.saveAiConversationState(widgetId, state);
+    },
+
+    clearAiAllHistory(widgetId) {
+      if (!widgetId) return;
+      this.cancelAiTyping(widgetId);
+      const freshConversation = this.normalizeAiConversation({
+        id: `chat-${Date.now()}-fresh`,
+        messages: [],
+        title: 'New Chat',
+      });
+      this.saveAiConversationState(widgetId, {
+        conversations: [freshConversation],
+        activeConversationId: freshConversation.id,
+      });
+    },
+
+    deleteAiConversation(widgetId, conversationId) {
+      if (!widgetId || !conversationId) return;
+      const targetId = String(conversationId).trim();
+      const state = this.getAiConversationState(widgetId);
+      const remaining = state.conversations.filter((conversation) => conversation.id !== targetId);
+      if (remaining.length === state.conversations.length) return;
+
+      this.cancelAiTyping(widgetId);
+      if (remaining.length === 0) {
+        const freshConversation = this.normalizeAiConversation({
+          id: `chat-${Date.now()}-fresh`,
+          messages: [],
+          title: 'New Chat',
+        });
+        this.saveAiConversationState(widgetId, {
+          conversations: [freshConversation],
+          activeConversationId: freshConversation.id,
+        });
+        return;
+      }
+
+      state.conversations = remaining;
+      if (!remaining.some((conversation) => conversation.id === state.activeConversationId)) {
+        state.activeConversationId = remaining[0].id;
+      }
+      this.saveAiConversationState(widgetId, state);
+    },
+
+    getAiWidgetHistory(widgetId) {
+      const { conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
+      return this.normalizeAiMessages(conversation?.messages || []);
+    },
+
+    setAiWidgetHistory(widgetId, history) {
+      if (!widgetId) return;
+      const { state, conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
+      if (!conversation) return;
+      conversation.messages = this.normalizeAiMessages(history);
+      conversation.updatedAt = new Date().toISOString();
+      conversation.title = this.buildAiConversationPreview(conversation);
+      this.saveAiConversationState(widgetId, state);
+    },
+
+    renderAiHistoryList(widgetEl, state) {
+      if (!(widgetEl instanceof HTMLElement) || !state) return;
+      const listEl = widgetEl.querySelector('.one-button-ai-history-list');
+      if (!(listEl instanceof HTMLElement)) return;
+      listEl.innerHTML = '';
+
+      const sortedConversations = [...state.conversations]
+        .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime());
+
+      if (sortedConversations.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'one-button-ai-history-empty';
+        emptyEl.textContent = 'No chats yet.';
+        listEl.appendChild(emptyEl);
+        return;
+      }
+
+      sortedConversations.forEach((conversation) => {
+        const rowEl = document.createElement('div');
+        rowEl.className = `one-button-ai-history-item${conversation.id === state.activeConversationId ? ' is-active' : ''}`;
+
+        const selectBtn = document.createElement('button');
+        selectBtn.type = 'button';
+        selectBtn.className = 'one-button-ai-history-select';
+        selectBtn.dataset.conversationId = conversation.id;
+        const title = String(conversation.title || 'New Chat');
+        const updatedDate = new Date(conversation.updatedAt || conversation.createdAt || Date.now());
+        selectBtn.innerHTML = `
+          <span class="one-button-ai-history-title">${this.escapeAiHtml(title)}</span>
+          <span class="one-button-ai-history-meta">${updatedDate.toLocaleString()}</span>
+        `;
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'one-button-ai-history-delete';
+        deleteBtn.dataset.conversationDeleteId = conversation.id;
+        deleteBtn.setAttribute('aria-label', `Delete ${title}`);
+        deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
+
+        rowEl.appendChild(selectBtn);
+        rowEl.appendChild(deleteBtn);
+        listEl.appendChild(rowEl);
+      });
+    },
+
+    setAiHistoryOpen(widgetEl, isOpen) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const panelEl = widgetEl.querySelector('.one-button-ai-history-panel');
+      const shouldOpen = isOpen === true;
+      widgetEl.dataset.aiHistoryOpen = shouldOpen ? 'true' : 'false';
+      widgetEl.classList.toggle('show-history', shouldOpen);
+      if (panelEl instanceof HTMLElement) {
+        panelEl.hidden = !shouldOpen;
+      }
+    },
+
+    renderAiWidgetHistory(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      const messagesEl = widgetEl.querySelector('.one-button-ai-messages');
+      if (!(messagesEl instanceof HTMLElement) || !widgetId) return;
+
+      const state = this.getAiConversationState(widgetId);
+      const activeConversation = state.conversations.find((conversation) => conversation.id === state.activeConversationId)
+        || state.conversations[0];
+      const activeMessages = this.normalizeAiMessages(activeConversation?.messages || []);
+
+      this.renderAiHistoryList(widgetEl, state);
+      this.setAiHistoryOpen(widgetEl, widgetEl.dataset.aiHistoryOpen === 'true');
+      messagesEl.innerHTML = '';
+
+      if (activeMessages.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'one-button-ai-empty';
+        emptyEl.textContent = 'Ask anything to start a chat.';
+        messagesEl.appendChild(emptyEl);
+        return;
+      }
+
+      activeMessages.forEach((message) => {
+        const rowEl = document.createElement('article');
+        rowEl.className = `one-button-ai-msg ${message.role === 'user' ? 'is-user' : 'is-assistant'}`;
+
+        const bubbleEl = document.createElement('div');
+        bubbleEl.className = 'one-button-ai-msg-bubble';
+        bubbleEl.innerHTML = this.renderAiMarkdown(message.content);
+        this.enhanceAiRenderedMessage(bubbleEl);
+
+        rowEl.appendChild(bubbleEl);
+        messagesEl.appendChild(rowEl);
+      });
+
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    },
+
+    async sendAiWidgetPrompt(widgetEl, prompt) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId || !prompt) return;
+
+      const apiKey = String(currentSettings.geminiApiKey || '').trim();
+      if (!apiKey) {
+        const history = this.getAiWidgetHistory(widgetId);
+        this.setAiWidgetHistory(widgetId, [...history, { role: 'assistant', content: 'Add your Gemini API key in settings first.' }]);
+        return;
+      }
+
+      const selectedModel = this.getAiSelectedModel(widgetId);
+      const settings = this.getWidgetSettings(widgetId, 'ai');
+      const typingSpeed = Math.max(8, Math.min(60, Number(settings.typingSpeed) || 16));
+      const { state, conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
+      if (!conversation) return;
+      const conversationId = conversation.id;
+
+      conversation.messages = this.normalizeAiMessages([...conversation.messages, { role: 'user', content: prompt }], 140);
+      conversation.updatedAt = new Date().toISOString();
+      conversation.title = this.buildAiConversationPreview(conversation);
+      this.saveAiConversationState(widgetId, state);
+      this.renderAiWidgetHistory(widgetEl);
+
+      const messagesEl = widgetEl.querySelector('.one-button-ai-messages');
+      const sendBtn = widgetEl.querySelector('.one-button-ai-send');
+      const inputEl = widgetEl.querySelector('.one-button-ai-input');
+      const clearBtn = widgetEl.querySelector('.one-button-ai-clear-btn');
+      const newBtn = widgetEl.querySelector('.one-button-ai-new-btn');
+      const historyBtn = widgetEl.querySelector('.one-button-ai-history-btn');
+      const modelSelectEl = widgetEl.querySelector('.one-button-ai-model-select');
+      if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = true;
+      if (inputEl instanceof HTMLTextAreaElement) inputEl.disabled = true;
+      if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = true;
+      if (newBtn instanceof HTMLButtonElement) newBtn.disabled = true;
+      if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = true;
+      if (modelSelectEl instanceof HTMLSelectElement) modelSelectEl.disabled = true;
+      widgetEl.classList.add('ai-widget-loading');
+      const typingToken = `typing-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      this.aiTypingTokens[widgetId] = typingToken;
+
+      try {
+        const conversationForApi = conversation.messages.slice(-20).map((entry) => ({
+          role: entry.role === 'user' ? 'user' : 'model',
+          parts: [{ text: entry.content }],
+        }));
+
+        const makeRequest = async (modelName) => fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: conversationForApi,
+              generationConfig: { temperature: 0.7 },
+            }),
+          }
+        );
+
+        let response = await makeRequest(selectedModel);
+        if (!response.ok && (response.status === 404 || response.status === 400) && selectedModel !== 'gemini-2.0-flash') {
+          response = await makeRequest('gemini-2.0-flash');
+        }
+
+        if (!response.ok) {
+          let errorText = `Request failed (${response.status})`;
+          try {
+            const errorJson = await response.json();
+            if (errorJson?.error?.message) errorText = String(errorJson.error.message);
+          } catch (error) {
+            // ignore parsing error
+          }
+          throw new Error(errorText);
+        }
+
+        const data = await response.json();
+        const assistantText = String(
+          data?.candidates?.[0]?.content?.parts
+            ?.map((part) => String(part?.text || ''))
+            .join('\n')
+            .trim()
+          || 'No response received.'
+        );
+
+        if (messagesEl instanceof HTMLElement) {
+          const typingRow = document.createElement('article');
+          typingRow.className = 'one-button-ai-msg is-assistant is-typing';
+          const typingBubble = document.createElement('div');
+          typingBubble.className = 'one-button-ai-msg-bubble';
+          typingBubble.textContent = '';
+          typingRow.appendChild(typingBubble);
+          messagesEl.appendChild(typingRow);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+
+          let cursor = 0;
+          const step = Math.max(1, Math.min(14, Math.ceil(assistantText.length / 120)));
+          while (cursor < assistantText.length && this.aiTypingTokens[widgetId] === typingToken) {
+            cursor = Math.min(assistantText.length, cursor + step);
+            typingBubble.textContent = assistantText.slice(0, cursor);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+            await new Promise((resolve) => setTimeout(resolve, typingSpeed));
+          }
+          typingRow.remove();
+        }
+
+        if (this.aiTypingTokens[widgetId] !== typingToken) return;
+
+        const latestState = this.getAiConversationState(widgetId);
+        const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
+        if (targetConversation) {
+          targetConversation.messages = this.normalizeAiMessages(
+            [...targetConversation.messages, { role: 'assistant', content: assistantText }],
+            140
+          );
+          targetConversation.updatedAt = new Date().toISOString();
+          targetConversation.title = this.buildAiConversationPreview(targetConversation);
+          this.saveAiConversationState(widgetId, latestState);
+        }
+      } catch (error) {
+        if (this.aiTypingTokens[widgetId] !== typingToken) return;
+        const message = String(error?.message || 'AI request failed.');
+        const latestState = this.getAiConversationState(widgetId);
+        const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
+        if (targetConversation) {
+          targetConversation.messages = this.normalizeAiMessages(
+            [...targetConversation.messages, { role: 'assistant', content: `Error: ${message}` }],
+            140
+          );
+          targetConversation.updatedAt = new Date().toISOString();
+          targetConversation.title = this.buildAiConversationPreview(targetConversation);
+          this.saveAiConversationState(widgetId, latestState);
+        }
+      } finally {
+        if (this.aiTypingTokens[widgetId] === typingToken) {
+          delete this.aiTypingTokens[widgetId];
+        }
+        if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = false;
+        if (inputEl instanceof HTMLTextAreaElement) {
+          inputEl.disabled = false;
+          inputEl.focus();
+        }
+        if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = false;
+        if (newBtn instanceof HTMLButtonElement) newBtn.disabled = false;
+        if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = false;
+        if (modelSelectEl instanceof HTMLSelectElement) modelSelectEl.disabled = false;
+        widgetEl.classList.remove('ai-widget-loading');
+        this.renderAiWidgetHistory(widgetEl);
+      }
+    },
+
+    fitAiInputHeight(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const inputEl = widgetEl.querySelector('.one-button-ai-input');
+      if (!(inputEl instanceof HTMLTextAreaElement)) return;
+
+      const widgetHeight = Math.max(120, Number(widgetEl.clientHeight) || 120);
+      const scaleValue = Number.parseFloat(getComputedStyle(widgetEl).getPropertyValue('--ai-scale')) || 1;
+      const minHeight = Math.max(30, Math.round(34 * Math.min(1.15, scaleValue)));
+      const maxHeight = Math.max(minHeight + 10, Math.min(190, Math.round(widgetHeight * 0.38)));
+
+      inputEl.style.minHeight = `${minHeight}px`;
+      inputEl.style.maxHeight = `${maxHeight}px`;
+      inputEl.style.height = 'auto';
+      inputEl.style.height = `${Math.min(maxHeight, Math.max(minHeight, inputEl.scrollHeight))}px`;
+    },
+
+    bindAiWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.aiBound === 'true') return;
+
+      const formEl = widgetEl.querySelector('.one-button-ai-form');
+      const inputEl = widgetEl.querySelector('.one-button-ai-input');
+      const clearBtn = widgetEl.querySelector('.one-button-ai-clear-btn');
+      const historyBtn = widgetEl.querySelector('.one-button-ai-history-btn');
+      const newBtn = widgetEl.querySelector('.one-button-ai-new-btn');
+      const fullscreenBtn = widgetEl.querySelector('.one-button-ai-fullscreen-btn');
+      const modelSelectEl = widgetEl.querySelector('.one-button-ai-model-select');
+      const historyListEl = widgetEl.querySelector('.one-button-ai-history-list');
+      const historyCloseBtn = widgetEl.querySelector('.one-button-ai-history-close');
+      const clearHistoryBtn = widgetEl.querySelector('.one-button-ai-clear-history-btn');
+      if (!(formEl instanceof HTMLFormElement) || !(inputEl instanceof HTMLTextAreaElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const syncFullscreenIcon = (targetEl) => {
+        if (!(targetEl instanceof HTMLElement)) return;
+        const btn = targetEl.querySelector('.one-button-ai-fullscreen-btn');
+        if (!(btn instanceof HTMLButtonElement)) return;
+        const icon = btn.querySelector('i');
+        if (!(icon instanceof HTMLElement)) return;
+        const isFullscreen = targetEl.classList.contains('fullscreen');
+        icon.classList.toggle('uil-compress-arrows', isFullscreen);
+        icon.classList.toggle('uil-expand-arrows-alt', !isFullscreen);
+      };
+
+      const syncFullscreenBodyClass = () => {
+        const anyFullscreen = document.querySelector('#apps .one-button-ai-widget.fullscreen');
+        document.body.classList.toggle('ai-chat-fullscreen', !!anyFullscreen);
+      };
+
+      if (clearBtn instanceof HTMLButtonElement) {
+        clearBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.clearAiActiveConversation(widgetId);
+          this.renderAiWidgetHistory(widgetEl);
+        });
+      }
+
+      if (newBtn instanceof HTMLButtonElement) {
+        newBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.createAiConversation(widgetId);
+          this.setAiHistoryOpen(widgetEl, false);
+          this.renderAiWidgetHistory(widgetEl);
+          this.fitAiInputHeight(widgetEl);
+        });
+      }
+
+      if (historyBtn instanceof HTMLButtonElement) {
+        historyBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const nextOpen = widgetEl.dataset.aiHistoryOpen !== 'true';
+          this.setAiHistoryOpen(widgetEl, nextOpen);
+        });
+      }
+
+      if (historyCloseBtn instanceof HTMLButtonElement) {
+        historyCloseBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.setAiHistoryOpen(widgetEl, false);
+        });
+      }
+
+      if (clearHistoryBtn instanceof HTMLButtonElement) {
+        clearHistoryBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!confirm('Clear all AI chat history for this widget?')) return;
+          this.clearAiAllHistory(widgetId);
+          this.setAiHistoryOpen(widgetEl, false);
+          this.renderAiWidgetHistory(widgetEl);
+        });
+      }
+
+      if (historyListEl instanceof HTMLElement) {
+        historyListEl.addEventListener('click', (event) => {
+          const deleteBtn = event.target instanceof Element ? event.target.closest('[data-conversation-delete-id]') : null;
+          if (deleteBtn instanceof HTMLElement) {
+            const conversationId = String(deleteBtn.dataset.conversationDeleteId || '').trim();
+            if (!conversationId) return;
+            this.deleteAiConversation(widgetId, conversationId);
+            this.renderAiWidgetHistory(widgetEl);
+            return;
+          }
+
+          const selectBtn = event.target instanceof Element ? event.target.closest('[data-conversation-id]') : null;
+          if (selectBtn instanceof HTMLElement) {
+            const conversationId = String(selectBtn.dataset.conversationId || '').trim();
+            if (!conversationId) return;
+            this.setAiActiveConversation(widgetId, conversationId);
+            this.setAiHistoryOpen(widgetEl, false);
+            this.renderAiWidgetHistory(widgetEl);
+          }
+        });
+      }
+
+      if (modelSelectEl instanceof HTMLSelectElement) {
+        modelSelectEl.addEventListener('change', () => {
+          this.setWidgetSettings(widgetId, { model: modelSelectEl.value || '' }, 'ai');
+        });
+      }
+
+      if (fullscreenBtn instanceof HTMLButtonElement) {
+        fullscreenBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+
+          const willEnable = !widgetEl.classList.contains('fullscreen');
+          document.querySelectorAll('#apps .one-button-ai-widget.fullscreen').forEach((otherEl) => {
+            if (otherEl === widgetEl) return;
+            otherEl.classList.remove('fullscreen');
+            syncFullscreenIcon(otherEl);
+          });
+
+          widgetEl.classList.toggle('fullscreen', willEnable);
+          syncFullscreenIcon(widgetEl);
+          syncFullscreenBodyClass();
+          this.fitAiInputHeight(widgetEl);
+
+          const messagesEl = widgetEl.querySelector('.one-button-ai-messages');
+          if (messagesEl instanceof HTMLElement) {
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+          }
+
+          if (willEnable) {
+            inputEl.focus();
+          }
+        });
+      }
+
+      if (!this.aiFullscreenEscapeBound) {
+        window.addEventListener('keydown', (event) => {
+          if (event.key !== 'Escape') return;
+          const fullscreenEl = document.querySelector('#apps .one-button-ai-widget.fullscreen');
+          if (!(fullscreenEl instanceof HTMLElement)) return;
+          fullscreenEl.classList.remove('fullscreen');
+          syncFullscreenIcon(fullscreenEl);
+          syncFullscreenBodyClass();
+        });
+        this.aiFullscreenEscapeBound = true;
+      }
+
+      inputEl.addEventListener('input', () => this.fitAiInputHeight(widgetEl));
+      inputEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          formEl.requestSubmit();
+        }
+      });
+
+      formEl.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (this.isEditMode) return;
+        const prompt = inputEl.value.trim();
+        if (!prompt) return;
+        inputEl.value = '';
+        this.fitAiInputHeight(widgetEl);
+        this.sendAiWidgetPrompt(widgetEl, prompt);
+      });
+
+      syncFullscreenIcon(widgetEl);
+      syncFullscreenBodyClass();
+      this.fitAiInputHeight(widgetEl);
+      widgetEl.dataset.aiBound = 'true';
+    },
+
+    ensureAiChatWidget(widgetId = ONE_BUTTON_AI_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let aiWidgetEl = this.getWidgetById(widgetId);
+      if (!aiWidgetEl && widgetId === ONE_BUTTON_AI_WIDGET_ID) {
+        aiWidgetEl = document.getElementById('ai-chat-widget');
+      }
+      if (!aiWidgetEl) {
+        aiWidgetEl = document.createElement('section');
+        aiWidgetEl.className = 'widget one-button-widget one-button-ai-widget';
+        aiWidgetEl.innerHTML = this.buildAiWidgetMarkup();
+        appsSection.appendChild(aiWidgetEl);
+      } else if (aiWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(aiWidgetEl);
+      }
+
+      if (!aiWidgetEl.querySelector('.one-button-ai-messages')
+        || !aiWidgetEl.querySelector('.one-button-ai-history-panel')
+        || !aiWidgetEl.querySelector('.one-button-ai-model-select')) {
+        aiWidgetEl.innerHTML = this.buildAiWidgetMarkup();
+      }
+
+      if (widgetId === ONE_BUTTON_AI_WIDGET_ID && !aiWidgetEl.id) {
+        aiWidgetEl.id = 'ai-chat-widget';
+      }
+
+      aiWidgetEl.classList.add('one-button-widget', 'one-button-ai-widget');
+      aiWidgetEl.dataset.widgetType = 'ai';
+      aiWidgetEl.dataset.id = widgetId;
+      if (!aiWidgetEl.dataset.aiHistoryOpen) {
+        aiWidgetEl.dataset.aiHistoryOpen = 'false';
+      }
+
+      const modelSelectEl = aiWidgetEl.querySelector('.one-button-ai-model-select');
+      if (modelSelectEl instanceof HTMLSelectElement) {
+        const settings = this.getWidgetSettings(widgetId, 'ai');
+        const preferredModel = String(settings.model || '').trim();
+        const selectedModel = preferredModel && CONFIG.AI_MODELS[preferredModel] ? preferredModel : '';
+        modelSelectEl.innerHTML = this.buildAiModelOptionsMarkup(selectedModel);
+        modelSelectEl.value = selectedModel;
+      }
+
+      if (!aiWidgetEl.querySelector('.single-resize-handle')) {
+        aiWidgetEl.appendChild(this.buildResizeHandle('Resize AI chat widget'));
+      }
+      if (!aiWidgetEl.querySelector('.single-settings-handle')) {
+        aiWidgetEl.appendChild(this.buildSettingsHandle('AI chat widget settings'));
+      }
+
+      this.bindAiWidgetEvents(aiWidgetEl);
+      this.renderAiWidgetHistory(aiWidgetEl);
+      this.fitAiInputHeight(aiWidgetEl);
+      return aiWidgetEl;
+    },
+
+    buildImageWidgetMarkup() {
+      return `
+        <div class="one-button-image-frame">
+          <img class="one-button-image-preview" alt="Custom widget image">
+          <div class="one-button-image-empty">Set an image in widget settings.</div>
+        </div>
+      `;
+    },
+
+    ensureImageWidget(widgetId = ONE_BUTTON_IMAGE_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let imageWidgetEl = this.getWidgetById(widgetId);
+      if (!imageWidgetEl) {
+        imageWidgetEl = document.createElement('section');
+        imageWidgetEl.className = 'widget one-button-widget one-button-image-widget';
+        imageWidgetEl.innerHTML = this.buildImageWidgetMarkup();
+        appsSection.appendChild(imageWidgetEl);
+      } else if (imageWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(imageWidgetEl);
+      }
+
+      if (!imageWidgetEl.querySelector('.one-button-image-frame')) {
+        imageWidgetEl.innerHTML = this.buildImageWidgetMarkup();
+      }
+
+      imageWidgetEl.classList.add('one-button-widget', 'one-button-image-widget');
+      imageWidgetEl.dataset.widgetType = 'image';
+      imageWidgetEl.dataset.id = widgetId;
+
+      if (!imageWidgetEl.querySelector('.single-resize-handle')) {
+        imageWidgetEl.appendChild(this.buildResizeHandle('Resize image widget'));
+      }
+      if (!imageWidgetEl.querySelector('.single-settings-handle')) {
+        imageWidgetEl.appendChild(this.buildSettingsHandle('Image widget settings'));
+      }
+      return imageWidgetEl;
+    },
+
+    buildTextWidgetMarkup() {
+      return '<div class="one-button-text-content">Custom Text</div>';
+    },
+
+    ensureTextWidget(widgetId = ONE_BUTTON_TEXT_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let textWidgetEl = this.getWidgetById(widgetId);
+      if (!textWidgetEl) {
+        textWidgetEl = document.createElement('section');
+        textWidgetEl.className = 'widget one-button-widget one-button-text-widget';
+        textWidgetEl.innerHTML = this.buildTextWidgetMarkup();
+        appsSection.appendChild(textWidgetEl);
+      } else if (textWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(textWidgetEl);
+      }
+
+      if (!textWidgetEl.querySelector('.one-button-text-content')) {
+        textWidgetEl.innerHTML = this.buildTextWidgetMarkup();
+      }
+
+      textWidgetEl.classList.add('one-button-widget', 'one-button-text-widget');
+      textWidgetEl.dataset.widgetType = 'text';
+      textWidgetEl.dataset.id = widgetId;
+
+      if (!textWidgetEl.querySelector('.single-resize-handle')) {
+        textWidgetEl.appendChild(this.buildResizeHandle('Resize text widget'));
+      }
+      if (!textWidgetEl.querySelector('.single-settings-handle')) {
+        textWidgetEl.appendChild(this.buildSettingsHandle('Text widget settings'));
+      }
+      return textWidgetEl;
+    },
+
+    buildNotesWidgetMarkup() {
+      return `
+        <div class="one-button-notes-header">
+          <div class="one-button-notes-title">Notes</div>
+          <div class="one-button-notes-actions">
+            <div class="one-button-notes-toolbar" role="toolbar" aria-label="Formatting">
+              <button type="button" class="one-button-notes-tool" data-notes-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold">
+                <span class="notes-tool-label notes-tool-bold">B</span>
+              </button>
+              <button type="button" class="one-button-notes-tool" data-notes-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic">
+                <span class="notes-tool-label notes-tool-italic">I</span>
+              </button>
+              <button type="button" class="one-button-notes-tool" data-notes-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline">
+                <span class="notes-tool-label notes-tool-underline">U</span>
+              </button>
+              <button type="button" class="one-button-notes-tool" data-notes-cmd="insertUnorderedList" title="Bullet list" aria-label="Bullet list">
+                <span class="notes-tool-label">•</span>
+              </button>
+              <button type="button" class="one-button-notes-tool" data-notes-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list">
+                <span class="notes-tool-label">1.</span>
+              </button>
+            </div>
+            <button type="button" class="one-button-notes-clear-btn" title="Clear notes" aria-label="Clear notes">
+              <i class="uil uil-trash-alt" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="one-button-notes-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Write a note..."></div>
+      `.trim();
+    },
+
+    bindNotesWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.notesBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const editorEl = widgetEl.querySelector('.one-button-notes-editor');
+      const clearBtn = widgetEl.querySelector('.one-button-notes-clear-btn');
+      const toolbar = widgetEl.querySelector('.one-button-notes-toolbar');
+      if (!(editorEl instanceof HTMLElement)) return;
+
+      let saveTimer = null;
+      const commit = () => {
+        if (saveTimer) window.clearTimeout(saveTimer);
+        saveTimer = null;
+        const html = editorEl.innerHTML;
+        const text = editorEl.textContent || '';
+        this.setWidgetSettings(widgetId, { html, text }, 'notes');
+      };
+
+      editorEl.addEventListener('input', () => {
+        if (this.isEditMode) return;
+        if (saveTimer) window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(commit, 250);
+      });
+      editorEl.addEventListener('blur', () => {
+        if (this.isEditMode) return;
+        commit();
+      });
+
+      editorEl.addEventListener('keydown', (event) => {
+        if (this.isEditMode) return;
+        if (event.key === 'Tab') {
+          event.preventDefault();
+          document.execCommand('insertText', false, '  ');
+        }
+      });
+
+      if (toolbar instanceof HTMLElement) {
+        toolbar.addEventListener('click', (event) => {
+          const btn = event.target instanceof Element ? event.target.closest('[data-notes-cmd]') : null;
+          if (!(btn instanceof HTMLButtonElement)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+
+          const cmd = String(btn.dataset.notesCmd || '').trim();
+          if (!cmd) return;
+          editorEl.focus();
+          try {
+            document.execCommand(cmd, false, null);
+          } catch (e) {
+            // ignore
+          }
+          commit();
+        });
+      }
+
+      if (clearBtn instanceof HTMLButtonElement) {
+        clearBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          editorEl.innerHTML = '';
+          this.setWidgetSettings(widgetId, { html: '', text: '' }, 'notes');
+          editorEl.focus();
+        });
+      }
+
+      widgetEl.dataset.notesBound = 'true';
+    },
+
+    ensureNotesWidget(widgetId = ONE_BUTTON_NOTES_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let notesWidgetEl = this.getWidgetById(widgetId);
+      if (!notesWidgetEl) {
+        notesWidgetEl = document.createElement('section');
+        notesWidgetEl.className = 'widget one-button-widget one-button-notes-widget';
+        notesWidgetEl.innerHTML = this.buildNotesWidgetMarkup();
+        appsSection.appendChild(notesWidgetEl);
+      } else if (notesWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(notesWidgetEl);
+      }
+
+      if (!notesWidgetEl.querySelector('.one-button-notes-editor')) {
+        notesWidgetEl.innerHTML = this.buildNotesWidgetMarkup();
+      }
+
+      notesWidgetEl.classList.add('one-button-widget', 'one-button-notes-widget');
+      notesWidgetEl.dataset.widgetType = 'notes';
+      notesWidgetEl.dataset.id = widgetId;
+
+      if (!notesWidgetEl.querySelector('.single-resize-handle')) {
+        notesWidgetEl.appendChild(this.buildResizeHandle('Resize notes widget'));
+      }
+      if (!notesWidgetEl.querySelector('.single-settings-handle')) {
+        notesWidgetEl.appendChild(this.buildSettingsHandle('Notes widget settings'));
+      }
+
+      this.bindNotesWidgetEvents(notesWidgetEl);
+      return notesWidgetEl;
+    },
+
+    buildTodoWidgetMarkup() {
+      return `
+        <div class="one-button-todo-header">
+          <div class="one-button-todo-title">To-do</div>
+          <div class="one-button-todo-actions">
+            <button type="button" class="one-button-todo-clear-done-btn" title="Clear completed" aria-label="Clear completed">
+              <i class="uil uil-check-circle" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="one-button-todo-clear-all-btn" title="Clear all" aria-label="Clear all">
+              <i class="uil uil-trash-alt" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="one-button-todo-list" role="list"></div>
+        <form class="one-button-todo-form">
+          <input type="text" class="one-button-todo-input" placeholder="Add a task..." autocomplete="off">
+          <button type="submit" class="one-button-todo-add-btn" aria-label="Add task">
+            <i class="uil uil-plus" aria-hidden="true"></i>
+          </button>
+        </form>
+      `.trim();
+    },
+
+    renderTodoWidgetList(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const listEl = widgetEl.querySelector('.one-button-todo-list');
+      if (!(listEl instanceof HTMLElement)) return;
+
+      const items = Array.isArray(settings?.items) ? settings.items : [];
+      const showCompleted = settings?.showCompleted !== false;
+      const visible = showCompleted ? items : items.filter((item) => item && item.done !== true);
+
+      if (visible.length === 0) {
+        listEl.innerHTML = '<div class="one-button-todo-empty">No tasks yet.</div>';
+        return;
+      }
+
+      listEl.innerHTML = visible.map((item) => {
+        const id = String(item?.id || '').trim();
+        const text = String(item?.text || '').trim();
+        const done = item?.done === true;
+        const safeText = this.escapeAiHtml(text || 'Untitled task');
+        const safeId = this.escapeAiHtml(id);
+        return `
+          <div class="one-button-todo-item${done ? ' is-done' : ''}" data-item-id="${safeId}">
+            <label class="one-button-todo-label">
+              <input class="one-button-todo-checkbox" type="checkbox" data-item-id="${safeId}" ${done ? 'checked' : ''}>
+              <span class="one-button-todo-text">${safeText}</span>
+            </label>
+            <div class="one-button-todo-item-actions">
+              <button type="button" class="one-button-todo-edit-btn" data-todo-edit-id="${safeId}" title="Edit" aria-label="Edit">
+                <i class="uil uil-pen" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="one-button-todo-delete-btn" data-todo-delete-id="${safeId}" title="Delete" aria-label="Delete">
+                <i class="uil uil-times" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+        `.trim();
+      }).join('');
+    },
+
+    bindTodoWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.todoBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const formEl = widgetEl.querySelector('.one-button-todo-form');
+      const inputEl = widgetEl.querySelector('.one-button-todo-input');
+      const listEl = widgetEl.querySelector('.one-button-todo-list');
+      const clearDoneBtn = widgetEl.querySelector('.one-button-todo-clear-done-btn');
+      const clearAllBtn = widgetEl.querySelector('.one-button-todo-clear-all-btn');
+
+      const getItems = () => {
+        const settings = this.getWidgetSettings(widgetId, 'todo');
+        return Array.isArray(settings.items) ? settings.items : [];
+      };
+
+      const setItems = (items) => {
+        this.setWidgetSettings(widgetId, { items }, 'todo');
+      };
+
+      if (formEl instanceof HTMLFormElement && inputEl instanceof HTMLInputElement) {
+        formEl.addEventListener('submit', (event) => {
+          event.preventDefault();
+          if (this.isEditMode) return;
+          const text = inputEl.value.trim();
+          if (!text) return;
+
+          const id = `todo-${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 8)}`;
+          const next = [...getItems(), { id, text, done: false, createdAt: Date.now() }];
+          inputEl.value = '';
+          setItems(next);
+          inputEl.focus();
+        });
+      }
+
+      if (listEl instanceof HTMLElement) {
+        listEl.addEventListener('change', (event) => {
+          const target = event.target;
+          if (!(target instanceof HTMLInputElement) || target.type !== 'checkbox') return;
+          const itemId = String(target.dataset.itemId || '').trim();
+          if (!itemId) return;
+
+          const next = getItems().map((item) => (
+            item && String(item.id || '').trim() === itemId
+              ? { ...item, done: !!target.checked }
+              : item
+          ));
+          setItems(next);
+        });
+
+        listEl.addEventListener('click', (event) => {
+          const deleteBtn = event.target instanceof Element ? event.target.closest('[data-todo-delete-id]') : null;
+          if (deleteBtn instanceof HTMLElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            const itemId = String(deleteBtn.dataset.todoDeleteId || '').trim();
+            if (!itemId) return;
+            const next = getItems().filter((item) => String(item?.id || '').trim() !== itemId);
+            setItems(next);
+            return;
+          }
+
+          const editBtn = event.target instanceof Element ? event.target.closest('[data-todo-edit-id]') : null;
+          if (editBtn instanceof HTMLElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            const itemId = String(editBtn.dataset.todoEditId || '').trim();
+            if (!itemId) return;
+            const items = getItems();
+            const index = items.findIndex((item) => String(item?.id || '').trim() === itemId);
+            if (index === -1) return;
+            const currentText = String(items[index]?.text || '').trim();
+            const nextText = prompt('Edit task', currentText) ?? '';
+            const trimmed = nextText.trim();
+            if (!trimmed) return;
+            const next = items.slice();
+            next[index] = { ...next[index], text: trimmed };
+            setItems(next);
+          }
+        });
+      }
+
+      if (clearDoneBtn instanceof HTMLButtonElement) {
+        clearDoneBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const remaining = getItems().filter((item) => item && item.done !== true);
+          setItems(remaining);
+        });
+      }
+
+      if (clearAllBtn instanceof HTMLButtonElement) {
+        clearAllBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!confirm('Clear all tasks?')) return;
+          setItems([]);
+        });
+      }
+
+      widgetEl.dataset.todoBound = 'true';
+    },
+
+    ensureTodoWidget(widgetId = ONE_BUTTON_TODO_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let todoWidgetEl = this.getWidgetById(widgetId);
+      if (!todoWidgetEl) {
+        todoWidgetEl = document.createElement('section');
+        todoWidgetEl.className = 'widget one-button-widget one-button-todo-widget';
+        todoWidgetEl.innerHTML = this.buildTodoWidgetMarkup();
+        appsSection.appendChild(todoWidgetEl);
+      } else if (todoWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(todoWidgetEl);
+      }
+
+      if (!todoWidgetEl.querySelector('.one-button-todo-list')) {
+        todoWidgetEl.innerHTML = this.buildTodoWidgetMarkup();
+      }
+
+      todoWidgetEl.classList.add('one-button-widget', 'one-button-todo-widget');
+      todoWidgetEl.dataset.widgetType = 'todo';
+      todoWidgetEl.dataset.id = widgetId;
+
+      if (!todoWidgetEl.querySelector('.single-resize-handle')) {
+        todoWidgetEl.appendChild(this.buildResizeHandle('Resize to-do widget'));
+      }
+      if (!todoWidgetEl.querySelector('.single-settings-handle')) {
+        todoWidgetEl.appendChild(this.buildSettingsHandle('To-do widget settings'));
+      }
+
+      this.bindTodoWidgetEvents(todoWidgetEl);
+      return todoWidgetEl;
+    },
+
+    buildTimerWidgetMarkup() {
+      return `
+        <div class="one-button-timer-header">
+          <div class="one-button-timer-title">Timer</div>
+          <div class="one-button-timer-actions">
+            <button type="button" class="one-button-timer-reset-btn" title="Reset" aria-label="Reset timer">
+              <i class="uil uil-refresh" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="one-button-timer-display" aria-live="polite">00:00:00</div>
+        <form class="one-button-timer-set-form" autocomplete="off">
+          <input type="text" class="one-button-timer-input" inputmode="numeric" placeholder="0:00" aria-label="Set elapsed (MM:SS or HH:MM:SS)">
+          <button type="submit" class="one-button-timer-set-btn" aria-label="Set elapsed time">
+            <i class="uil uil-check" aria-hidden="true"></i>
+          </button>
+        </form>
+        <div class="one-button-timer-controls">
+          <button type="button" class="one-button-timer-start-btn" aria-label="Start timer">
+            <i class="uil uil-play" aria-hidden="true"></i>
+            <span>Start</span>
+          </button>
+          <button type="button" class="one-button-timer-reset2-btn" aria-label="Reset timer">
+            <i class="uil uil-refresh" aria-hidden="true"></i>
+            <span>Reset</span>
+          </button>
+        </div>
+      `.trim();
+    },
+
+    formatHms(totalMs, options = {}) {
+      const ms = Math.max(0, Number(totalMs) || 0);
+      const totalSeconds = Math.floor(ms / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      const showHours = options.showHours !== false;
+      if (!showHours && hours <= 0) {
+        return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      }
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    },
+
+    formatDurationForInput(totalMs) {
+      const ms = Math.max(0, Number(totalMs) || 0);
+      const totalSeconds = Math.floor(ms / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      if (hours > 0) {
+        return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+      }
+      return `${minutes}:${String(seconds).padStart(2, '0')}`;
+    },
+
+    getTimerElapsedMs(settings, nowMs = Date.now()) {
+      const elapsed = Math.max(0, Number(settings?.elapsedMs) || 0);
+      if (settings?.running === true && Number.isFinite(Number(settings?.startedAt)) && Number(settings.startedAt) > 0) {
+        const delta = Math.max(0, nowMs - Number(settings.startedAt));
+        return elapsed + delta;
+      }
+      return elapsed;
+    },
+
+    renderTimerWidget(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const displayEl = widgetEl.querySelector('.one-button-timer-display');
+      const startBtn = widgetEl.querySelector('.one-button-timer-start-btn');
+      const startIcon = startBtn?.querySelector('i');
+      const startLabel = startBtn?.querySelector('span');
+
+      const elapsedMs = this.getTimerElapsedMs(settings);
+      if (displayEl instanceof HTMLElement) {
+        displayEl.textContent = this.formatHms(elapsedMs, { showHours: true });
+      }
+
+      const running = settings?.running === true;
+      if (startBtn instanceof HTMLButtonElement) {
+        startBtn.setAttribute('aria-label', running ? 'Pause timer' : 'Start timer');
+      }
+      if (startIcon instanceof HTMLElement) {
+        startIcon.className = `uil ${running ? 'uil-pause' : 'uil-play'}`;
+      }
+      if (startLabel instanceof HTMLElement) {
+        startLabel.textContent = running ? 'Pause' : 'Start';
+      }
+    },
+
+    syncTimerTicker(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const running = settings?.running === true;
+      const existing = this.timerTickersById[widgetId];
+
+      if (!running && existing) {
+        window.clearInterval(existing);
+        delete this.timerTickersById[widgetId];
+        return;
+      }
+
+      if (running && !existing) {
+        this.timerTickersById[widgetId] = window.setInterval(() => {
+          const el = this.getWidgetById(widgetId);
+          if (!(el instanceof HTMLElement)) {
+            const current = this.timerTickersById[widgetId];
+            if (current) window.clearInterval(current);
+            delete this.timerTickersById[widgetId];
+            return;
+          }
+
+          const currentSettings = this.getWidgetSettings(widgetId, 'timer');
+          this.renderTimerWidget(el, currentSettings);
+        }, 250);
+      }
+    },
+
+    bindTimerWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.timerBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const startBtn = widgetEl.querySelector('.one-button-timer-start-btn');
+      const resetBtn = widgetEl.querySelector('.one-button-timer-reset-btn');
+      const resetBtn2 = widgetEl.querySelector('.one-button-timer-reset2-btn');
+      const formEl = widgetEl.querySelector('.one-button-timer-set-form');
+      const inputEl = widgetEl.querySelector('.one-button-timer-input');
+      const setBtn = widgetEl.querySelector('.one-button-timer-set-btn');
+
+      const commitElapsed = () => {
+        if (!(inputEl instanceof HTMLInputElement)) return false;
+        const nextMs = this.parseDurationInputToMs(inputEl.value);
+        if (!Number.isFinite(Number(nextMs)) || nextMs == null) return false;
+        const elapsedMs = Math.max(0, Number(nextMs) || 0);
+
+        const settings = this.getWidgetSettings(widgetId, 'timer');
+        if (settings.running === true) {
+          this.setWidgetSettings(widgetId, { elapsedMs, startedAt: Date.now() }, 'timer');
+        } else {
+          this.setWidgetSettings(widgetId, { elapsedMs, startedAt: 0 }, 'timer');
+        }
+        return true;
+      };
+
+      if (startBtn instanceof HTMLButtonElement) {
+        startBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+
+          const settings = this.getWidgetSettings(widgetId, 'timer');
+          if (settings.running === true) {
+            const elapsedMs = this.getTimerElapsedMs(settings);
+            this.setWidgetSettings(widgetId, { running: false, startedAt: 0, elapsedMs }, 'timer');
+          } else {
+            this.setWidgetSettings(widgetId, { running: true, startedAt: Date.now() }, 'timer');
+          }
+        });
+      }
+
+      if (formEl instanceof HTMLFormElement) {
+        formEl.addEventListener('submit', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          commitElapsed();
+        });
+      }
+
+      if (setBtn instanceof HTMLButtonElement) {
+        setBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          commitElapsed();
+        });
+      }
+
+      if (resetBtn instanceof HTMLButtonElement) {
+        resetBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.setWidgetSettings(widgetId, { running: false, startedAt: 0, elapsedMs: 0 }, 'timer');
+        });
+      }
+
+      if (resetBtn2 instanceof HTMLButtonElement) {
+        resetBtn2.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.setWidgetSettings(widgetId, { running: false, startedAt: 0, elapsedMs: 0 }, 'timer');
+        });
+      }
+
+      widgetEl.dataset.timerBound = 'true';
+    },
+
+    ensureTimerWidget(widgetId = ONE_BUTTON_TIMER_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let timerWidgetEl = this.getWidgetById(widgetId);
+      if (!timerWidgetEl) {
+        timerWidgetEl = document.createElement('section');
+        timerWidgetEl.className = 'widget one-button-widget one-button-timer-widget';
+        timerWidgetEl.innerHTML = this.buildTimerWidgetMarkup();
+        appsSection.appendChild(timerWidgetEl);
+      } else if (timerWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(timerWidgetEl);
+      }
+
+      if (!timerWidgetEl.querySelector('.one-button-timer-display')) {
+        timerWidgetEl.innerHTML = this.buildTimerWidgetMarkup();
+      }
+
+      timerWidgetEl.classList.add('one-button-widget', 'one-button-timer-widget');
+      timerWidgetEl.dataset.widgetType = 'timer';
+      timerWidgetEl.dataset.id = widgetId;
+
+      if (!timerWidgetEl.querySelector('.single-resize-handle')) {
+        timerWidgetEl.appendChild(this.buildResizeHandle('Resize timer widget'));
+      }
+      if (!timerWidgetEl.querySelector('.single-settings-handle')) {
+        timerWidgetEl.appendChild(this.buildSettingsHandle('Timer widget settings'));
+      }
+
+      this.bindTimerWidgetEvents(timerWidgetEl);
+      return timerWidgetEl;
+    },
+
+    buildCountdownWidgetMarkup() {
+      return `
+        <div class="one-button-countdown-header">
+          <div class="one-button-countdown-title">Countdown</div>
+          <div class="one-button-countdown-actions">
+            <button type="button" class="one-button-countdown-reset-btn" title="Reset" aria-label="Reset countdown">
+              <i class="uil uil-refresh" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="one-button-countdown-display" aria-live="polite">05:00</div>
+        <form class="one-button-countdown-set-form" autocomplete="off">
+          <input type="text" class="one-button-countdown-input" inputmode="numeric" placeholder="5:00" aria-label="Set duration (MM:SS or HH:MM:SS)">
+          <button type="submit" class="one-button-countdown-set-btn" aria-label="Set duration">
+            <i class="uil uil-check" aria-hidden="true"></i>
+          </button>
+        </form>
+        <div class="one-button-countdown-controls">
+          <button type="button" class="one-button-countdown-start-btn" aria-label="Start countdown">
+            <i class="uil uil-play" aria-hidden="true"></i>
+            <span>Start</span>
+          </button>
+        </div>
+      `.trim();
+    },
+
+    parseDurationInputToMs(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return null;
+
+      if (/^\d+$/.test(text)) {
+        const minutes = Number(text);
+        if (!Number.isFinite(minutes) || minutes < 0) return null;
+        return Math.round(minutes * 60 * 1000);
+      }
+
+      const parts = text.split(':').map((part) => part.trim());
+      if (parts.length < 2 || parts.length > 3) return null;
+      if (parts.some((part) => part === '' || !/^\d+$/.test(part))) return null;
+
+      const numbers = parts.map((part) => Number(part));
+      if (numbers.some((n) => !Number.isFinite(n) || n < 0)) return null;
+
+      let hours = 0;
+      let minutes = 0;
+      let seconds = 0;
+
+      if (numbers.length === 2) {
+        [minutes, seconds] = numbers;
+      } else {
+        [hours, minutes, seconds] = numbers;
+      }
+
+      if (seconds >= 60 || minutes >= 60) return null;
+      return Math.round((((hours * 60) + minutes) * 60 + seconds) * 1000);
+    },
+
+    getCountdownRemainingMs(settings, nowMs = Date.now()) {
+      const remaining = Math.max(0, Number(settings?.remainingMs) || 0);
+      if (settings?.running === true && Number.isFinite(Number(settings?.endsAt)) && Number(settings.endsAt) > 0) {
+        return Math.max(0, Number(settings.endsAt) - nowMs);
+      }
+      return remaining;
+    },
+
+    renderCountdownWidget(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const displayEl = widgetEl.querySelector('.one-button-countdown-display');
+      const startBtn = widgetEl.querySelector('.one-button-countdown-start-btn');
+      const startIcon = startBtn?.querySelector('i');
+      const startLabel = startBtn?.querySelector('span');
+
+      const remainingMs = this.getCountdownRemainingMs(settings);
+      if (displayEl instanceof HTMLElement) {
+        const showHours = remainingMs >= 60 * 60 * 1000;
+        displayEl.textContent = this.formatHms(remainingMs, { showHours });
+      }
+
+      const running = settings?.running === true;
+      if (startBtn instanceof HTMLButtonElement) {
+        startBtn.setAttribute('aria-label', running ? 'Pause countdown' : 'Start countdown');
+      }
+      if (startIcon instanceof HTMLElement) {
+        startIcon.className = `uil ${running ? 'uil-pause' : 'uil-play'}`;
+      }
+      if (startLabel instanceof HTMLElement) {
+        startLabel.textContent = running ? 'Pause' : 'Start';
+      }
+
+      widgetEl.classList.toggle('countdown-finished', remainingMs <= 0 && !running);
+
+      if (running && remainingMs <= 0) {
+        const widgetId = String(widgetEl.dataset.id || '').trim();
+        if (widgetId) {
+          this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs: 0 }, 'countdown');
+        }
+      }
+    },
+
+    syncCountdownTicker(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const running = settings?.running === true;
+      const existing = this.countdownTickersById[widgetId];
+
+      if (!running && existing) {
+        window.clearInterval(existing);
+        delete this.countdownTickersById[widgetId];
+        return;
+      }
+
+      if (running && !existing) {
+        this.countdownTickersById[widgetId] = window.setInterval(() => {
+          const el = this.getWidgetById(widgetId);
+          if (!(el instanceof HTMLElement)) {
+            const current = this.countdownTickersById[widgetId];
+            if (current) window.clearInterval(current);
+            delete this.countdownTickersById[widgetId];
+            return;
+          }
+
+          const currentSettings = this.getWidgetSettings(widgetId, 'countdown');
+          this.renderCountdownWidget(el, currentSettings);
+        }, 250);
+      }
+    },
+
+    bindCountdownWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.countdownBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const formEl = widgetEl.querySelector('.one-button-countdown-set-form');
+      const inputEl = widgetEl.querySelector('.one-button-countdown-input');
+      const setBtn = widgetEl.querySelector('.one-button-countdown-set-btn');
+      const startBtn = widgetEl.querySelector('.one-button-countdown-start-btn');
+      const resetBtn = widgetEl.querySelector('.one-button-countdown-reset-btn');
+
+      const commitDuration = () => {
+        const nextMs = inputEl instanceof HTMLInputElement ? this.parseDurationInputToMs(inputEl.value) : null;
+        if (!Number.isFinite(Number(nextMs)) || nextMs == null) return false;
+        const durationMs = Math.max(0, Number(nextMs) || 0);
+        this.setWidgetSettings(widgetId, { durationMs, remainingMs: durationMs, running: false, endsAt: 0 }, 'countdown');
+        return true;
+      };
+
+      if (formEl instanceof HTMLFormElement) {
+        formEl.addEventListener('submit', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          commitDuration();
+        });
+      }
+
+      if (setBtn instanceof HTMLButtonElement) {
+        setBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          commitDuration();
+        });
+      }
+
+      if (startBtn instanceof HTMLButtonElement) {
+        startBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+
+          const settings = this.getWidgetSettings(widgetId, 'countdown');
+          if (settings.running === true) {
+            const remainingMs = this.getCountdownRemainingMs(settings);
+            this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs }, 'countdown');
+            return;
+          }
+
+          let remainingMs = this.getCountdownRemainingMs(settings);
+          const durationMs = Math.max(0, Number(settings.durationMs) || 0);
+          if (remainingMs <= 0) remainingMs = durationMs;
+          if (remainingMs <= 0) return;
+
+          this.setWidgetSettings(widgetId, { running: true, endsAt: Date.now() + remainingMs }, 'countdown');
+        });
+      }
+
+      if (resetBtn instanceof HTMLButtonElement) {
+        resetBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          const settings = this.getWidgetSettings(widgetId, 'countdown');
+          const durationMs = Math.max(0, Number(settings.durationMs) || 0);
+          this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs: durationMs }, 'countdown');
+        });
+      }
+
+      widgetEl.dataset.countdownBound = 'true';
+    },
+
+    ensureCountdownWidget(widgetId = ONE_BUTTON_COUNTDOWN_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let countdownWidgetEl = this.getWidgetById(widgetId);
+      if (!countdownWidgetEl) {
+        countdownWidgetEl = document.createElement('section');
+        countdownWidgetEl.className = 'widget one-button-widget one-button-countdown-widget';
+        countdownWidgetEl.innerHTML = this.buildCountdownWidgetMarkup();
+        appsSection.appendChild(countdownWidgetEl);
+      } else if (countdownWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(countdownWidgetEl);
+      }
+
+      if (!countdownWidgetEl.querySelector('.one-button-countdown-display')) {
+        countdownWidgetEl.innerHTML = this.buildCountdownWidgetMarkup();
+      }
+
+      countdownWidgetEl.classList.add('one-button-widget', 'one-button-countdown-widget');
+      countdownWidgetEl.dataset.widgetType = 'countdown';
+      countdownWidgetEl.dataset.id = widgetId;
+
+      if (!countdownWidgetEl.querySelector('.single-resize-handle')) {
+        countdownWidgetEl.appendChild(this.buildResizeHandle('Resize countdown widget'));
+      }
+      if (!countdownWidgetEl.querySelector('.single-settings-handle')) {
+        countdownWidgetEl.appendChild(this.buildSettingsHandle('Countdown widget settings'));
+      }
+
+      this.bindCountdownWidgetEvents(countdownWidgetEl);
+      return countdownWidgetEl;
+    },
+
+    buildCalculatorWidgetMarkup() {
+      const keys = [
+        ['C', '(', ')', '⌫'],
+        ['7', '8', '9', '/'],
+        ['4', '5', '6', '*'],
+        ['1', '2', '3', '-'],
+        ['0', '.', '=', '+'],
+      ];
+
+      const buttons = keys.map((row) => (
+        row.map((key) => {
+          const isOp = ['/', '*', '-', '+'].includes(key);
+          const isAction = ['C', '⌫', '='].includes(key);
+          const cls = isOp ? 'is-op' : (isAction ? 'is-action' : 'is-num');
+          const safeKey = this.escapeAiHtml(key);
+          return `<button type="button" class="one-button-calculator-key ${cls}" data-calc-key="${safeKey}">${safeKey}</button>`;
+        }).join('')
+      )).join('');
+
+      return `
+        <div class="one-button-calculator-header">
+          <div class="one-button-calculator-title">Calculator</div>
+        </div>
+        <div class="one-button-calculator-display">
+          <input type="text" class="one-button-calculator-input" spellcheck="false" autocomplete="off" placeholder="0" aria-label="Calculator expression">
+          <div class="one-button-calculator-result" aria-live="polite"></div>
+        </div>
+        <div class="one-button-calculator-keys" role="group" aria-label="Calculator keypad">
+          ${buttons}
+        </div>
+      `.trim();
+    },
+
+    normalizeCalculatorExpression(raw) {
+      return String(raw || '').replace(/[^\d+\-*/().\s]/g, '');
+    },
+
+    evaluateCalculatorExpression(expression) {
+      const input = String(expression || '').replace(/\s+/g, '');
+      if (!input) return { ok: true, value: 0 };
+      if (/[^0-9+\-*/().]/.test(input)) return { ok: false, error: 'Invalid characters' };
+
+      const tokens = [];
+      let i = 0;
+      let prev = 'start';
+
+      const isDigitOrDot = (ch) => /[0-9.]/.test(ch);
+
+      while (i < input.length) {
+        const ch = input[i];
+
+        if (isDigitOrDot(ch) || (ch === '-' && (prev === 'start' || prev === 'op' || prev === '(') && isDigitOrDot(input[i + 1] || ''))) {
+          let num = '';
+          let dotCount = 0;
+          if (ch === '-') {
+            num += '-';
+            i += 1;
+          }
+          while (i < input.length && isDigitOrDot(input[i])) {
+            if (input[i] === '.') {
+              dotCount += 1;
+              if (dotCount > 1) return { ok: false, error: 'Invalid number' };
+            }
+            num += input[i];
+            i += 1;
+          }
+          if (num === '-' || num === '.' || num === '-.') return { ok: false, error: 'Invalid number' };
+          const value = Number(num);
+          if (!Number.isFinite(value)) return { ok: false, error: 'Invalid number' };
+          tokens.push({ t: 'num', v: value });
+          prev = 'num';
+          continue;
+        }
+
+        if (ch === '(') {
+          tokens.push({ t: '(' });
+          prev = '(';
+          i += 1;
+          continue;
+        }
+
+        if (ch === ')') {
+          tokens.push({ t: ')' });
+          prev = ')';
+          i += 1;
+          continue;
+        }
+
+        if (['+', '-', '*', '/'].includes(ch)) {
+          if (ch === '-' && (prev === 'start' || prev === 'op' || prev === '(') && !isDigitOrDot(input[i + 1] || '')) {
+            tokens.push({ t: 'num', v: 0 });
+            tokens.push({ t: 'op', v: '-' });
+            prev = 'op';
+            i += 1;
+            continue;
+          }
+
+          if (prev === 'start' || prev === 'op' || prev === '(') {
+            if (ch === '+') {
+              i += 1;
+              continue;
+            }
+            return { ok: false, error: 'Invalid operator placement' };
+          }
+
+          tokens.push({ t: 'op', v: ch });
+          prev = 'op';
+          i += 1;
+          continue;
+        }
+
+        return { ok: false, error: 'Invalid expression' };
+      }
+
+      const prec = { '+': 1, '-': 1, '*': 2, '/': 2 };
+      const output = [];
+      const ops = [];
+
+      for (const token of tokens) {
+        if (token.t === 'num') {
+          output.push(token);
+        } else if (token.t === 'op') {
+          while (ops.length > 0) {
+            const top = ops[ops.length - 1];
+            if (top.t === 'op' && prec[top.v] >= prec[token.v]) {
+              output.push(ops.pop());
+            } else {
+              break;
+            }
+          }
+          ops.push(token);
+        } else if (token.t === '(') {
+          ops.push(token);
+        } else if (token.t === ')') {
+          let found = false;
+          while (ops.length > 0) {
+            const top = ops.pop();
+            if (top.t === '(') {
+              found = true;
+              break;
+            }
+            output.push(top);
+          }
+          if (!found) return { ok: false, error: 'Mismatched parentheses' };
+        }
+      }
+
+      while (ops.length > 0) {
+        const top = ops.pop();
+        if (top.t === '(') return { ok: false, error: 'Mismatched parentheses' };
+        output.push(top);
+      }
+
+      const stack = [];
+      for (const token of output) {
+        if (token.t === 'num') {
+          stack.push(token.v);
+        } else if (token.t === 'op') {
+          const b = stack.pop();
+          const a = stack.pop();
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return { ok: false, error: 'Invalid expression' };
+          let v;
+          if (token.v === '+') v = a + b;
+          else if (token.v === '-') v = a - b;
+          else if (token.v === '*') v = a * b;
+          else if (token.v === '/') v = a / b;
+          else return { ok: false, error: 'Invalid operator' };
+          if (!Number.isFinite(v)) return { ok: false, error: 'Math error' };
+          stack.push(v);
+        }
+      }
+
+      if (stack.length !== 1) return { ok: false, error: 'Invalid expression' };
+      return { ok: true, value: stack[0] };
+    },
+
+    renderCalculatorWidget(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const inputEl = widgetEl.querySelector('.one-button-calculator-input');
+      const resultEl = widgetEl.querySelector('.one-button-calculator-result');
+      if (inputEl instanceof HTMLInputElement && document.activeElement !== inputEl) {
+        const nextExpr = settings.expression == null ? '' : String(settings.expression);
+        if (inputEl.value !== nextExpr) inputEl.value = nextExpr;
+      }
+      if (resultEl instanceof HTMLElement) {
+        resultEl.textContent = settings.result == null ? '' : String(settings.result);
+      }
+    },
+
+    bindCalculatorWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.calculatorBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const inputEl = widgetEl.querySelector('.one-button-calculator-input');
+      const keysEl = widgetEl.querySelector('.one-button-calculator-keys');
+
+      const applyExpression = (expr, patch = {}) => {
+        const normalized = this.normalizeCalculatorExpression(expr);
+        this.setWidgetSettings(widgetId, { expression: normalized, ...patch }, 'calculator');
+      };
+
+      const evaluate = () => {
+        const settings = this.getWidgetSettings(widgetId, 'calculator');
+        const expr = String(settings.expression || '').trim();
+        const res = this.evaluateCalculatorExpression(expr);
+        if (!res.ok) {
+          this.setWidgetSettings(widgetId, { result: 'Error' }, 'calculator');
+          return;
+        }
+        const value = Number(res.value);
+        const valueString = Number.isFinite(value) ? String(Number(value.toPrecision(12))) : 'Error';
+        this.setWidgetSettings(widgetId, { expression: valueString, result: '' }, 'calculator');
+      };
+
+      if (inputEl instanceof HTMLInputElement) {
+        inputEl.addEventListener('input', () => {
+          if (this.isEditMode) return;
+          applyExpression(inputEl.value, { result: '' });
+        });
+        inputEl.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            evaluate();
+          }
+        });
+      }
+
+      if (keysEl instanceof HTMLElement) {
+        keysEl.addEventListener('click', (event) => {
+          const btn = event.target instanceof Element ? event.target.closest('[data-calc-key]') : null;
+          if (!(btn instanceof HTMLButtonElement)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+
+          const key = String(btn.dataset.calcKey || '');
+          const settings = this.getWidgetSettings(widgetId, 'calculator');
+          const expr = String(settings.expression || '');
+
+          if (key === 'C') {
+            this.setWidgetSettings(widgetId, { expression: '', result: '' }, 'calculator');
+            if (inputEl instanceof HTMLInputElement) inputEl.focus();
+            return;
+          }
+          if (key === '⌫') {
+            applyExpression(expr.slice(0, -1), { result: '' });
+            if (inputEl instanceof HTMLInputElement) inputEl.focus();
+            return;
+          }
+          if (key === '=') {
+            evaluate();
+            if (inputEl instanceof HTMLInputElement) inputEl.focus();
+            return;
+          }
+
+          applyExpression(expr + key, { result: '' });
+          if (inputEl instanceof HTMLInputElement) inputEl.focus();
+        });
+      }
+
+      widgetEl.dataset.calculatorBound = 'true';
+    },
+
+    ensureCalculatorWidget(widgetId = ONE_BUTTON_CALCULATOR_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let calculatorWidgetEl = this.getWidgetById(widgetId);
+      if (!calculatorWidgetEl) {
+        calculatorWidgetEl = document.createElement('section');
+        calculatorWidgetEl.className = 'widget one-button-widget one-button-calculator-widget';
+        calculatorWidgetEl.innerHTML = this.buildCalculatorWidgetMarkup();
+        appsSection.appendChild(calculatorWidgetEl);
+      } else if (calculatorWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(calculatorWidgetEl);
+      }
+
+      if (!calculatorWidgetEl.querySelector('.one-button-calculator-keys')) {
+        calculatorWidgetEl.innerHTML = this.buildCalculatorWidgetMarkup();
+      }
+
+      calculatorWidgetEl.classList.add('one-button-widget', 'one-button-calculator-widget');
+      calculatorWidgetEl.dataset.widgetType = 'calculator';
+      calculatorWidgetEl.dataset.id = widgetId;
+
+      if (!calculatorWidgetEl.querySelector('.single-resize-handle')) {
+        calculatorWidgetEl.appendChild(this.buildResizeHandle('Resize calculator widget'));
+      }
+      if (!calculatorWidgetEl.querySelector('.single-settings-handle')) {
+        calculatorWidgetEl.appendChild(this.buildSettingsHandle('Calculator widget settings'));
+      }
+
+      this.bindCalculatorWidgetEvents(calculatorWidgetEl);
+      return calculatorWidgetEl;
+    },
+
+    buildWeatherWidgetMarkup(widgetId) {
+      const isPrimary = widgetId === ONE_BUTTON_WEATHER_WIDGET_ID;
+      if (isPrimary) {
+        return `
+          <div id="weather-info" class="weather-info"></div>
+          <div id="weather-error" class="weather-error"></div>
+        `;
+      }
+      return `
+        <div class="weather-info"></div>
+        <div class="weather-error"></div>
+      `;
+    },
+
+    ensureWeatherWidget(widgetId = ONE_BUTTON_WEATHER_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let weatherWidgetEl = this.getWidgetById(widgetId);
+      if (!weatherWidgetEl && widgetId === ONE_BUTTON_WEATHER_WIDGET_ID) {
+        weatherWidgetEl = document.getElementById('weather-widget');
+      }
+      if (!weatherWidgetEl) {
+        weatherWidgetEl = document.createElement('div');
+        weatherWidgetEl.className = 'widget one-button-widget one-button-weather-widget';
+        if (widgetId === ONE_BUTTON_WEATHER_WIDGET_ID) {
+          weatherWidgetEl.id = 'weather-widget';
+        }
+        weatherWidgetEl.innerHTML = this.buildWeatherWidgetMarkup(widgetId);
+        appsSection.appendChild(weatherWidgetEl);
+      } else if (weatherWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(weatherWidgetEl);
+      }
+
+      const infoEl = weatherWidgetEl.querySelector('.weather-info, #weather-info');
+      const errorEl = weatherWidgetEl.querySelector('.weather-error, #weather-error');
+      if (!(infoEl instanceof HTMLElement) || !(errorEl instanceof HTMLElement)) {
+        weatherWidgetEl.innerHTML = this.buildWeatherWidgetMarkup(widgetId);
+      } else {
+        infoEl.classList.add('weather-info');
+        errorEl.classList.add('weather-error');
+      }
+
+      if (widgetId === ONE_BUTTON_WEATHER_WIDGET_ID && !weatherWidgetEl.id) {
+        weatherWidgetEl.id = 'weather-widget';
+      }
+
+      weatherWidgetEl.classList.add('one-button-widget', 'one-button-weather-widget');
+      weatherWidgetEl.dataset.widgetType = 'weather';
+      weatherWidgetEl.dataset.id = widgetId;
+
+      if (!weatherWidgetEl.querySelector('.single-resize-handle')) {
+        weatherWidgetEl.appendChild(this.buildResizeHandle('Resize weather widget'));
+      }
+      if (!weatherWidgetEl.querySelector('.single-settings-handle')) {
+        weatherWidgetEl.appendChild(this.buildSettingsHandle('Weather widget settings'));
+      }
+
+      if (weatherWidgetEl.dataset.weatherClickBound !== 'true') {
+        weatherWidgetEl.addEventListener('click', () => {
+          if (this.isEditMode || this.draggedDuringGesture) return;
+          if (weatherDataCache) showWeatherPanel();
+        });
+        weatherWidgetEl.dataset.weatherClickBound = 'true';
+      }
+
+      weatherWidgetEl.classList.remove('hidden');
+      if (!weatherWidgetEl.style.display || weatherWidgetEl.style.display === 'none') {
+        weatherWidgetEl.style.display = 'flex';
+      }
+      weatherWidgetEl.style.cursor = 'pointer';
+
+      return weatherWidgetEl;
+    },
+
+    buildCalendarWidgetMarkup(primary = false) {
+      const toggleId = primary ? ' id="calendar-search-toggle"' : '';
+      const searchContainerId = primary ? ' id="calendar-search-container"' : '';
+      const searchInputId = primary ? ' id="calendar-search-input"' : '';
+      const contentId = primary ? ' id="calendar-content"' : '';
+      return `
+        <div class="widget-header">
+          <div class="widget-title-container">
+            <h3 style="margin:0; font-size:1.1rem;">Google Calendar</h3>
+          </div>
+          <div class="widget-actions">
+            <button class="widget-btn calendar-search-toggle"${toggleId} title="Search Events"><i class="uil uil-search"></i></button>
+          </div>
+        </div>
+        <div class="calendar-search-container"${searchContainerId} style="display:none; margin-bottom: 10px;">
+          <input type="text" class="settings-input calendar-search-input"${searchInputId} placeholder="Search events..." style="width:100%;">
+        </div>
+        <div class="calendar-content"${contentId} style="flex:1; display:flex; flex-direction:column; overflow:hidden; min-height:0;"></div>
+      `;
+    },
+
+    syncCalendarWidgetClones() {
+      const primaryWidgetEl = this.getCalendarPrimaryWidget();
+      const primaryContentEl = primaryWidgetEl?.querySelector('.calendar-content, #calendar-content');
+      const markup = primaryContentEl?.innerHTML || '<div style="text-align:center; padding:20px; opacity:0.7;">Calendar loading...</div>';
+
+      this.getWidgetsByType('calendar').forEach((widgetEl) => {
+        const widgetId = String(widgetEl?.dataset?.id || '').trim();
+        if (!widgetId || widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID) return;
+        const contentEl = widgetEl.querySelector('.calendar-content, #calendar-content');
+        if (contentEl instanceof HTMLElement) {
+          contentEl.innerHTML = markup;
+        }
+      });
+    },
+
+    ensureCalendarWidget(widgetId = ONE_BUTTON_CALENDAR_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      const isPrimary = widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID;
+      let calendarWidgetEl = this.getWidgetById(widgetId);
+      if (!calendarWidgetEl && isPrimary) {
+        calendarWidgetEl = document.getElementById('calendar-widget');
+      }
+      if (!calendarWidgetEl) {
+        calendarWidgetEl = document.createElement('div');
+        calendarWidgetEl.className = 'widget one-button-widget one-button-calendar-widget';
+        if (isPrimary) calendarWidgetEl.id = 'calendar-widget';
+        calendarWidgetEl.innerHTML = this.buildCalendarWidgetMarkup(isPrimary);
+        appsSection.appendChild(calendarWidgetEl);
+      } else if (calendarWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(calendarWidgetEl);
+      }
+
+      const searchToggleBtn = calendarWidgetEl.querySelector('.calendar-search-toggle, #calendar-search-toggle');
+      const searchContainer = calendarWidgetEl.querySelector('.calendar-search-container, #calendar-search-container');
+      const searchInput = calendarWidgetEl.querySelector('.calendar-search-input, #calendar-search-input');
+      const contentEl = calendarWidgetEl.querySelector('.calendar-content, #calendar-content');
+      if (!(searchToggleBtn instanceof HTMLElement)
+        || !(searchContainer instanceof HTMLElement)
+        || !(searchInput instanceof HTMLElement)
+        || !(contentEl instanceof HTMLElement)) {
+        calendarWidgetEl.innerHTML = this.buildCalendarWidgetMarkup(isPrimary);
+      }
+
+      if (isPrimary && !calendarWidgetEl.id) {
+        calendarWidgetEl.id = 'calendar-widget';
+      }
+      if (!isPrimary) {
+        const cloneSearchToggle = calendarWidgetEl.querySelector('.calendar-search-toggle, #calendar-search-toggle');
+        if (cloneSearchToggle instanceof HTMLElement) {
+          cloneSearchToggle.style.display = 'none';
+        }
+      }
+
+      calendarWidgetEl.classList.add('one-button-widget');
+      calendarWidgetEl.classList.add('one-button-calendar-widget');
+      calendarWidgetEl.classList.remove('hidden');
+      calendarWidgetEl.dataset.widgetType = 'calendar';
+      calendarWidgetEl.dataset.id = widgetId;
+      calendarWidgetEl.dataset.calendarPrimary = isPrimary ? 'true' : 'false';
+
+      if (!calendarWidgetEl.querySelector('.single-resize-handle')) {
+        calendarWidgetEl.appendChild(this.buildResizeHandle('Resize calendar widget'));
+      }
+      if (!calendarWidgetEl.querySelector('.single-settings-handle')) {
+        calendarWidgetEl.appendChild(this.buildSettingsHandle('Calendar widget settings'));
+      }
+
+      if (isPrimary && calendarWidgetEl.dataset.searchBound !== 'true') {
+        CalendarManager.bindSearchEvents();
+        calendarWidgetEl.dataset.searchBound = 'true';
+      }
+      if (isPrimary) {
+        CalendarManager.init();
+      } else {
+        this.syncCalendarWidgetClones();
+      }
+      return calendarWidgetEl;
+    },
+
+    ensureSavedUtilityWidgets() {
+      if (this.layoutById[ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID]) {
+        if (!this.layoutById[ONE_BUTTON_TIME_WIDGET_ID]) {
+          this.layoutById[ONE_BUTTON_TIME_WIDGET_ID] = { ...this.layoutById[ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID] };
+        }
+        if (!this.layoutById[ONE_BUTTON_DATE_WIDGET_ID]) {
+          const legacy = this.layoutById[ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID];
+          this.layoutById[ONE_BUTTON_DATE_WIDGET_ID] = {
+            x: Number(legacy?.x) || 0,
+            y: (Number(legacy?.y) || 0) + this.snapStridePx,
+            w: Math.max(1, Math.round(Number(legacy?.w) || 2)),
+            h: 1,
+          };
+        }
+        delete this.layoutById[ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID];
+        this.saveLayout();
+      }
+
+      Object.keys(this.layoutById).forEach((widgetId) => {
+        const widgetType = this.getUtilityWidgetTypeFromId(widgetId);
+        if (widgetType === 'search') this.ensureSearchWidget(widgetId);
+        if (widgetType === 'time') this.ensureTimeWidget(widgetId);
+        if (widgetType === 'date') this.ensureDateWidget(widgetId);
+        if (widgetType === 'analog') this.ensureAnalogClockWidget(widgetId);
+        if (widgetType === 'ai') this.ensureAiChatWidget(widgetId);
+        if (widgetType === 'image') this.ensureImageWidget(widgetId);
+        if (widgetType === 'text') this.ensureTextWidget(widgetId);
+        if (widgetType === 'notes') this.ensureNotesWidget(widgetId);
+        if (widgetType === 'todo') this.ensureTodoWidget(widgetId);
+        if (widgetType === 'timer') this.ensureTimerWidget(widgetId);
+        if (widgetType === 'countdown') this.ensureCountdownWidget(widgetId);
+        if (widgetType === 'calculator') this.ensureCalculatorWidget(widgetId);
+        if (widgetType === 'weather') this.ensureWeatherWidget(widgetId);
+        if (widgetType === 'calendar') this.ensureCalendarWidget(widgetId);
+      });
+    },
+
+    bindWidgetPickerEvents() {
+      if (this.pickerBound) return;
+
+      if (widgetPickerCloseBtn) {
+        widgetPickerCloseBtn.addEventListener('click', () => this.closeAddWidgetPanel());
+      }
+
+      if (widgetPickerModal) {
+        widgetPickerModal.addEventListener('click', (event) => {
+          if (event.target === widgetPickerModal) {
+            this.closeAddWidgetPanel();
+          }
+        });
+      }
+
+      if (widgetPickerGrid) {
+        widgetPickerGrid.addEventListener('click', (event) => {
+          const optionBtn = event.target instanceof Element ? event.target.closest('.widget-picker-item') : null;
+          if (!(optionBtn instanceof HTMLButtonElement) || optionBtn.disabled) return;
+
+          const widgetType = optionBtn.dataset.widgetType;
+          if (widgetType === 'shortcut') {
+            this.addNewAppShortcutWidget();
+          } else if (widgetType === 'app') {
+            this.addAppWidgetFromTemplate({
+              name: optionBtn.dataset.name || '',
+              url: optionBtn.dataset.url || '',
+              icon: optionBtn.dataset.icon || 'uil-apps',
+            });
+          } else if (widgetType === 'search') {
+            this.ensureSearchWidget(this.buildUtilityWidgetId('search'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'time' || widgetType === 'clock') {
+            this.ensureTimeWidget(this.buildUtilityWidgetId('time'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'date') {
+            this.ensureDateWidget(this.buildUtilityWidgetId('date'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'analog') {
+            this.ensureAnalogClockWidget(this.buildUtilityWidgetId('analog'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'ai') {
+            this.ensureAiChatWidget(this.buildUtilityWidgetId('ai'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'image') {
+            this.ensureImageWidget(this.buildUtilityWidgetId('image'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'text') {
+            this.ensureTextWidget(this.buildUtilityWidgetId('text'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'notes') {
+            this.ensureNotesWidget(this.buildUtilityWidgetId('notes'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'todo') {
+            this.ensureTodoWidget(this.buildUtilityWidgetId('todo'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'timer') {
+            this.ensureTimerWidget(this.buildUtilityWidgetId('timer'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'countdown') {
+            this.ensureCountdownWidget(this.buildUtilityWidgetId('countdown'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'calculator') {
+            this.ensureCalculatorWidget(this.buildUtilityWidgetId('calculator'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'weather') {
+            this.ensureWeatherWidget(this.buildUtilityWidgetId('weather'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'weather-hourly') {
+            this.addWeatherWidgetWithView('hourly');
+          } else if (widgetType === 'weather-forecast') {
+            this.addWeatherWidgetWithView('forecast');
+          } else if (widgetType === 'calendar') {
+            this.ensureCalendarWidget(this.buildUtilityWidgetId('calendar'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          }
+        });
+      }
+
+      if (widgetPickerSearchInput && widgetPickerSearchInput.dataset.bound !== 'true') {
+        widgetPickerSearchInput.addEventListener('input', () => this.renderWidgetPickerOptions(widgetPickerSearchInput.value));
+        widgetPickerSearchInput.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowDown') return;
+          const firstOption = widgetPickerGrid?.querySelector('.widget-picker-item:not([disabled])');
+          if (!(firstOption instanceof HTMLElement)) return;
+          event.preventDefault();
+          firstOption.focus();
+        });
+        widgetPickerSearchInput.dataset.bound = 'true';
+      }
+
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && widgetPickerModal?.classList.contains('open')) {
+          this.closeAddWidgetPanel();
+        }
+      });
+
+      this.pickerBound = true;
+    },
+
+    getWidgetPickerOptions() {
+      const options = [];
+      const searchCount = this.getWidgetsByType('search').length;
+      const timeCount = this.getWidgetsByType('time').length;
+      const dateCount = this.getWidgetsByType('date').length;
+      const analogCount = this.getWidgetsByType('analog').length;
+      const aiCount = this.getWidgetsByType('ai').length;
+      const imageCount = this.getWidgetsByType('image').length;
+      const textCount = this.getWidgetsByType('text').length;
+      const notesCount = this.getWidgetsByType('notes').length;
+      const todoCount = this.getWidgetsByType('todo').length;
+      const timerCount = this.getWidgetsByType('timer').length;
+      const countdownCount = this.getWidgetsByType('countdown').length;
+      const calculatorCount = this.getWidgetsByType('calculator').length;
+      const weatherCount = this.getWidgetsByType('weather').length;
+      const calendarCount = this.getWidgetsByType('calendar').length;
+
+      options.push({
+        type: 'ai',
+        name: 'AI Chat',
+        icon: 'uil-robot',
+        subtitle: `${aiCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'notes',
+        name: 'Notes',
+        icon: 'uil-notes',
+        subtitle: `${notesCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'todo',
+        name: 'To-do List',
+        icon: 'uil-check-square',
+        subtitle: `${todoCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'timer',
+        name: 'Timer',
+        icon: 'uil-stopwatch',
+        subtitle: `${timerCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'countdown',
+        name: 'Countdown',
+        icon: 'uil-hourglass',
+        subtitle: `${countdownCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'calculator',
+        name: 'Calculator',
+        icon: 'uil-calculator',
+        subtitle: `${calculatorCount} on dashboard - Add another`,
+        category: 'Utility',
+      });
+      options.push({
+        type: 'weather',
+        name: 'Weather',
+        icon: 'uil-cloud-sun',
+        subtitle: `${weatherCount} on dashboard - Add another`,
+        category: 'Information',
+      });
+      options.push({
+        type: 'weather-hourly',
+        name: 'Weather (Hourly)',
+        icon: 'uil-chart-line',
+        subtitle: `${weatherCount} on dashboard - Adds an hourly forecast view`,
+        category: 'Information',
+      });
+      options.push({
+        type: 'weather-forecast',
+        name: 'Weather (Forecast)',
+        icon: 'uil-cloud-showers-heavy',
+        subtitle: `${weatherCount} on dashboard - Adds a multi-day forecast view`,
+        category: 'Information',
+      });
+      options.push({
+        type: 'calendar',
+        name: 'Google Calendar',
+        icon: 'uil-calendar-alt',
+        subtitle: `${calendarCount} on dashboard - Add another`,
+        category: 'Information',
+      });
+      options.push({
+        type: 'image',
+        name: 'Image',
+        icon: 'uil-image',
+        subtitle: `${imageCount} on dashboard - Add another`,
+        category: 'Media',
+      });
+      options.push({
+        type: 'text',
+        name: 'Text',
+        icon: 'uil-align-center',
+        subtitle: `${textCount} on dashboard - Add another`,
+        category: 'Media',
+      });
+      options.push({
+        type: 'shortcut',
+        name: 'App Shortcut',
+        icon: 'uil-link',
+        subtitle: 'Create a new shortcut',
+        category: 'Utility',
+      });
+      options.push({
+        type: 'search',
+        name: 'Search Bar',
+        icon: 'uil-search',
+        subtitle: `${searchCount} on dashboard - Add another`,
+        category: 'Utility',
+      });
+      options.push({
+        type: 'time',
+        name: 'Digital Clock',
+        icon: 'uil-clock',
+        subtitle: `${timeCount} on dashboard - Add another`,
+        category: 'System',
+      });
+      options.push({
+        type: 'date',
+        name: 'Date',
+        icon: 'uil-calendar-alt',
+        subtitle: `${dateCount} on dashboard - Add another`,
+        category: 'System',
+      });
+      options.push({
+        type: 'analog',
+        name: 'Analog Clock',
+        icon: 'uil-clock',
+        subtitle: `${analogCount} on dashboard - Add another`,
+        category: 'System',
+      });
+
+      return options;
+    },
+
+    renderWidgetPickerOptions(searchQuery = '') {
+      if (!widgetPickerGrid) return;
+
+      widgetPickerGrid.innerHTML = '';
+      const options = this.getWidgetPickerOptions();
+      const needle = String(searchQuery || '').trim().toLowerCase();
+      const filtered = needle
+        ? options.filter((option) => {
+          const name = String(option?.name || '').toLowerCase();
+          const subtitle = String(option?.subtitle || '').toLowerCase();
+          const category = String(option?.category || '').toLowerCase();
+          return name.includes(needle) || subtitle.includes(needle) || category.includes(needle);
+        })
+        : options;
+
+      const groups = new Map();
+      filtered.forEach((option) => {
+        const category = String(option?.category || 'Other').trim() || 'Other';
+        if (!groups.has(category)) groups.set(category, []);
+        groups.get(category).push(option);
+      });
+
+      const orderedCategories = ['Productivity', 'Information', 'Media', 'Utility', 'System'];
+      const remainingCategories = Array.from(groups.keys())
+        .filter((category) => !orderedCategories.includes(category))
+        .sort((a, b) => a.localeCompare(b));
+      const categoriesToRender = [...orderedCategories, ...remainingCategories];
+
+      const renderCategory = (category) => {
+        const options = groups.get(category) || [];
+        if (options.length === 0) return;
+
+        const label = document.createElement('div');
+        label.className = 'widget-picker-category-label';
+        label.textContent = category;
+        widgetPickerGrid.appendChild(label);
+
+        options.forEach((option) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'widget-picker-item';
+          btn.dataset.widgetType = option.type;
+          btn.disabled = !!option.disabled;
+
+          if (option.type === 'app') {
+            btn.dataset.name = option.name;
+            btn.dataset.url = option.url;
+            btn.dataset.icon = option.icon || 'uil-apps';
+          }
+
+          btn.innerHTML = `
+            ${getWidgetPickerIconMarkup(option.icon, option.url)}
+            <strong>${option.name}</strong>
+            <span>${option.subtitle || ''}</span>
+          `;
+          widgetPickerGrid.appendChild(btn);
+        });
+      };
+
+      categoriesToRender.forEach(renderCategory);
+
+      if (widgetPickerGrid.childElementCount === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'widget-picker-empty';
+        empty.textContent = 'No widgets match your search.';
+        widgetPickerGrid.appendChild(empty);
+      }
+    },
+
+    buildUniqueAppId(name, url) {
+      const baseRaw = `${name || 'app'}-${url || Date.now()}`.toLowerCase();
+      const slug = baseRaw
+        .replace(/https?:\/\//g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || `app-${Date.now()}`;
+      const baseId = `app-${slug}`;
+
+      const used = new Set(APPS.map((app) => String(app?.id || '').trim()).filter(Boolean));
+      let candidate = baseId;
+      let suffix = 1;
+      while (used.has(candidate)) {
+        candidate = `${baseId}-${suffix}`;
+        suffix += 1;
+      }
+
+      return candidate;
+    },
+
+    addAppWidgetFromTemplate(template) {
+      const name = String(template?.name || '').trim();
+      let url = normalizeDashboardUrl(template?.url);
+      const icon = String(template?.icon || '').trim() || 'uil-apps';
+      if (!name || !url) return;
+
+      APPS.push({
+        id: this.buildUniqueAppId(name, url),
+        name,
+        url,
+        icon,
+      });
+
+      saveLinks();
+      rerenderAllLinks();
+      this.closeAddWidgetPanel();
+    },
+
+    addNewAppShortcutWidget() {
+      const name = 'New Shortcut';
+      const url = 'https://example.com';
+      const icon = 'favicon';
+      const id = this.buildUniqueAppId(name, url);
+
+      APPS.push({ id, name, url, icon });
+      saveLinks();
+      rerenderAllLinks();
+
+      const widgetEl = this.getWidgetById(id);
+      if (widgetEl) {
+        this.openWidgetSettingsPanel(widgetEl);
+        const nameInput = widgetSettingsBody?.querySelector('[data-app-setting="name"]');
+        if (nameInput instanceof HTMLInputElement) {
+          nameInput.focus();
+          nameInput.select();
+        }
+      }
+    },
+
+    addWeatherWidgetWithView(view) {
+      const normalized = ['summary', 'hourly', 'forecast'].includes(String(view || '').trim().toLowerCase())
+        ? String(view).trim().toLowerCase()
+        : 'summary';
+
+      const widgetId = this.buildUtilityWidgetId('weather');
+      if (!widgetId) return;
+
+      this.ensureWeatherWidget(widgetId);
+      this.setWidgetSettings(widgetId, { view: normalized }, 'weather');
+
+      const rect = this.getContainerRect();
+      if (rect && !this.layoutById[widgetId]) {
+        const defaultUnits = normalized === 'hourly'
+          ? { w: 1, h: 2 }
+          : (normalized === 'forecast' ? { w: 2, h: 2 } : { w: 2, h: 1 });
+
+        const candidate = this.findClosestAvailableLayout(
+          rect,
+          defaultUnits.w,
+          defaultUnits.h,
+          this.layoutById,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultUnits.w, defaultUnits.h, this.layoutById, widgetId);
+
+        if (candidate) {
+          this.layoutById[widgetId] = this.sanitizeLayout(candidate, rect);
+          this.saveLayout();
+        }
+      }
+
+      this.refresh();
+      this.closeAddWidgetPanel();
+    },
+
+    unitsToPixels(units) {
+      const normalized = Math.max(1, parseInt(units, 10) || 1);
+      return this.snapUnitPx + ((normalized - 1) * this.snapStridePx);
+    },
+
+    getMaxUnitsForSpace(spacePx) {
+      const safeSpace = Math.max(this.snapUnitPx, Math.floor(spacePx || 0));
+      const extra = Math.max(0, safeSpace - this.snapUnitPx);
+      return Math.max(1, Math.floor(extra / this.snapStridePx) + 1);
+    },
+
+    getIconSizeRem(wUnits, hUnits) {
+      const w = Math.max(1, Number(wUnits) || 1);
+      const h = Math.max(1, Number(hUnits) || 1);
+      const scaleUnits = Math.sqrt(w * h);
+      const rem = 2.55 + ((scaleUnits - 1) * 1.1);
+      return Math.max(2.55, Math.min(7.2, rem));
+    },
+
+    applyIconScale(widgetEl, layout) {
+      if (!widgetEl || !layout || !widgetEl.classList.contains('apps-item')) return;
+      const iconRem = this.getIconSizeRem(layout.w, layout.h);
+      widgetEl.style.setProperty('--single-icon-size', `${iconRem.toFixed(2)}rem`);
+    },
+
+    sanitizeLayout(layout, rect, options = {}) {
+      if (!rect) return { x: 0, y: 0, w: 1, h: 1 };
+      const shouldSnapPosition = options?.snapPosition === true;
+
+      const maxW = this.getMaxUnitsForSpace(rect.width);
+      const maxH = this.getMaxUnitsForSpace(rect.height);
+      const w = Math.max(1, Math.min(maxW, Math.round(Number(layout?.w) || 1)));
+      const h = Math.max(1, Math.min(maxH, Math.round(Number(layout?.h) || 1)));
+
+      const widthPx = this.unitsToPixels(w);
+      const heightPx = this.unitsToPixels(h);
+      const maxX = Math.max(0, rect.width - widthPx);
+      const maxY = Math.max(0, rect.height - heightPx);
+
+      const rawX = Number.isFinite(layout?.x) ? layout.x : 0;
+      const rawY = Number.isFinite(layout?.y) ? layout.y : 0;
+      const moveStep = this.moveStepPx;
+      const snappedX = (shouldSnapPosition && moveStep > 0) ? Math.round(rawX / moveStep) * moveStep : rawX;
+      const snappedY = (shouldSnapPosition && moveStep > 0) ? Math.round(rawY / moveStep) * moveStep : rawY;
+
+      return {
+        x: Math.max(0, Math.min(maxX, snappedX)),
+        y: Math.max(0, Math.min(maxY, snappedY)),
+        w,
+        h,
+      };
+    },
+
+    getWidgetMinimumUnits(widgetEl) {
+      const widgetId = String(widgetEl?.dataset?.id || '').trim();
+      const widgetType = this.inferWidgetType(widgetEl);
+      if (!widgetId || !widgetType) return null;
+
+      if (widgetType === 'weather') {
+        const settings = this.getWidgetSettings(widgetId, 'weather');
+        const view = String(settings.view || 'summary').trim().toLowerCase();
+        if (view === 'hourly') return { w: 1, h: 2 };
+        if (view === 'forecast') return { w: 2, h: 2 };
+      }
+
+      return null;
+    },
+
+    enforceWidgetMinimumSize(widgetEl, layout, rect) {
+      if (!rect || !layout || !(widgetEl instanceof HTMLElement)) return layout;
+      const min = this.getWidgetMinimumUnits(widgetEl);
+      if (!min) return layout;
+
+      const maxW = this.getMaxUnitsForSpace(rect.width);
+      const maxH = this.getMaxUnitsForSpace(rect.height);
+      const minW = Math.max(1, Math.min(maxW, Math.round(Number(min.w) || 1)));
+      const minH = Math.max(1, Math.min(maxH, Math.round(Number(min.h) || 1)));
+      if (layout.w >= minW && layout.h >= minH) return layout;
+
+      return this.sanitizeLayout(
+        {
+          ...layout,
+          w: Math.max(layout.w, minW),
+          h: Math.max(layout.h, minH),
+        },
+        rect
+      );
+    },
+
+    areLayoutsOverlapping(a, b) {
+      if (!a || !b) return false;
+      const aRight = a.x + this.unitsToPixels(a.w);
+      const aBottom = a.y + this.unitsToPixels(a.h);
+      const bRight = b.x + this.unitsToPixels(b.w);
+      const bBottom = b.y + this.unitsToPixels(b.h);
+      return a.x < bRight && aRight > b.x && a.y < bBottom && aBottom > b.y;
+    },
+
+    hasCollision(widgetId, candidateLayout, sourceLayouts = this.layoutById) {
+      return Object.entries(sourceLayouts).some(([id, other]) => id !== widgetId && this.areLayoutsOverlapping(candidateLayout, other));
+    },
+
+    findFirstAvailableLayout(rect, wUnits = 1, hUnits = 1, sourceLayouts = this.layoutById, excludeId = null) {
+      if (!rect) return null;
+      const maxCols = this.getMaxUnitsForSpace(rect.width);
+      const maxRows = this.getMaxUnitsForSpace(rect.height);
+      const w = Math.max(1, Math.min(maxCols, Math.round(Number(wUnits) || 1)));
+      const h = Math.max(1, Math.min(maxRows, Math.round(Number(hUnits) || 1)));
+      const maxColStart = Math.max(0, maxCols - w);
+      const maxRowStart = Math.max(0, maxRows - h);
+
+      for (let row = 0; row <= maxRowStart; row += 1) {
+        for (let col = 0; col <= maxColStart; col += 1) {
+          const candidate = {
+            x: col * this.snapStridePx,
+            y: row * this.snapStridePx,
+            w,
+            h,
+          };
+          if (!this.hasCollision(excludeId, candidate, sourceLayouts)) {
+            return candidate;
+          }
+        }
+      }
+      return null;
+    },
+
+    findClosestAvailableLayout(
+      rect,
+      wUnits = 1,
+      hUnits = 1,
+      sourceLayouts = this.layoutById,
+      excludeId = null,
+      preferredCenterX = rect?.width ? rect.width / 2 : 0,
+      preferredCenterY = rect?.height ? rect.height / 2 : 0
+    ) {
+      if (!rect) return null;
+      const maxCols = this.getMaxUnitsForSpace(rect.width);
+      const maxRows = this.getMaxUnitsForSpace(rect.height);
+      const w = Math.max(1, Math.min(maxCols, Math.round(Number(wUnits) || 1)));
+      const h = Math.max(1, Math.min(maxRows, Math.round(Number(hUnits) || 1)));
+      const maxColStart = Math.max(0, maxCols - w);
+      const maxRowStart = Math.max(0, maxRows - h);
+      const widthPx = this.unitsToPixels(w);
+      const heightPx = this.unitsToPixels(h);
+
+      let best = null;
+      let bestDistance = Number.POSITIVE_INFINITY;
+
+      for (let row = 0; row <= maxRowStart; row += 1) {
+        for (let col = 0; col <= maxColStart; col += 1) {
+          const candidate = {
+            x: col * this.snapStridePx,
+            y: row * this.snapStridePx,
+            w,
+            h,
+          };
+          if (this.hasCollision(excludeId, candidate, sourceLayouts)) continue;
+
+          const centerX = candidate.x + (widthPx / 2);
+          const centerY = candidate.y + (heightPx / 2);
+          const distance = Math.hypot(centerX - preferredCenterX, centerY - preferredCenterY);
+
+          if (distance < bestDistance) {
+            best = candidate;
+            bestDistance = distance;
+          } else if (distance === bestDistance && best) {
+            if (candidate.y < best.y || (candidate.y === best.y && candidate.x < best.x)) {
+              best = candidate;
+            }
+          }
+        }
+      }
+
+      return best;
+    },
+
+    getDefaultLayout(widgetEl, widgetId, rect, sourceLayouts = this.layoutById) {
+      if (this.isSearchWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const defaultWidthUnits = Math.max(2, Math.min(maxCols, 7));
+        const centered = this.findClosestAvailableLayout(
+          rect,
+          defaultWidthUnits,
+          1,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        );
+        if (centered) return centered;
+
+        return this.findFirstAvailableLayout(rect, defaultWidthUnits, 1, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultWidthUnits, h: 1 }, rect);
+      }
+
+      if (this.isTimeWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 4));
+        const defaultH = Math.max(2, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isDateWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 4));
+        const defaultH = Math.max(1, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isAnalogClockWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(2, Math.min(maxRows, 3));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isAiWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(3, Math.min(maxCols, 4));
+        const defaultH = Math.max(3, Math.min(maxRows, 4));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isImageWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(2, Math.min(maxRows, 3));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isTextWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(1, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isNotesWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 4));
+        const defaultH = Math.max(2, Math.min(maxRows, 3));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isTodoWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 4));
+        const defaultH = Math.max(3, Math.min(maxRows, 4));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isTimerWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(2, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isCountdownWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(2, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isCalculatorWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(3, Math.min(maxRows, 4));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isWeatherWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(2, Math.min(maxCols, 3));
+        const defaultH = Math.max(1, Math.min(maxRows, 2));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      if (this.isCalendarWidget(widgetEl)) {
+        const maxCols = this.getMaxUnitsForSpace(rect.width);
+        const maxRows = this.getMaxUnitsForSpace(rect.height);
+        const defaultW = Math.max(3, Math.min(maxCols, 5));
+        const defaultH = Math.max(3, Math.min(maxRows, 4));
+        return this.findClosestAvailableLayout(
+          rect,
+          defaultW,
+          defaultH,
+          sourceLayouts,
+          widgetId,
+          rect.width / 2,
+          rect.height / 2
+        ) || this.findFirstAvailableLayout(rect, defaultW, defaultH, sourceLayouts, widgetId)
+          || this.sanitizeLayout({ x: 0, y: 0, w: defaultW, h: defaultH }, rect);
+      }
+
+      return this.findClosestAvailableLayout(
+        rect,
+        1,
+        1,
+        sourceLayouts,
+        widgetId,
+        rect.width / 2,
+        rect.height / 2
+      ) || this.findFirstAvailableLayout(rect, 1, 1, sourceLayouts, widgetId) || { x: 0, y: 0, w: 1, h: 1 };
+    },
+
+    // Keep overlap prevention predictable by finding the nearest free grid slot.
+    resolveCollision(widgetId, desiredLayout, rect, sourceLayouts = this.layoutById) {
+      if (!rect) return null;
+      const target = this.sanitizeLayout(desiredLayout, rect);
+      const maxCols = this.getMaxUnitsForSpace(rect.width);
+      const maxRows = this.getMaxUnitsForSpace(rect.height);
+      const startCol = Math.round(target.x / this.snapStridePx);
+      const startRow = Math.round(target.y / this.snapStridePx);
+      const maxColStart = Math.max(0, maxCols - target.w);
+      const maxRowStart = Math.max(0, maxRows - target.h);
+      const radiusLimit = Math.max(maxCols, maxRows);
+
+      for (let radius = 0; radius <= radiusLimit; radius += 1) {
+        for (let rowOffset = -radius; rowOffset <= radius; rowOffset += 1) {
+          for (let colOffset = -radius; colOffset <= radius; colOffset += 1) {
+            if (Math.max(Math.abs(rowOffset), Math.abs(colOffset)) !== radius) continue;
+            const col = startCol + colOffset;
+            const row = startRow + rowOffset;
+            if (col < 0 || row < 0 || col > maxColStart || row > maxRowStart) continue;
+
+            const candidate = {
+              x: col * this.snapStridePx,
+              y: row * this.snapStridePx,
+              w: target.w,
+              h: target.h,
+            };
+            if (!this.hasCollision(widgetId, candidate, sourceLayouts)) return candidate;
+          }
+        }
+      }
+
+      return this.findFirstAvailableLayout(rect, target.w, target.h, sourceLayouts, widgetId);
+    },
+
+    loadLayout() {
+      this.layoutById = {};
+      try {
+        const raw = localStorage.getItem(ONE_BUTTON_LAYOUT_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Number.isFinite(parsed.x)) {
+          const fallbackId = String(APPS?.[0]?.id || ONE_BUTTON_DEFAULT_APP.id);
+          this.layoutById[fallbackId] = {
+            x: Number(parsed.x),
+            y: Number(parsed.y),
+            w: Number(parsed.w),
+            h: Number(parsed.h),
+          };
+          return;
+        }
+
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          Object.entries(parsed).forEach(([id, layout]) => {
+            if (!id || !layout || typeof layout !== 'object') return;
+            this.layoutById[id] = {
+              x: Number(layout.x),
+              y: Number(layout.y),
+              w: Number(layout.w),
+              h: Number(layout.h),
+            };
+          });
+        }
+      } catch (error) {
+        this.layoutById = {};
+      }
+    },
+
+    saveLayout() {
+      try {
+        localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(this.layoutById));
+        CloudManager.scheduleSave();
+      } catch (error) {
+        // ignore
+      }
+    },
+
+    applySpecialWidgetScale(widgetEl, layout) {
+      if (!widgetEl || !layout) return;
+
+      if (this.isTimeWidget(widgetEl)) {
+        const scaleUnits = Math.max(1, Math.sqrt(layout.w * layout.h));
+        const scale = Math.max(0.95, Math.min(2.3, 0.85 + (scaleUnits * 0.30)));
+        widgetEl.style.setProperty('--time-scale', scale.toFixed(2));
+      } else if (this.isDateWidget(widgetEl)) {
+        const scaleUnits = Math.max(1, Math.sqrt(layout.w * layout.h));
+        const scale = Math.max(0.95, Math.min(2, 0.9 + (scaleUnits * 0.22)));
+        widgetEl.style.setProperty('--date-scale', scale.toFixed(2));
+      } else if (this.isAnalogClockWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const faceSizePx = Math.max(52, minSidePx - 16);
+        const scale = Math.max(0.65, Math.min(3.2, faceSizePx / 120));
+        const handBase = Math.max(2, Math.round(faceSizePx / 56));
+        const centerSize = Math.max(6, Math.round(faceSizePx / 15));
+        const borderWidth = Math.max(1.5, Math.min(3.2, faceSizePx / 56));
+
+        widgetEl.style.setProperty('--analog-scale', scale.toFixed(3));
+        widgetEl.style.setProperty('--analog-face-size', `${Math.round(faceSizePx)}px`);
+        widgetEl.style.setProperty('--analog-hour-width', `${Math.max(3, handBase + 1)}px`);
+        widgetEl.style.setProperty('--analog-minute-width', `${Math.max(2, handBase)}px`);
+        widgetEl.style.setProperty('--analog-second-width', `${Math.max(1, handBase - 1)}px`);
+        widgetEl.style.setProperty('--analog-center-size', `${centerSize}px`);
+        widgetEl.style.setProperty('--analog-border-width', `${borderWidth.toFixed(2)}px`);
+      } else if (this.isAiWidget(widgetEl)) {
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const minSide = Math.max(1, Math.min(w, h));
+        const area = Math.max(1, w * h);
+        const scale = Math.max(0.72, Math.min(1.28, 0.56 + (minSide * 0.22) + Math.min(0.18, (area - 1) * 0.015)));
+        widgetEl.style.setProperty('--ai-scale', scale.toFixed(2));
+        widgetEl.classList.toggle('ai-compact', area <= 6 || minSide <= 2);
+        widgetEl.classList.toggle('ai-tiny', area <= 3 || (w <= 2 && h <= 2));
+      } else if (this.isTextWidget(widgetEl)) {
+        const scaleUnits = Math.max(1, Math.sqrt(layout.w * layout.h));
+        const scale = Math.max(0.9, Math.min(2.2, 0.84 + (scaleUnits * 0.24)));
+        widgetEl.style.setProperty('--text-widget-scale', scale.toFixed(2));
+      } else if (this.isNotesWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.7, Math.min(1.35, minSidePx / 220));
+        widgetEl.style.setProperty('--notes-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('notes-compact', area <= 4 || h <= 2 || w <= 2);
+      } else if (this.isTodoWidget(widgetEl)) {
+        const scaleUnits = Math.max(1, Math.sqrt(layout.w * layout.h));
+        const scale = Math.max(0.9, Math.min(1.6, 0.78 + (scaleUnits * 0.18)));
+        widgetEl.style.setProperty('--todo-scale', scale.toFixed(2));
+      } else if (this.isTimerWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.7, Math.min(1.35, minSidePx / 200));
+        widgetEl.style.setProperty('--timer-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('timer-compact', area <= 2 || h <= 1 || w <= 1);
+      } else if (this.isCountdownWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.7, Math.min(1.35, minSidePx / 200));
+        widgetEl.style.setProperty('--countdown-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('countdown-compact', area <= 2 || h <= 1 || w <= 1);
+      } else if (this.isCalculatorWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.65, Math.min(1.18, minSidePx / 240));
+        widgetEl.style.setProperty('--calculator-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('calculator-narrow', w <= 2);
+        widgetEl.classList.toggle('calculator-short', h <= 3);
+        widgetEl.classList.toggle('calculator-compact', area <= 6 || w <= 2 || h <= 3);
+      } else if (this.isWeatherWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.65, Math.min(1.8, minSidePx / 180));
+        widgetEl.style.setProperty('--weather-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('weather-compact', area <= 3 || h <= 1 || w <= 1);
+        widgetEl.classList.toggle('weather-narrow', w <= 1);
+        widgetEl.classList.toggle('weather-short', h <= 1);
+        widgetEl.classList.toggle('weather-wide', w >= 3);
+      }
+    },
+
+    applyWidgetAppearance(widgetEl, settings) {
+      if (!widgetEl || !settings) return;
+      const showBorder = settings.showBorder !== false;
+      const transparencyValue = Number(settings.transparency);
+      const transparency = Math.max(0, Math.min(1, Number.isFinite(transparencyValue) ? transparencyValue : 0.65));
+      const opacity = 1 - transparency;
+      const borderAlpha = Math.max(0.08, Math.min(0.38, 0.08 + (opacity * 0.3)));
+
+      widgetEl.style.background = `rgba(0, 0, 0, ${opacity.toFixed(3)})`;
+      if (opacity <= 0.01) {
+        widgetEl.style.background = 'transparent';
+        widgetEl.style.backdropFilter = 'none';
+        widgetEl.style.webkitBackdropFilter = 'none';
+      } else {
+        const baseBlur = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--blur')) || 18;
+        const blurPx = Math.max(1, baseBlur * opacity);
+        widgetEl.style.backdropFilter = `blur(${blurPx.toFixed(2)}px)`;
+        widgetEl.style.webkitBackdropFilter = `blur(${blurPx.toFixed(2)}px)`;
+      }
+
+      if (showBorder) {
+        widgetEl.style.border = '';
+        widgetEl.style.borderColor = `rgba(255, 255, 255, ${borderAlpha.toFixed(3)})`;
+      } else {
+        widgetEl.style.border = 'none';
+      }
+    },
+
+    applyWidgetSettings(widgetEl) {
+      if (!widgetEl) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      const widgetType = this.inferWidgetType(widgetEl);
+      if (!widgetId || !widgetType) return;
+      const settings = this.getWidgetSettings(widgetId, widgetType);
+
+      if (widgetType === 'app') {
+        const app = APPS.find((item) => String(item?.id || '').trim() === widgetId)
+          || (widgetId === ONE_BUTTON_DEFAULT_APP.id ? ONE_BUTTON_DEFAULT_APP : null);
+        if (!app) return;
+        let iconValue = String(app.icon || '').trim();
+        let useWebsiteIcon = isUsingWebsiteIcons();
+
+        if (settings.iconSource === 'website') {
+          useWebsiteIcon = true;
+        } else if (settings.iconSource === 'custom') {
+          useWebsiteIcon = false;
+          iconValue = String(settings.customIcon || '').trim() || iconValue;
+        }
+
+        const iconConfig = getAppIconMarkup({ ...app, icon: iconValue }, useWebsiteIcon);
+        const iconWrap = widgetEl.querySelector('.apps-icon');
+        if (iconWrap) {
+          iconWrap.innerHTML = iconConfig.markup;
+          const img = iconWrap.querySelector('img.apps-favicon');
+          if (img) {
+            img.addEventListener('error', () => {
+              iconWrap.innerHTML = iconConfig.fallback;
+            }, { once: true });
+          }
+        }
+        const scale = Math.max(0.6, Math.min(1.8, Number(settings.iconScale) || 1));
+        widgetEl.style.setProperty('--widget-icon-scale', scale.toFixed(2));
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'search') {
+        const input = widgetEl.querySelector('.searchbox');
+        if (input instanceof HTMLInputElement) {
+          input.placeholder = String(settings.placeholder || 'Search Google...');
+          const fontScale = Math.max(0.8, Math.min(1.6, Number(settings.fontSize) || 1));
+          input.style.fontSize = `${fontScale}rem`;
+          input.style.color = settings.textColor ? String(settings.textColor) : '';
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'time') {
+        const valueEl = widgetEl.querySelector('.one-button-time-value');
+        if (valueEl instanceof HTMLElement) {
+          const useAccent = currentSettings.clockColor === true || currentSettings.clockColor === 'true';
+          valueEl.style.fontFamily = settings.fontFamily && settings.fontFamily !== 'inherit' ? String(settings.fontFamily) : '';
+          valueEl.style.fontSize = Number(settings.fontSize) > 0 ? `${Number(settings.fontSize)}rem` : '';
+          valueEl.style.color = settings.color ? String(settings.color) : (useAccent ? 'var(--brand-color)' : '');
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'date') {
+        const valueEl = widgetEl.querySelector('.one-button-date-value');
+        if (valueEl instanceof HTMLElement) {
+          const useAccent = currentSettings.clockColor === true || currentSettings.clockColor === 'true';
+          valueEl.style.fontFamily = settings.fontFamily && settings.fontFamily !== 'inherit' ? String(settings.fontFamily) : '';
+          valueEl.style.fontSize = Number(settings.fontSize) > 0 ? `${Number(settings.fontSize)}rem` : '';
+          valueEl.style.color = settings.color ? String(settings.color) : (useAccent ? 'var(--brand-color)' : '');
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'analog') {
+        const secondHand = widgetEl.querySelector('.analog-second-hand');
+        if (secondHand instanceof HTMLElement) {
+          secondHand.style.display = settings.showSeconds === false ? 'none' : '';
+        }
+        widgetEl.classList.toggle('analog-hide-numbers', settings.showNumbers === false);
+        if (settings.accentColor) {
+          widgetEl.style.setProperty('--analog-accent', String(settings.accentColor));
+        } else {
+          widgetEl.style.removeProperty('--analog-accent');
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'ai') {
+        const titleEl = widgetEl.querySelector('.one-button-ai-title');
+        const inputEl = widgetEl.querySelector('.one-button-ai-input');
+        const modelSelectEl = widgetEl.querySelector('.one-button-ai-model-select');
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--ai-font-scale', scale.toFixed(2));
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'AI Chat');
+        }
+        if (inputEl instanceof HTMLTextAreaElement) {
+          inputEl.placeholder = String(settings.placeholder || 'Ask something...');
+        }
+        if (modelSelectEl instanceof HTMLSelectElement) {
+          const selectedModel = String(settings.model || '').trim();
+          modelSelectEl.innerHTML = this.buildAiModelOptionsMarkup(selectedModel);
+          modelSelectEl.value = selectedModel;
+        }
+        this.renderAiWidgetHistory(widgetEl);
+        this.applyWidgetAppearance(widgetEl, settings);
+        this.fitAiInputHeight(widgetEl);
+        return;
+      }
+
+      if (widgetType === 'image') {
+        const imageEl = widgetEl.querySelector('.one-button-image-preview');
+        const emptyEl = widgetEl.querySelector('.one-button-image-empty');
+        const imageUrl = String(settings.imageUrl || '').trim();
+        const fit = String(settings.imageFit || 'cover').trim() || 'cover';
+        const opacity = Math.max(0.2, Math.min(1, Number(settings.imageOpacity) || 1));
+
+        if (imageEl instanceof HTMLImageElement) {
+          imageEl.style.objectFit = ['cover', 'contain', 'fill'].includes(fit) ? fit : 'cover';
+          imageEl.style.opacity = String(opacity);
+          if (imageUrl) {
+            imageEl.src = imageUrl;
+            imageEl.style.display = '';
+          } else {
+            imageEl.removeAttribute('src');
+            imageEl.style.display = 'none';
+          }
+        }
+        if (emptyEl instanceof HTMLElement) {
+          emptyEl.style.display = imageUrl ? 'none' : '';
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'text') {
+        const contentEl = widgetEl.querySelector('.one-button-text-content');
+        if (contentEl instanceof HTMLElement) {
+          contentEl.textContent = String(settings.text || 'Custom Text');
+          contentEl.style.fontFamily = settings.fontFamily && settings.fontFamily !== 'inherit' ? String(settings.fontFamily) : '';
+          contentEl.style.fontSize = `${Math.max(0.7, Math.min(2.4, Number(settings.fontSize) || 1)).toFixed(2)}rem`;
+          contentEl.style.fontWeight = String(settings.fontWeight || '600');
+          contentEl.style.textAlign = ['left', 'center', 'right'].includes(String(settings.textAlign || 'center'))
+            ? String(settings.textAlign)
+            : 'center';
+          contentEl.style.color = settings.textColor ? String(settings.textColor) : '';
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'notes') {
+        const titleEl = widgetEl.querySelector('.one-button-notes-title');
+        const editorEl = widgetEl.querySelector('.one-button-notes-editor');
+        const clearBtn = widgetEl.querySelector('.one-button-notes-clear-btn');
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--notes-font-scale', scale.toFixed(2));
+
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'Notes');
+        }
+        if (editorEl instanceof HTMLElement) {
+          const placeholder = String(settings.placeholder || 'Write a note...');
+          editorEl.setAttribute('data-placeholder', placeholder);
+
+          const nextHtmlRaw = (settings.html != null && String(settings.html).trim() !== '')
+            ? String(settings.html)
+            : '';
+          const nextText = settings.text == null ? '' : String(settings.text);
+          const nextHtml = nextHtmlRaw
+            || (nextText ? `${this.escapeAiHtml(nextText).replace(/\n/g, '<br>')}` : '');
+
+          const isFocused = document.activeElement === editorEl;
+          if (!isFocused) {
+            if (editorEl.innerHTML !== nextHtml) editorEl.innerHTML = nextHtml;
+          }
+        }
+        if (clearBtn instanceof HTMLButtonElement) {
+          const currentText = editorEl instanceof HTMLElement ? (editorEl.textContent || '') : String(settings.text || '');
+          clearBtn.disabled = !String(currentText || '').trim();
+        }
+
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'todo') {
+        const titleEl = widgetEl.querySelector('.one-button-todo-title');
+        const inputEl = widgetEl.querySelector('.one-button-todo-input');
+        const clearDoneBtn = widgetEl.querySelector('.one-button-todo-clear-done-btn');
+        const clearAllBtn = widgetEl.querySelector('.one-button-todo-clear-all-btn');
+        const items = Array.isArray(settings.items) ? settings.items : [];
+        const hasCompleted = items.some((item) => item && item.done === true);
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--todo-font-scale', scale.toFixed(2));
+
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'To-do');
+        }
+        if (inputEl instanceof HTMLInputElement) {
+          inputEl.placeholder = String(settings.placeholder || 'Add a task...');
+        }
+        if (clearDoneBtn instanceof HTMLButtonElement) {
+          clearDoneBtn.disabled = !hasCompleted;
+        }
+        if (clearAllBtn instanceof HTMLButtonElement) {
+          clearAllBtn.disabled = items.length === 0;
+        }
+
+        this.renderTodoWidgetList(widgetEl, settings);
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'timer') {
+        const titleEl = widgetEl.querySelector('.one-button-timer-title');
+        const resetBtn = widgetEl.querySelector('.one-button-timer-reset-btn');
+        const inputEl = widgetEl.querySelector('.one-button-timer-input');
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--timer-font-scale', scale.toFixed(2));
+
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'Timer');
+        }
+
+        if (inputEl instanceof HTMLInputElement && document.activeElement !== inputEl) {
+          const elapsedMs = Math.max(0, Number(settings.elapsedMs) || 0);
+          inputEl.value = this.formatDurationForInput(elapsedMs);
+        }
+
+        this.renderTimerWidget(widgetEl, settings);
+        this.syncTimerTicker(widgetEl, settings);
+
+        if (resetBtn instanceof HTMLButtonElement) {
+          const elapsedMs = this.getTimerElapsedMs(settings);
+          resetBtn.disabled = elapsedMs <= 0 && settings.running !== true;
+        }
+
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'countdown') {
+        const titleEl = widgetEl.querySelector('.one-button-countdown-title');
+        const inputEl = widgetEl.querySelector('.one-button-countdown-input');
+        const resetBtn = widgetEl.querySelector('.one-button-countdown-reset-btn');
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--countdown-font-scale', scale.toFixed(2));
+
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'Countdown');
+        }
+
+        if (inputEl instanceof HTMLInputElement && document.activeElement !== inputEl) {
+          const durationMs = Math.max(0, Number(settings.durationMs) || 0);
+          inputEl.value = this.formatDurationForInput(durationMs);
+        }
+
+        this.renderCountdownWidget(widgetEl, settings);
+        this.syncCountdownTicker(widgetEl, settings);
+
+        if (resetBtn instanceof HTMLButtonElement) {
+          const remainingMs = this.getCountdownRemainingMs(settings);
+          resetBtn.disabled = remainingMs <= 0 && settings.running !== true;
+        }
+
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'calculator') {
+        const titleEl = widgetEl.querySelector('.one-button-calculator-title');
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--calculator-font-scale', scale.toFixed(2));
+
+        if (titleEl instanceof HTMLElement) {
+          titleEl.textContent = String(settings.title || 'Calculator');
+        }
+
+        this.renderCalculatorWidget(widgetEl, settings);
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'weather') {
+        const scale = Math.max(0.7, Math.min(1.6, Number(settings.fontScale) || 1));
+        const viewRaw = String(settings.view || 'summary').trim().toLowerCase();
+        const view = ['summary', 'hourly', 'forecast'].includes(viewRaw)
+          ? viewRaw
+          : 'summary';
+        widgetEl.style.setProperty('--weather-user-scale', scale.toFixed(2));
+        const infoEl = widgetEl.querySelector('.weather-info, #weather-info');
+        if (infoEl instanceof HTMLElement) {
+          infoEl.style.color = settings.textColor ? String(settings.textColor) : '';
+        }
+        widgetEl.classList.toggle('weather-view-hourly', view === 'hourly');
+        widgetEl.classList.toggle('weather-view-forecast', view === 'forecast');
+        widgetEl.classList.toggle('weather-view-summary', view === 'summary');
+        widgetEl.dataset.weatherView = view;
+        widgetEl.classList.toggle('weather-fixed-detail', settings.autoDetailBySize === false);
+        widgetEl.dataset.weatherDetailLevel = ['compact', 'normal', 'detailed'].includes(String(settings.detailLevel || 'normal'))
+          ? String(settings.detailLevel)
+          : 'normal';
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'calendar') {
+        const scale = Math.max(0.8, Math.min(1.35, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--calendar-user-scale', scale.toFixed(2));
+        if (settings.accentColor) {
+          widgetEl.style.setProperty('--calendar-user-accent', String(settings.accentColor));
+        } else {
+          widgetEl.style.removeProperty('--calendar-user-accent');
+        }
+
+        const searchContainer = widgetEl.querySelector('.calendar-search-container, #calendar-search-container');
+        const searchToggleBtn = widgetEl.querySelector('.calendar-search-toggle, #calendar-search-toggle');
+        const isPrimaryCalendar = widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID;
+        if (searchContainer instanceof HTMLElement) {
+          if (!isPrimaryCalendar || settings.showSearch === false) {
+            searchContainer.style.display = 'none';
+          }
+        }
+        if (searchToggleBtn instanceof HTMLElement) {
+          searchToggleBtn.style.display = (!isPrimaryCalendar || settings.showSearch === false) ? 'none' : '';
+        }
+        this.applyWidgetAppearance(widgetEl, settings);
+      }
+    },
+
+    applyLayoutToWidget(widgetEl, layout) {
+      if (!widgetEl || !layout) return;
+      widgetEl.style.width = `${this.unitsToPixels(layout.w)}px`;
+      widgetEl.style.height = `${this.unitsToPixels(layout.h)}px`;
+      widgetEl.style.left = `${layout.x}px`;
+      widgetEl.style.top = `${layout.y}px`;
+      widgetEl.dataset.size = `${layout.w}x${layout.h}`;
+      this.applySpecialWidgetScale(widgetEl, layout);
+      this.applyIconScale(widgetEl, layout);
+      this.applyWidgetSettings(widgetEl);
+      if (this.isWeatherWidget(widgetEl) && weatherDataCache) {
+        renderWeatherSummaryForWidget(widgetEl);
+      }
+    },
+
+    bindWidgetEvents(widgetEl) {
+      if (!widgetEl || widgetEl.dataset.widgetBound === 'true') return;
+      widgetEl.dataset.widgetBound = 'true';
+
+      widgetEl.addEventListener('click', (event) => {
+        if (this.isEditMode || this.draggedDuringGesture) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      });
+
+      widgetEl.addEventListener('pointerdown', (event) => {
+        if (!this.isEditMode || this.interaction) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (event.target instanceof Element && event.target.closest('.single-resize-handle')) return;
+        if (event.target instanceof Element && event.target.closest('.single-settings-handle')) return;
+        this.startInteraction(event, widgetEl, 'move');
+      });
+
+      const resizeHandle = widgetEl.querySelector('.single-resize-handle');
+      if (resizeHandle && resizeHandle.dataset.resizeBound !== 'true') {
+        resizeHandle.dataset.resizeBound = 'true';
+        resizeHandle.addEventListener('click', (event) => {
+          if (this.isEditMode) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        });
+        resizeHandle.addEventListener('pointerdown', (event) => {
+          if (!this.isEditMode || this.interaction) return;
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          this.startInteraction(event, widgetEl, 'resize');
+          event.stopPropagation();
+        });
+      }
+
+      const settingsHandle = widgetEl.querySelector('.single-settings-handle');
+      if (settingsHandle && settingsHandle.dataset.settingsBound !== 'true') {
+        settingsHandle.dataset.settingsBound = 'true';
+        settingsHandle.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!this.isEditMode) return;
+          this.openWidgetSettingsPanel(widgetEl);
+        });
+        settingsHandle.addEventListener('pointerdown', (event) => {
+          if (this.isEditMode) {
+            event.stopPropagation();
+          }
+        });
+      }
+    },
+
+    syncWidgetLayouts() {
+      const rect = this.getContainerRect();
+      const widgets = this.getWidgets();
+      if (!rect || widgets.length === 0) {
+        this.syncToggleLabel();
+        return;
+      }
+
+      const placedLayouts = {};
+      let hasChanges = false;
+
+      widgets.forEach((widgetEl) => {
+        const id = String(widgetEl.dataset.id || '').trim();
+        if (!id) return;
+
+        const fallback = this.getDefaultLayout(widgetEl, id, rect, placedLayouts);
+        let layout = this.layoutById[id] || fallback;
+        layout = this.sanitizeLayout(layout, rect);
+        layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
+
+        if (this.hasCollision(id, layout, placedLayouts)) {
+          const resolved = this.resolveCollision(id, layout, rect, placedLayouts) || fallback;
+          layout = resolved;
+          hasChanges = true;
+        }
+
+        layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
+
+        if (!this.layoutById[id]) {
+          // New widgets are auto-placed on the nearest free slot.
+          hasChanges = true;
+        }
+
+        placedLayouts[id] = layout;
+        this.applyLayoutToWidget(widgetEl, layout);
+        this.bindWidgetEvents(widgetEl);
+      });
+
+      if (Object.keys(this.layoutById).length !== Object.keys(placedLayouts).length) {
+        hasChanges = true;
+      }
+
+      this.layoutById = placedLayouts;
+      if (hasChanges) this.saveLayout();
+      this.syncToggleLabel();
+    },
+
+    refresh() {
+      if (!ONE_BUTTON_MODE) return;
+      requestAnimationFrame(() => {
+        this.ensureSearchWidget();
+        this.syncWidgetLayouts();
+      });
+    },
+
+    openAddWidgetPanel() {
+      if (!widgetPickerModal) return;
+      settingsPanel?.classList.remove('open');
+      this.closeWidgetSettingsPanel();
+      if (widgetPickerSearchInput) widgetPickerSearchInput.value = '';
+      this.renderWidgetPickerOptions('');
+      widgetPickerModal.classList.add('open');
+      widgetPickerModal.setAttribute('aria-hidden', 'false');
+      if (widgetPickerSearchInput) {
+        widgetPickerSearchInput.focus();
+        widgetPickerSearchInput.select();
+        return;
+      }
+      const firstOption = widgetPickerGrid?.querySelector('.widget-picker-item:not([disabled])');
+      if (firstOption instanceof HTMLElement) {
+        firstOption.focus();
+      }
+    },
+
+    closeAddWidgetPanel() {
+      if (!widgetPickerModal) return;
+      widgetPickerModal.classList.remove('open');
+      widgetPickerModal.setAttribute('aria-hidden', 'true');
+    },
+
+    startInteraction(event, widgetEl, type) {
+      if (!widgetEl) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const rect = this.getContainerRect();
+      if (!rect) return;
+
+      const startLayout = this.sanitizeLayout(this.layoutById[widgetId] || { x: 0, y: 0, w: 1, h: 1 }, rect);
+      this.interaction = {
+        type,
+        widgetId,
+        widgetEl,
+        pointerId: event.pointerId,
+        startPointerX: event.clientX,
+        startPointerY: event.clientY,
+        startLayout,
+        draftLayout: { ...startLayout },
+      };
+
+      this.draggedDuringGesture = false;
+      widgetEl.classList.add(type === 'resize' ? 'is-resizing' : 'is-dragging');
+      widgetEl.setPointerCapture?.(event.pointerId);
+
+      this.moveHandler = this.handlePointerMove.bind(this);
+      this.upHandler = this.endInteraction.bind(this);
+      window.addEventListener('pointermove', this.moveHandler, { passive: false });
+      window.addEventListener('pointerup', this.upHandler, { passive: true });
+      window.addEventListener('pointercancel', this.upHandler, { passive: true });
+
+      event.preventDefault();
+    },
+
+    handlePointerMove(event) {
+      const active = this.interaction;
+      if (!active) return;
+      if (active.pointerId !== null && event.pointerId !== active.pointerId) return;
+
+      const rect = this.getContainerRect();
+      if (!rect) return;
+
+      const dx = event.clientX - active.startPointerX;
+      const dy = event.clientY - active.startPointerY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) this.draggedDuringGesture = true;
+
+      let nextLayout = active.startLayout;
+      if (active.type === 'resize') {
+        nextLayout = this.sanitizeLayout(
+          {
+            x: active.startLayout.x,
+            y: active.startLayout.y,
+            w: active.startLayout.w + Math.round(dx / this.snapStridePx),
+            h: active.startLayout.h + Math.round(dy / this.snapStridePx),
+          },
+          rect,
+          { snapPosition: false }
+        );
+      } else {
+        nextLayout = this.sanitizeLayout(
+          {
+            x: active.startLayout.x + dx,
+            y: active.startLayout.y + dy,
+            w: active.startLayout.w,
+            h: active.startLayout.h,
+          },
+          rect,
+          { snapPosition: true }
+        );
+      }
+
+      nextLayout = this.enforceWidgetMinimumSize(active.widgetEl, nextLayout, rect);
+      active.draftLayout = nextLayout;
+      this.applyLayoutToWidget(active.widgetEl, nextLayout);
+      event.preventDefault();
+    },
+
+    endInteraction(event) {
+      const active = this.interaction;
+      if (!active) return;
+      if (active.pointerId !== null && event.pointerId !== active.pointerId) return;
+
+      const rect = this.getContainerRect();
+      if (active.widgetEl) active.widgetEl.classList.remove('is-dragging', 'is-resizing');
+
+      if (this.moveHandler) window.removeEventListener('pointermove', this.moveHandler);
+      if (this.upHandler) {
+        window.removeEventListener('pointerup', this.upHandler);
+        window.removeEventListener('pointercancel', this.upHandler);
+      }
+      this.moveHandler = null;
+      this.upHandler = null;
+
+      const baseLayout = rect
+        ? this.sanitizeLayout(active.draftLayout || active.startLayout, rect, { snapPosition: true })
+        : active.startLayout;
+      const nextLayouts = { ...this.layoutById };
+      let finalLayout = baseLayout;
+      if (rect) {
+        finalLayout = this.enforceWidgetMinimumSize(active.widgetEl, finalLayout, rect);
+      }
+
+      if (rect && this.hasCollision(active.widgetId, finalLayout, nextLayouts)) {
+        const resolved = this.resolveCollision(active.widgetId, finalLayout, rect, nextLayouts);
+        if (resolved) finalLayout = resolved;
+      }
+
+      nextLayouts[active.widgetId] = finalLayout;
+      this.layoutById = nextLayouts;
+      this.interaction = null;
+      this.refresh();
+      this.saveLayout();
+
+      setTimeout(() => {
+        this.draggedDuringGesture = false;
+      }, 0);
+    },
+
+    syncToggleLabel() {
+      if (!this.toggleBtn) return;
+      this.toggleBtn.textContent = this.isEditMode ? 'Done' : 'Edit';
+      this.toggleBtn.setAttribute('aria-pressed', this.isEditMode ? 'true' : 'false');
+      this.toggleBtn.classList.toggle('active', this.isEditMode);
+    },
+
+    setEditMode(enabled) {
+      this.isEditMode = !!enabled;
+      document.body.classList.toggle('one-button-edit', this.isEditMode);
+      if (!this.isEditMode) this.closeWidgetSettingsPanel();
+
+      if (!this.isEditMode && this.interaction) {
+        if (this.moveHandler) window.removeEventListener('pointermove', this.moveHandler);
+        if (this.upHandler) {
+          window.removeEventListener('pointerup', this.upHandler);
+          window.removeEventListener('pointercancel', this.upHandler);
+        }
+        this.moveHandler = null;
+        this.upHandler = null;
+        this.interaction.widgetEl?.classList.remove('is-dragging', 'is-resizing');
+        this.interaction = null;
+        this.draggedDuringGesture = false;
+        this.refresh();
+      }
+
+      this.syncToggleLabel();
+    },
+  };
 
   // ------------------------------
   // CLOUD SYNC MANAGER (Google Drive)
@@ -419,6 +5888,8 @@ document.addEventListener('DOMContentLoaded', () => {
           apps: APPS,
           sites: SITES,
           chatHistory: AI_Chat.chatHistories,
+          widgetSettings: OneButtonEditor.widgetSettingsById,
+          widgetLayout: OneButtonEditor.layoutById,
           timestamp: Date.now()
         };
         
@@ -515,31 +5986,90 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // CLOCK & DATE
   // ------------------------------
-  function updateTime() {
-    const d = new Date();
-    let hr = d.getHours();
-    let min = d.getMinutes().toString().padStart(2, "0");
-    let sec = d.getSeconds().toString().padStart(2, "0");
-    
-    if (currentSettings.timeFormat === '24') {
-      timeEl.textContent = `${hr.toString().padStart(2, '0')}:${min}:${sec}`;
-    } else {
-      let ampm = hr >= 12 ? "PM" : "AM";
-      hr = hr % 12;
-      hr = hr ? hr : 12;
-      timeEl.textContent = `${hr}:${min}:${sec} ${ampm}`;
+  function formatTimeForDisplay(dateObj, format = '12', showSeconds = true) {
+    const hour24 = dateObj.getHours();
+    const min = dateObj.getMinutes().toString().padStart(2, '0');
+    const sec = dateObj.getSeconds().toString().padStart(2, '0');
+    if (format === '24') {
+      return showSeconds
+        ? `${hour24.toString().padStart(2, '0')}:${min}:${sec}`
+        : `${hour24.toString().padStart(2, '0')}:${min}`;
     }
+    const ampm = hour24 >= 12 ? 'PM' : 'AM';
+    const hour12 = hour24 % 12 || 12;
+    return showSeconds ? `${hour12}:${min}:${sec} ${ampm}` : `${hour12}:${min} ${ampm}`;
+  }
 
-    const options = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
-    dateEl.textContent = d.toLocaleDateString("en-GB", options);
+  function formatDateForDisplay(dateObj, mode = 'long') {
+    const longDateOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+    const shortDateOptions = { day: "2-digit", month: "short", year: "numeric" };
+    const numericDateOptions = { day: "2-digit", month: "2-digit", year: "numeric" };
+    if (mode === 'short') return dateObj.toLocaleDateString("en-GB", shortDateOptions);
+    if (mode === 'numeric') return dateObj.toLocaleDateString("en-GB", numericDateOptions);
+    return dateObj.toLocaleDateString("en-GB", longDateOptions);
+  }
 
-    setTimeout(updateTime, 1000);
+  function updateAnalogClockWidgets(dateObj) {
+    document.querySelectorAll('#apps .one-button-analog-clock-widget[data-id]').forEach((widgetEl) => {
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      const settings = OneButtonEditor.getWidgetSettings(widgetId, 'analog');
+      const hours = dateObj.getHours() % 12;
+      const minutes = dateObj.getMinutes();
+      const seconds = dateObj.getSeconds();
+      const hourRotation = (hours + (minutes / 60)) * 30;
+      const minuteRotation = (minutes + (seconds / 60)) * 6;
+      const secondRotation = seconds * 6;
+
+      widgetEl.style.setProperty('--analog-hour-rotation', `${hourRotation}deg`);
+      widgetEl.style.setProperty('--analog-minute-rotation', `${minuteRotation}deg`);
+      widgetEl.style.setProperty('--analog-second-rotation', `${secondRotation}deg`);
+
+      const secondHand = widgetEl.querySelector('.analog-second-hand');
+      if (secondHand instanceof HTMLElement) {
+        secondHand.style.display = settings.showSeconds === false ? 'none' : '';
+      }
+    });
+  }
+
+  function updateTime() {
+    const dateObj = new Date();
+    const headerTimeEl = document.getElementById("header-time");
+    const headerDateEl = document.getElementById("header-date");
+    const headerFormat = currentSettings.timeFormat === '24' ? '24' : '12';
+
+    if (headerTimeEl) headerTimeEl.textContent = formatTimeForDisplay(dateObj, headerFormat, true);
+    if (headerDateEl) headerDateEl.textContent = formatDateForDisplay(dateObj, 'long');
+
+    document.querySelectorAll('#apps .one-button-time-widget[data-id]').forEach((widgetEl) => {
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      const valueEl = widgetEl.querySelector('.one-button-time-value');
+      if (!(valueEl instanceof HTMLElement)) return;
+      const settings = OneButtonEditor.getWidgetSettings(widgetId, 'time');
+      const timeFormat = settings.timeFormat === '12' || settings.timeFormat === '24'
+        ? settings.timeFormat
+        : headerFormat;
+      const showSeconds = settings.showSeconds !== false;
+      valueEl.textContent = formatTimeForDisplay(dateObj, timeFormat, showSeconds);
+    });
+
+    document.querySelectorAll('#apps .one-button-date-widget[data-id]').forEach((widgetEl) => {
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      const valueEl = widgetEl.querySelector('.one-button-date-value');
+      if (!(valueEl instanceof HTMLElement)) return;
+      const settings = OneButtonEditor.getWidgetSettings(widgetId, 'date');
+      valueEl.textContent = formatDateForDisplay(dateObj, settings.dateFormat || 'long');
+    });
+
+    updateAnalogClockWidgets(dateObj);
+
+    if (timeUpdateTimer) clearTimeout(timeUpdateTimer);
+    timeUpdateTimer = setTimeout(updateTime, 1000);
   }
 
   // ------------------------------
   // SEARCH WITH AUTOCOMPLETE & KEYBOARD NAV
   // ------------------------------
-  const performSearch = (query) => {
+  const performSearch = (query, sourceInput = null) => {
     if (!query) return;
 
     // Check if the query is a URL (starts with http/https) or a domain-like string (contains '.' and no spaces)
@@ -553,7 +6083,11 @@ document.addEventListener('DOMContentLoaded', () => {
       // Otherwise, treat it as a search term
       window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, "_blank");
     }
-    searchInput.value = ''; // Clear the input after search
+    if (sourceInput instanceof HTMLInputElement) {
+      sourceInput.value = '';
+    } else if (searchInput) {
+      searchInput.value = '';
+    }
   };
 
   const fetchSuggestions = (query) => {
@@ -690,31 +6224,163 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // DYNAMICALLY GENERATE APPS & SITES
   // ------------------------------
+  function isUsingWebsiteIcons() {
+    return currentSettings.useWebsiteIcons === true || currentSettings.useWebsiteIcons === 'true';
+  }
+
+  function isImageIconValue(value) {
+    const icon = String(value || '').trim();
+    if (!icon) return false;
+    if (/^data:image\//i.test(icon)) return true;
+    if (/^blob:/i.test(icon)) return true;
+    if (/^https?:\/\//i.test(icon)) return true;
+    if (/^(?:\.{0,2}\/|\/).+\.(svg|png|jpe?g|gif|webp|ico)(\?.*)?$/i.test(icon)) return true;
+    return false;
+  }
+
+  function isWebsiteIconValue(value) {
+    const icon = String(value || '').trim().toLowerCase();
+    return icon === 'favicon' || icon === 'website';
+  }
+
+  function getWebsiteFaviconUrl(url) {
+    const normalized = normalizeDashboardUrl(url);
+    if (!normalized) return '';
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return `https://www.google.com/s2/favicons?sz=128&domain_url=${encodeURIComponent(parsed.origin)}`;
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function readIconFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) {
+        reject(new Error('No file selected'));
+        return;
+      }
+      const isImageType = (file.type || '').startsWith('image/');
+      const isSvgByName = /\.svg$/i.test(file.name || '');
+      if (!isImageType && !isSvgByName) {
+        reject(new Error('Only image files are supported.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (event) => resolve(String(event?.target?.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function getAppIconMarkup(app, useWebsiteIcons) {
+    const iconValue = String(app?.icon || '').trim();
+    const forceWebsiteIcon = isWebsiteIconValue(iconValue);
+    const classIcon = iconValue && !isImageIconValue(iconValue) && !forceWebsiteIcon ? iconValue : 'uil-apps';
+
+    if (isImageIconValue(iconValue)) {
+      return {
+        markup: `<img class="apps-favicon apps-custom-icon" src="${iconValue}" alt="" loading="lazy">`,
+        fallback: useWebsiteIcons
+          ? `<img class="apps-favicon" src="${getWebsiteFaviconUrl(app.url)}" alt="" loading="lazy">`
+          : `<i class="uil ${classIcon}"></i>`
+      };
+    }
+
+    if (useWebsiteIcons || forceWebsiteIcon) {
+      return {
+        markup: `<img class="apps-favicon" src="${getWebsiteFaviconUrl(app.url)}" alt="" loading="lazy">`,
+        fallback: `<i class="uil ${classIcon}"></i>`
+      };
+    }
+
+    return {
+      markup: `<i class="uil ${classIcon}"></i>`,
+      fallback: `<i class="uil ${classIcon}"></i>`
+    };
+  }
+
+  function getWidgetPickerIconMarkup(iconValue, url) {
+    const icon = String(iconValue || '').trim();
+    if (isWebsiteIconValue(icon)) {
+      const faviconUrl = getWebsiteFaviconUrl(url);
+      if (faviconUrl) return `<img class="widget-picker-preview-icon" src="${faviconUrl}" alt="">`;
+      return `<i class="uil uil-apps"></i>`;
+    }
+    if (isImageIconValue(icon)) {
+      return `<img class="widget-picker-preview-icon" src="${icon}" alt="">`;
+    }
+    return `<i class="uil ${icon || 'uil-apps'}"></i>`;
+  }
+
   function generateApps() {
     if (!appsLoop) return;
     appsLoop.innerHTML = '';
-    APPS.forEach(app => {
+    const appsToRender = Array.isArray(APPS) && APPS.length ? APPS : [ONE_BUTTON_DEFAULT_APP];
+    const useWebsiteIcons = isUsingWebsiteIcons();
+
+    appsToRender.forEach(app => {
       const appLink = document.createElement('a');
       appLink.className = 'apps-item';
       appLink.href = app.url;
+      appLink.title = app.url;
       appLink.target = '_blank';
       appLink.rel = 'noopener';
       appLink.dataset.id = app.id;
+      appLink.dataset.widgetType = 'app';
+      const iconConfig = getAppIconMarkup(app, useWebsiteIcons);
       appLink.innerHTML = `
-        <div class="apps-icon"><i class="uil ${app.icon}"></i></div>
+        <div class="apps-icon">${iconConfig.markup}</div>
         <div class="apps-text"><span>${app.name}</span></div>
       `;
+
+      if (useWebsiteIcons || isImageIconValue(app.icon) || isWebsiteIconValue(app.icon)) {
+        const faviconImg = appLink.querySelector('.apps-favicon');
+        if (faviconImg) {
+          faviconImg.addEventListener('error', () => {
+            const iconWrap = appLink.querySelector('.apps-icon');
+            if (iconWrap) iconWrap.innerHTML = iconConfig.fallback;
+          }, { once: true });
+        }
+      }
+
+      if (ONE_BUTTON_MODE) {
+        const resizeHandle = document.createElement('button');
+        resizeHandle.type = 'button';
+        resizeHandle.className = 'single-resize-handle';
+        resizeHandle.setAttribute('aria-label', `Resize ${app.name || 'widget'}`);
+        resizeHandle.title = 'Drag corner to resize';
+        resizeHandle.innerHTML = '<span aria-hidden="true">+</span>';
+        appLink.appendChild(resizeHandle);
+
+        const settingsHandle = document.createElement('button');
+        settingsHandle.type = 'button';
+        settingsHandle.className = 'single-settings-handle';
+        settingsHandle.setAttribute('aria-label', `${app.name || 'Widget'} settings`);
+        settingsHandle.title = 'Widget settings';
+        settingsHandle.innerHTML = '<i class="uil uil-cog" aria-hidden="true"></i>';
+        appLink.appendChild(settingsHandle);
+      }
+
       appsLoop.appendChild(appLink);
     });
+
+    if (ONE_BUTTON_MODE) {
+      OneButtonEditor.refresh();
+    }
   }
 
   function generateSites() {
     if (!sitesList) return;
     sitesList.innerHTML = '';
+    if (ONE_BUTTON_MODE) return;
+
     SITES.forEach(site => {
       const siteLink = document.createElement('a');
       siteLink.className = 'site-item';
       siteLink.href = site.url;
+      siteLink.title = site.url;
       siteLink.target = '_blank';
       siteLink.rel = 'noopener';
       siteLink.dataset.id = site.url;
@@ -769,7 +6435,12 @@ document.addEventListener('DOMContentLoaded', () => {
     else addNewSiteBtn.innerHTML = '<i class="uil uil-plus"></i> Add';
 
     if (type === 'app') {
-      APPS.splice(index, 1);
+      const removed = APPS.splice(index, 1)[0];
+      const removedId = String(removed?.id || '').trim();
+      if (removedId && OneButtonEditor.widgetSettingsById[removedId]) {
+        delete OneButtonEditor.widgetSettingsById[removedId];
+        OneButtonEditor.saveWidgetSettings();
+      }
     } else if (type === 'site') {
       SITES.splice(index, 1);
     }
@@ -809,9 +6480,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   addNewAppBtn.addEventListener('click', () => {
     const name = newAppNameInput.value.trim();
-    const url = newAppUrlInput.value.trim();
-    const icon = newAppIconInput.value.trim();
-    if (name && url && icon) {
+    const url = normalizeDashboardUrl(newAppUrlInput.value);
+    const icon = newAppIconInput.value.trim() || 'uil-apps';
+    if (name && url) {
       if (editingState.type === 'app' && editingState.index !== -1) {
         APPS[editingState.index] = { ...APPS[editingState.index], name, url, icon };
         editingState = { type: null, index: -1 };
@@ -825,13 +6496,36 @@ document.addEventListener('DOMContentLoaded', () => {
       newAppUrlInput.value = '';
       newAppIconInput.value = '';
     } else {
-      alert('Please fill in all fields for the new app.');
+      alert('Please fill in name and URL for the new app.');
     }
   });
 
+  if (newAppIconUploadBtn && newAppIconFileInput) {
+    newAppIconUploadBtn.addEventListener('click', () => newAppIconFileInput.click());
+    newAppIconFileInput.addEventListener('change', async (event) => {
+      const file = event.target?.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await readIconFileAsDataUrl(file);
+        if (newAppIconInput) newAppIconInput.value = dataUrl;
+      } catch (error) {
+        alert(error.message || 'Unable to use this icon file.');
+      } finally {
+        newAppIconFileInput.value = '';
+      }
+    });
+  }
+
+  if (newAppIconWebsiteBtn && newAppIconInput) {
+    newAppIconWebsiteBtn.addEventListener('click', () => {
+      newAppIconInput.value = 'favicon';
+      newAppIconInput.focus();
+    });
+  }
+
   addNewSiteBtn.addEventListener('click', () => {
     const name = newSiteNameInput.value.trim();
-    const url = newSiteUrlInput.value.trim();
+    const url = normalizeDashboardUrl(newSiteUrlInput.value);
     if (name && url) {
       if (editingState.type === 'site' && editingState.index !== -1) {
         SITES[editingState.index] = { ...SITES[editingState.index], name, url };
@@ -849,6 +6543,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  function buildAppIdFromData(app, index) {
+    const rawBase = `${app?.name || 'app'}-${app?.url || index}`.toLowerCase();
+    const slug = rawBase
+      .replace(/https?:\/\//g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 36);
+    return `app-${slug || (index + 1)}`;
+  }
+
+  function normalizeApps(rawApps) {
+    const list = Array.isArray(rawApps) ? rawApps : [];
+    const seenIds = new Set();
+    const normalized = [];
+
+    list.forEach((app, index) => {
+      if (!app || typeof app !== 'object') return;
+
+      const name = String(app.name || '').trim() || `App ${index + 1}`;
+      const url = normalizeDashboardUrl(app.url) || ONE_BUTTON_DEFAULT_APP.url;
+      const icon = String(app.icon || '').trim() || ONE_BUTTON_DEFAULT_APP.icon;
+      const baseId = String(app.id || '').trim() || buildAppIdFromData({ name, url }, index);
+
+      let uniqueId = baseId;
+      let suffix = 1;
+      while (seenIds.has(uniqueId)) {
+        uniqueId = `${baseId}-${suffix}`;
+        suffix += 1;
+      }
+      seenIds.add(uniqueId);
+
+      normalized.push({ id: uniqueId, name, url, icon });
+    });
+
+    if (normalized.length === 0) {
+      normalized.push({ ...ONE_BUTTON_DEFAULT_APP });
+    }
+
+    return normalized;
+  }
+
+  function normalizeSites(rawSites) {
+    const list = Array.isArray(rawSites) ? rawSites : [];
+    const normalized = [];
+
+    list.forEach((site, index) => {
+      if (!site || typeof site !== 'object') return;
+      const name = String(site.name || '').trim() || `Site ${index + 1}`;
+      const url = normalizeDashboardUrl(site.url);
+      if (!url) return;
+      normalized.push({ name, url });
+    });
+
+    return normalized;
+  }
+
   function saveLinks() {
     localStorage.setItem('dashboard_apps', JSON.stringify(APPS));
     localStorage.setItem('dashboard_sites', JSON.stringify(SITES));
@@ -856,11 +6606,27 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function loadLinks() {
-    const savedApps = localStorage.getItem('dashboard_apps');
-    const savedSites = localStorage.getItem('dashboard_sites');
+    let parsedApps = null;
+    let parsedSites = null;
 
-    APPS = savedApps ? JSON.parse(savedApps) : [...DEFAULTS.APPS];
-    SITES = savedSites ? JSON.parse(savedSites) : [...DEFAULTS.SITES];
+    try {
+      parsedApps = JSON.parse(localStorage.getItem('dashboard_apps') || 'null');
+    } catch (error) {
+      parsedApps = null;
+    }
+
+    try {
+      parsedSites = JSON.parse(localStorage.getItem('dashboard_sites') || 'null');
+    } catch (error) {
+      parsedSites = null;
+    }
+
+    APPS = normalizeApps(parsedApps || DEFAULTS.APPS);
+    SITES = normalizeSites(parsedSites || DEFAULTS.SITES);
+
+    if (ONE_BUTTON_MODE && APPS.length === 0) {
+      APPS = [{ ...ONE_BUTTON_DEFAULT_APP }];
+    }
   }
 
   // ------------------------------
@@ -868,6 +6634,24 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
 
   function setupSettings() {
+    if (dashboardModeSelect && dashboardModeSelect.dataset.bound !== 'true') {
+      dashboardModeSelect.addEventListener('change', () => {
+        const currentMode = normalizeDashboardMode(currentSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode);
+        const nextMode = normalizeDashboardMode(dashboardModeSelect.value);
+        if (nextMode === currentMode) return;
+
+        if (!confirm('Switch dashboard layout? This will reload the page.')) {
+          dashboardModeSelect.value = currentMode;
+          return;
+        }
+
+        currentSettings.dashboardMode = nextMode;
+        saveAllSettings();
+        location.reload();
+      });
+      dashboardModeSelect.dataset.bound = 'true';
+    }
+
     // Populate static options
     CONFIG.COLOR_OPTIONS.forEach(color => {
       if (!colorOptionsContainer) return;
@@ -962,6 +6746,7 @@ document.addEventListener('DOMContentLoaded', () => {
     settingsIcon.addEventListener('click', () => {
       renderLinkManagementUI();
       settingsPanel.scrollTop = 0;
+      OneButtonEditor.closeWidgetSettingsPanel();
       settingsPanel.classList.add('open');
     });
 
@@ -980,6 +6765,7 @@ document.addEventListener('DOMContentLoaded', () => {
     bgDimSlider.addEventListener('input', (e) => updateSetting('bgDim', e.target.value));
     if (bgDimSlider) bgDimSlider.style.accentColor = 'var(--brand-color)';
     iconSizeSlider.addEventListener('input', (e) => updateSetting('iconSize', e.target.value));
+    if (websiteIconToggle) websiteIconToggle.addEventListener('change', (e) => updateSetting('useWebsiteIcons', e.target.checked));
     openaiApiKeyInput.addEventListener('change', (e) => updateSetting('geminiApiKey', e.target.value.trim()));
     exportSettingsBtn.addEventListener('click', exportSettings);
     deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
@@ -1057,7 +6843,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `;
 
-      // 2. Row 1: Sliders (Icon Size | Grid Cols)
+      // 2. Row 1: Sliders (Icon Size | Grid Cols | Grid Size)
       const slidersRow = document.createElement('div');
       slidersRow.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
 
@@ -1090,6 +6876,30 @@ document.addEventListener('DOMContentLoaded', () => {
       gridSlider.addEventListener('input', (e) => updateSetting('gridColumns', e.target.value));
       gridGroup.appendChild(gridSlider);
       slidersRow.appendChild(gridGroup);
+
+      // Separator
+      const sepGrid = document.createElement('div');
+      sepGrid.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
+      slidersRow.appendChild(sepGrid);
+
+      // Grid Size
+      const gridSizeGroup = document.createElement('div');
+      gridSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
+      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Grid Size</label>';
+      const gridSizeSelect = document.createElement('select');
+      gridSizeSelect.id = 'grid-size-select';
+      gridSizeSelect.className = 'settings-input';
+      gridSizeSelect.innerHTML = `
+        <option value="1">1</option>
+        <option value="0.5">0.5</option>
+        <option value="0.2">0.2</option>
+        <option value="0.1">0.1</option>
+        <option value="0">0</option>
+      `;
+      gridSizeSelect.value = String(OneButtonEditor.normalizeGridScale(currentSettings.gridSize ?? 1));
+      gridSizeSelect.addEventListener('change', (e) => updateSetting('gridSize', Number(e.target.value)));
+      gridSizeGroup.appendChild(gridSizeSelect);
+      slidersRow.appendChild(gridSizeGroup);
 
       // 3. Row 2: Toggles & Actions (Chats | Center Apps | Color Clock)
       const togglesRow = document.createElement('div');
@@ -1222,6 +7032,8 @@ document.addEventListener('DOMContentLoaded', () => {
     applySetting('clockColor', currentSettings.clockColor);
     applySetting('centerApps', currentSettings.centerApps);
     applySetting('gridColumns', currentSettings.gridColumns);
+    applySetting('gridSize', currentSettings.gridSize);
+    applySetting('useWebsiteIcons', currentSettings.useWebsiteIcons);
     
     renderCustomBackgrounds();
     if (bgModeSelect) bgModeSelect.value = currentSettings.bgMode || 'static';
@@ -1309,6 +7121,13 @@ document.addEventListener('DOMContentLoaded', () => {
         root.style.setProperty('--icon-size', `${value}rem`);
         iconSizeSlider.value = value;
         break;
+      case 'dashboardMode':
+        if (dashboardModeSelect) dashboardModeSelect.value = normalizeDashboardMode(value);
+        break;
+      case 'useWebsiteIcons':
+        if (websiteIconToggle) websiteIconToggle.checked = (value === true || value === 'true');
+        generateApps();
+        break;
       case 'geminiApiKey':
         openaiApiKeyInput.value = value;
         AI_Chat.init(); // Re-initialize chat if key changes
@@ -1332,6 +7151,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const isColored = value === true || value === 'true';
         if (timeEl) timeEl.style.color = isColored ? 'var(--brand-color)' : '';
         if (dateEl) dateEl.style.color = isColored ? 'var(--brand-color)' : '';
+        document.querySelectorAll('#apps .one-button-time-widget[data-id], #apps .one-button-date-widget[data-id]').forEach((widgetEl) => {
+          OneButtonEditor.applyWidgetSettings(widgetEl);
+        });
         
         // Also apply to "Websites I've Made" header
         const sitesTitle = document.getElementById('sites-title') || document.querySelector('#sites h2') || Array.from(document.querySelectorAll('h2')).find(h => h.textContent.includes('Websites'));
@@ -1351,6 +7173,14 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'gridColumns':
         root.style.setProperty('--grid-columns', value);
+        break;
+      case 'gridSize':
+        {
+          const normalizedScale = OneButtonEditor.normalizeGridScale(value);
+          OneButtonEditor.setGridScale(normalizedScale);
+          const gridSizeSelect = document.getElementById('grid-size-select');
+          if (gridSizeSelect) gridSizeSelect.value = String(normalizedScale);
+        }
         break;
       case 'bgMode':
         if (bgModeSelect) bgModeSelect.value = value;
@@ -1380,6 +7210,9 @@ document.addEventListener('DOMContentLoaded', () => {
   function loadAllSettings() {
     const saved = JSON.parse(localStorage.getItem('dashboard_settings')) || {};
     currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...saved };
+
+    // Validate dashboard mode
+    currentSettings.dashboardMode = normalizeDashboardMode(currentSettings.dashboardMode);
 
     // Validate AI Model (reset if invalid/deprecated)
     if (!CONFIG.AI_MODELS[currentSettings.aiModel]) {
@@ -1442,7 +7275,9 @@ document.addEventListener('DOMContentLoaded', () => {
       settings: currentSettings,
       apps: APPS,
       sites: SITES,
-      chatHistory: AI_Chat.chatHistories
+      chatHistory: AI_Chat.chatHistories,
+      widgetSettings: OneButtonEditor.widgetSettingsById,
+      widgetLayout: OneButtonEditor.layoutById
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(settingsToExport, null, 2));
     const downloadAnchorNode = document.createElement('a');
@@ -1469,8 +7304,32 @@ document.addEventListener('DOMContentLoaded', () => {
       AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
       if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
     }
+    if (imported.widgetSettings && typeof imported.widgetSettings === 'object') {
+      OneButtonEditor.widgetSettingsById = imported.widgetSettings;
+      OneButtonEditor.saveWidgetSettings();
+    }
+    if (imported.widgetLayout && typeof imported.widgetLayout === 'object' && !Array.isArray(imported.widgetLayout)) {
+      const nextLayouts = {};
+      Object.entries(imported.widgetLayout).forEach(([id, layout]) => {
+        if (!id || !layout || typeof layout !== 'object') return;
+        nextLayouts[id] = {
+          x: Number(layout.x) || 0,
+          y: Number(layout.y) || 0,
+          w: Math.max(1, Math.round(Number(layout.w) || 1)),
+          h: Math.max(1, Math.round(Number(layout.h) || 1)),
+        };
+      });
+      OneButtonEditor.layoutById = nextLayouts;
+      OneButtonEditor.saveLayout();
+      if (ONE_BUTTON_MODE) {
+        OneButtonEditor.ensureSavedUtilityWidgets();
+      }
+    }
     saveLinks();
     rerenderAllLinks();
+    OneButtonEditor.refresh();
+    updateTime();
+    if (weatherDataCache) renderWeatherSummaryFromCache();
   }
 
   function importSettings(event) {
@@ -1494,8 +7353,322 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   let weatherDataCache = null;
 
+  function getWeatherWidgets() {
+    const widgets = OneButtonEditor.getWidgetsByType('weather');
+    if (widgets.length > 0) return widgets;
+    const fallback = document.getElementById('weather-widget');
+    return fallback ? [fallback] : [];
+  }
+
+  function getWeatherInfoElement(widgetEl) {
+    return widgetEl?.querySelector('.weather-info, #weather-info') || null;
+  }
+
+  function getWeatherErrorElement(widgetEl) {
+    return widgetEl?.querySelector('.weather-error, #weather-error') || null;
+  }
+
+  function getWeatherWidgetSettings(widgetId = ONE_BUTTON_WEATHER_WIDGET_ID) {
+    return OneButtonEditor.getWidgetSettings(widgetId, 'weather');
+  }
+
+  function formatTemperature(valueCelsius, widgetId = '') {
+    return formatWeatherTemperature(valueCelsius, widgetId);
+    const numericCelsius = Number(valueCelsius);
+    if (!Number.isFinite(numericCelsius)) return '-';
+    const fallbackWidgetId = String(getWeatherWidgets()[0]?.dataset?.id || '').trim() || ONE_BUTTON_WEATHER_WIDGET_ID;
+    const settings = getWeatherWidgetSettings(widgetId || fallbackWidgetId);
+    if (settings.temperatureUnit === 'f') {
+      const fahrenheit = (numericCelsius * 9 / 5) + 32;
+      return `${Math.round(fahrenheit)}°F`;
+    }
+    return `${Math.round(Number(valueCelsius))}°C`;
+  }
+
+  function formatWeatherTemperature(valueCelsius, widgetId = '') {
+    const numericCelsius = Number(valueCelsius);
+    if (!Number.isFinite(numericCelsius)) return '-';
+    const fallbackWidgetId = String(getWeatherWidgets()[0]?.dataset?.id || '').trim() || ONE_BUTTON_WEATHER_WIDGET_ID;
+    const settings = getWeatherWidgetSettings(widgetId || fallbackWidgetId);
+    if (settings.temperatureUnit === 'f') {
+      const fahrenheit = (numericCelsius * 9 / 5) + 32;
+      return `${Math.round(fahrenheit)}\u00B0F`;
+    }
+    return `${Math.round(numericCelsius)}\u00B0C`;
+  }
+
+  function getCurrentWeatherHourlySnapshot() {
+    const hourly = weatherDataCache?.hourly;
+    if (!hourly || !Array.isArray(hourly.time)) return null;
+    const now = new Date();
+    let currentHourIndex = hourly.time.findIndex((time) => new Date(time) >= now);
+    if (currentHourIndex < 0) currentHourIndex = 0;
+    return {
+      humidity: hourly.relativehumidity_2m?.[currentHourIndex],
+      feelsLike: hourly.apparent_temperature?.[currentHourIndex],
+      rainChance: hourly.precipitation_probability?.[currentHourIndex],
+      uvIndex: hourly.uv_index?.[currentHourIndex],
+    };
+  }
+
+  function getWeatherDetailLevel(widgetEl, settings) {
+    if (!settings || settings.autoDetailBySize === false) {
+      const fixed = String(settings?.detailLevel || 'normal');
+      return ['compact', 'normal', 'detailed'].includes(fixed) ? fixed : 'normal';
+    }
+
+    const widgetId = String(widgetEl?.dataset?.id || '').trim();
+    const layout = widgetId ? OneButtonEditor.layoutById[widgetId] : null;
+    let w = Math.max(1, Math.round(Number(layout?.w) || 0));
+    let h = Math.max(1, Math.round(Number(layout?.h) || 0));
+    const sizeToken = String(widgetEl?.dataset?.size || '').trim();
+    const sizeMatch = /^(\d+)x(\d+)$/.exec(sizeToken);
+    if ((!Number.isFinite(w) || w <= 0) && sizeMatch) {
+      w = Math.max(1, Number(sizeMatch[1]));
+    }
+    if ((!Number.isFinite(h) || h <= 0) && sizeMatch) {
+      h = Math.max(1, Number(sizeMatch[2]));
+    }
+    w = Math.max(1, w || 1);
+    h = Math.max(1, h || 1);
+    const area = w * h;
+
+    if ((w >= 3 && h >= 2) || (area >= 6 && h >= 2)) return 'detailed';
+    if (area >= 4) return 'normal';
+    return 'compact';
+  }
+
+  function setWeatherDetailClasses(widgetEl, detailLevel) {
+    if (!(widgetEl instanceof HTMLElement)) return;
+    widgetEl.classList.remove('weather-detail-compact', 'weather-detail-normal', 'weather-detail-detailed');
+    widgetEl.classList.add(`weather-detail-${detailLevel}`);
+    widgetEl.dataset.weatherRenderDetail = detailLevel;
+  }
+
+  function renderWeatherSummaryForWidget(widgetEl) {
+    if (!weatherDataCache || !(widgetEl instanceof HTMLElement)) return;
+    const currentWeather = weatherDataCache?.current_weather;
+    if (!currentWeather) return;
+    const infoEl = getWeatherInfoElement(widgetEl);
+    if (!(infoEl instanceof HTMLElement)) return;
+
+    const widgetId = String(widgetEl?.dataset?.id || '').trim() || ONE_BUTTON_WEATHER_WIDGET_ID;
+    const layout = widgetId ? OneButtonEditor.layoutById[widgetId] : null;
+    let w = Math.max(1, Math.round(Number(layout?.w) || 0));
+    let h = Math.max(1, Math.round(Number(layout?.h) || 0));
+    const sizeToken = String(widgetEl?.dataset?.size || '').trim();
+    const sizeMatch = /^(\d+)x(\d+)$/.exec(sizeToken);
+    if ((!Number.isFinite(w) || w <= 0) && sizeMatch) {
+      w = Math.max(1, Number(sizeMatch[1]));
+    }
+    if ((!Number.isFinite(h) || h <= 0) && sizeMatch) {
+      h = Math.max(1, Number(sizeMatch[2]));
+    }
+    w = Math.max(1, w || 1);
+    h = Math.max(1, h || 1);
+    const area = w * h;
+
+    const settings = getWeatherWidgetSettings(widgetId);
+    const view = String(settings.view || 'summary').trim().toLowerCase();
+
+    if (view === 'hourly') {
+      setWeatherDetailClasses(widgetEl, 'normal');
+      const hourly = weatherDataCache?.hourly;
+      const times = hourly?.time;
+      const temps = hourly?.temperature_2m;
+      const codes = hourly?.weathercode;
+      const days = hourly?.is_day;
+      if (!Array.isArray(times) || !Array.isArray(temps) || !Array.isArray(codes)) {
+        // fallback to summary
+      } else {
+        const now = new Date();
+        let startIndex = times.findIndex((time) => new Date(time) >= now);
+        if (startIndex < 0) startIndex = 0;
+
+        const { temperature, weathercode, is_day } = currentWeather;
+        const { icon, description, color } = getWeatherDetails(weathercode, is_day);
+        const timeOpts = currentSettings.timeFormat === '24'
+          ? { hour: '2-digit', minute: '2-digit', hour12: false }
+          : { hour: 'numeric', minute: '2-digit', hour12: true };
+
+        const cols = w <= 1 ? 1 : 2;
+        const itemCount = Math.max(3, Math.min(10, area >= 10 ? 10 : (area >= 6 ? 8 : (area >= 4 ? 6 : 4))));
+        const items = Array.from({ length: itemCount }).map((_, offset) => {
+          const index = startIndex + offset;
+          if (index >= times.length) return null;
+          const when = new Date(times[index]);
+          const label = when.toLocaleTimeString([], timeOpts).replace(/:\d{2}\s?/, (match) => match);
+          const iconDetails = getWeatherDetails(Number(codes[index]), (Array.isArray(days) ? days[index] : 1) === 1);
+          return {
+            label,
+            temp: formatWeatherTemperature(Number(temps[index]), widgetId),
+            icon: iconDetails.icon,
+            color: iconDetails.color,
+          };
+        }).filter(Boolean);
+
+        infoEl.innerHTML = `
+          <div class="weather-hourly-now">
+            <div class="weather-hourly-now-main">
+              <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+              <div class="weather-hourly-now-copy">
+                <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+                <div class="weather-desc">${description}</div>
+              </div>
+            </div>
+          </div>
+          <div class="weather-hourly-scroll">
+            <div class="weather-hourly-grid" style="--weather-hourly-cols:${cols};">
+              ${items.map((item) => `
+                <div class="weather-hourly-item">
+                  <span class="weather-hourly-time">${item.label}</span>
+                  <span class="weather-hourly-temp"><i class="uil ${item.icon}" style="color: ${item.color}; margin-right: 6px;"></i>${item.temp}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        return;
+      }
+    }
+
+    if (view === 'forecast') {
+      setWeatherDetailClasses(widgetEl, 'normal');
+      const daily = weatherDataCache?.daily;
+      const codes = daily?.weathercode;
+      const highs = daily?.temperature_2m_max;
+      const lows = daily?.temperature_2m_min;
+      const rainMax = daily?.precipitation_probability_max;
+      const sunrise = daily?.sunrise;
+      if (!Array.isArray(codes) || !Array.isArray(highs) || !Array.isArray(lows)) {
+        // fallback to summary
+      } else {
+        const dayCount = Math.min(area >= 8 ? 5 : 4, codes.length, highs.length, lows.length);
+        const now = new Date();
+        const dayLabelOpts = { weekday: 'short' };
+
+        const dayRows = Array.from({ length: dayCount }).map((_, index) => {
+          const date = Array.isArray(sunrise) && sunrise[index] ? new Date(sunrise[index]) : now;
+          const name = index === 0 ? 'Today' : date.toLocaleDateString([], dayLabelOpts);
+          const details = getWeatherDetails(Number(codes[index]), true);
+          const hi = formatWeatherTemperature(Number(highs[index]), widgetId);
+          const lo = formatWeatherTemperature(Number(lows[index]), widgetId);
+          const rain = Array.isArray(rainMax) && Number.isFinite(Number(rainMax[index]))
+            ? `${Math.round(Number(rainMax[index]))}%`
+            : '';
+
+          return `
+            <div class="weather-forecast-day">
+              <div class="weather-forecast-left">
+                <i class="uil ${details.icon}" style="color: ${details.color}"></i>
+                <div class="weather-forecast-name">${name}</div>
+              </div>
+              <div class="weather-forecast-temps">
+                ${rain ? `<span style="opacity:0.7;">${rain}</span>` : ''}
+                <span class="weather-forecast-hi">${hi}</span>
+                <span class="weather-forecast-lo">${lo}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const { temperature, weathercode, is_day } = currentWeather;
+        const { icon, description, color } = getWeatherDetails(weathercode, is_day);
+
+        infoEl.innerHTML = `
+          <div class="weather-forecast-now">
+            <div class="weather-forecast-now-main">
+              <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+              <div class="weather-forecast-now-copy">
+                <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+                <div class="weather-desc">${description}</div>
+              </div>
+            </div>
+          </div>
+          <div class="weather-forecast-scroll">
+            <div class="weather-forecast-days">${dayRows}</div>
+          </div>
+        `;
+        return;
+      }
+    }
+
+    const detailLevel = getWeatherDetailLevel(widgetEl, settings);
+    setWeatherDetailClasses(widgetEl, detailLevel);
+    const { temperature, weathercode, is_day } = currentWeather;
+    const { icon, description, color } = getWeatherDetails(weathercode, is_day);
+    const hourlySnapshot = getCurrentWeatherHourlySnapshot();
+
+    if (detailLevel === 'compact') {
+      infoEl.innerHTML = `
+        <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+        <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+      `;
+      return;
+    }
+
+    if (detailLevel === 'detailed') {
+      const humidity = Number.isFinite(Number(hourlySnapshot?.humidity)) ? `${Math.round(Number(hourlySnapshot.humidity))}%` : '-';
+      const feelsLike = Number.isFinite(Number(hourlySnapshot?.feelsLike)) ? formatWeatherTemperature(Number(hourlySnapshot.feelsLike), widgetId) : '-';
+      const rainChance = Number.isFinite(Number(hourlySnapshot?.rainChance)) ? `${Math.round(Number(hourlySnapshot.rainChance))}%` : '-';
+      const uvIndex = Number.isFinite(Number(hourlySnapshot?.uvIndex)) ? `${Number(hourlySnapshot.uvIndex).toFixed(1)}` : '-';
+
+      infoEl.innerHTML = `
+        <div class="weather-main-row">
+          <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+          <div class="weather-main-copy">
+            <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+            <div class="weather-desc">${description}</div>
+          </div>
+        </div>
+        <div class="weather-extra-row">
+          <span>Feels ${feelsLike}</span>
+          <span>Humidity ${humidity}</span>
+          <span>Rain ${rainChance}</span>
+          <span>UV ${uvIndex}</span>
+        </div>
+      `;
+      return;
+    }
+
+    infoEl.innerHTML = `
+      <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+      <div class="weather-main-copy">
+        <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+        <div class="weather-desc">${description}</div>
+      </div>
+    `;
+  }
+
+  function renderWeatherSummaryFromCache() {
+    if (!weatherDataCache || !weatherDataCache.current_weather) return;
+    getWeatherWidgets().forEach((widgetEl) => {
+      const infoEl = getWeatherInfoElement(widgetEl);
+      const errorEl = getWeatherErrorElement(widgetEl);
+      if (!(infoEl instanceof HTMLElement)) return;
+      renderWeatherSummaryForWidget(widgetEl);
+
+      if (errorEl instanceof HTMLElement) {
+        errorEl.textContent = '';
+      }
+
+      widgetEl.style.display = 'flex';
+      widgetEl.style.cursor = 'pointer';
+      if (ONE_BUTTON_MODE && widgetEl.classList.contains('one-button-weather-widget')) {
+        OneButtonEditor.applyWidgetSettings(widgetEl);
+      } else {
+        widgetEl.style.background = 'rgba(0, 0, 0, 0.4)';
+        widgetEl.style.backdropFilter = 'blur(4px)';
+        widgetEl.style.padding = '5px 12px';
+        widgetEl.style.borderRadius = '10px';
+        widgetEl.style.border = '1px solid rgba(255,255,255,0.1)';
+      }
+    });
+  }
+
   async function getWeatherData(lat, lon) {
-    if (!weatherWidget || !weatherInfo) return;
+    const weatherWidgets = getWeatherWidgets();
+    if (weatherWidgets.length === 0) return;
 
     try {
       const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=temperature_2m,weathercode,is_day,relativehumidity_2m,apparent_temperature,precipitation_probability,uv_index,surface_pressure,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto`;
@@ -1503,26 +7676,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await response.json();
       weatherDataCache = data;
 
-      const { temperature, weathercode, is_day } = data.current_weather;
-      const { icon, description, color } = getWeatherDetails(weathercode, is_day);
-
-      weatherInfo.innerHTML = `
-        <div id="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
-        <div>
-          <div id="weather-temp">${Math.round(temperature)}°C</div>
-          <div id="weather-desc">${description}</div>
-        </div>
-      `;
-      weatherWidget.style.display = 'flex';
-      weatherWidget.style.cursor = 'pointer';
-      weatherWidget.style.background = 'rgba(0, 0, 0, 0.4)';
-      weatherWidget.style.backdropFilter = 'blur(4px)';
-      weatherWidget.style.padding = '5px 12px';
-      weatherWidget.style.borderRadius = '10px';
-      weatherWidget.style.border = '1px solid rgba(255,255,255,0.1)';
+      renderWeatherSummaryFromCache();
     } catch (err) {
-      weatherError.textContent = "Could not fetch weather data.";
-      weatherWidget.style.display = 'flex';
+      weatherWidgets.forEach((widgetEl) => {
+        const errorEl = getWeatherErrorElement(widgetEl);
+        if (errorEl instanceof HTMLElement) {
+          errorEl.textContent = "Could not fetch weather data.";
+        }
+        widgetEl.style.display = 'flex';
+      });
     }
   }
 
@@ -1594,7 +7756,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Close when clicking outside
       document.addEventListener('click', (e) => {
-        if (panel.style.right === '0px' && !panel.contains(e.target) && !weatherWidget.contains(e.target)) {
+        const clickedWeatherWidget = e.target instanceof Element
+          ? e.target.closest('.one-button-weather-widget, #weather-widget')
+          : null;
+        if (panel.style.right === '0px' && !panel.contains(e.target) && !clickedWeatherWidget) {
           panel.style.right = '-450px';
         }
       });
@@ -1645,9 +7810,9 @@ document.addEventListener('DOMContentLoaded', () => {
         
         <div style="display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; z-index: 1;">
              <i class="uil ${curDetails.icon}" style="font-size: 5rem; filter: drop-shadow(0 0 30px rgba(0,0,0,0.3)); color: ${curDetails.color}; margin-bottom: 5px;"></i>
-             <div style="font-size: 5rem; font-weight: 800; letter-spacing: -3px; line-height: 1; text-shadow: 0 5px 20px rgba(0,0,0,0.3);">${Math.round(current.temperature)}°</div>
+             <div style="font-size: 5rem; font-weight: 800; letter-spacing: -3px; line-height: 1; text-shadow: 0 5px 20px rgba(0,0,0,0.3);">${formatWeatherTemperature(current.temperature)}</div>
              <div style="font-size: 1.4rem; font-weight: 500; opacity: 0.9; margin-top: 5px; letter-spacing: 0.5px;">${curDetails.description}</div>
-             <div style="font-size: 0.95rem; opacity: 0.6; margin-top: 5px; font-weight: 500;">Feels like ${Math.round(feelsLike)}°</div>
+             <div style="font-size: 0.95rem; opacity: 0.6; margin-top: 5px; font-weight: 500;">Feels like ${formatWeatherTemperature(feelsLike)}</div>
         </div>
         
         <div style="margin-top: 30px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
@@ -1726,7 +7891,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="font-size: 0.85rem; opacity: 0.5; font-weight: 500;">${hourDisplay}</div>
           <div style="background: rgba(255,255,255,0.03); width: 55px; padding: 15px 0; border-radius: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid rgba(255,255,255,0.05);">
               <i class="uil ${details.icon}" style="font-size: 1.5rem; color: ${details.color};"></i>
-              <div style="font-weight: 700; font-size: 1.1rem;">${Math.round(temp)}°</div>
+              <div style="font-weight: 700; font-size: 1.1rem;">${formatWeatherTemperature(temp)}</div>
               <div style="font-size: 0.75rem; color: #4fc3f7; font-weight: 500; display: flex; align-items: center; gap: 1px; margin-top: 2px;" title="Chance of Rain">
                 <i class="uil uil-raindrops"></i> ${precip}%
               </div>
@@ -1763,8 +7928,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <span style="font-size: 0.9rem; font-weight: 500;">${precip}%</span>
           </div>
           <div style="width: 80px; text-align: right;">
-            <span style="font-weight: 700; font-size: 1.1rem;">${Math.round(max)}°</span> 
-            <span style="opacity: 0.4; font-size: 1rem; margin-left: 8px;">${Math.round(min)}°</span>
+            <span style="font-weight: 700; font-size: 1.1rem;">${formatWeatherTemperature(max)}</span> 
+            <span style="opacity: 0.4; font-size: 1rem; margin-left: 8px;">${formatWeatherTemperature(min)}</span>
           </div>
         </div>
       `;
@@ -1781,17 +7946,27 @@ document.addEventListener('DOMContentLoaded', () => {
           getWeatherData(position.coords.latitude, position.coords.longitude);
         },
         () => {
-          weatherError.textContent = "Location access denied. Enable to see weather.";
-          weatherWidget.style.display = 'block'; // Show the error
+          getWeatherWidgets().forEach((widgetEl) => {
+            const errorEl = getWeatherErrorElement(widgetEl);
+            if (errorEl instanceof HTMLElement) {
+              errorEl.textContent = "Location access denied. Enable to see weather.";
+            }
+            widgetEl.style.display = 'block';
+          });
         }
       );
     } else {
-      weatherError.textContent = "Geolocation is not supported by this browser.";
-      weatherWidget.style.display = 'block';
+      getWeatherWidgets().forEach((widgetEl) => {
+        const errorEl = getWeatherErrorElement(widgetEl);
+        if (errorEl instanceof HTMLElement) {
+          errorEl.textContent = "Geolocation is not supported by this browser.";
+        }
+        widgetEl.style.display = 'block';
+      });
     }
   }
 
-  if (weatherWidget) {
+  if (weatherWidget && !ONE_BUTTON_MODE) {
     weatherWidget.addEventListener('click', () => {
       if (weatherDataCache) showWeatherPanel();
     });
@@ -1861,9 +8036,35 @@ document.addEventListener('DOMContentLoaded', () => {
     view: 'month',
     searchQuery: '',
     searchTimer: null,
+
+    getPrimaryWidget() {
+      return OneButtonEditor.getCalendarPrimaryWidget();
+    },
+
+    getPrimaryContentElement() {
+      const widget = this.getPrimaryWidget();
+      return widget?.querySelector('.calendar-content, #calendar-content') || null;
+    },
+
+    getPrimarySearchElements() {
+      const widget = this.getPrimaryWidget();
+      if (!(widget instanceof HTMLElement)) return { searchToggle: null, searchContainer: null, searchInput: null };
+      return {
+        searchToggle: widget.querySelector('.calendar-search-toggle, #calendar-search-toggle'),
+        searchContainer: widget.querySelector('.calendar-search-container, #calendar-search-container'),
+        searchInput: widget.querySelector('.calendar-search-input, #calendar-search-input'),
+      };
+    },
+
+    syncClones() {
+      if (!ONE_BUTTON_MODE) return;
+      if (typeof OneButtonEditor.syncCalendarWidgetClones === 'function') {
+        OneButtonEditor.syncCalendarWidgetClones();
+      }
+    },
     
     init() {
-      if (!document.getElementById('calendar-widget')) return;
+      if (!this.getPrimaryWidget()) return;
       this.render();
       this.fetchEvents();
     },
@@ -1919,20 +8120,21 @@ document.addEventListener('DOMContentLoaded', () => {
       this.view = 'month';
       this.searchQuery = '';
       this.searchResults = [];
-      const searchInput = document.getElementById('calendar-search-input');
+      const { searchInput } = this.getPrimarySearchElements();
       if (searchInput) searchInput.value = '';
       this.render();
     },
 
     renderError(msg) {
-      const container = document.getElementById('calendar-content');
+      const container = this.getPrimaryContentElement();
       if (container) {
         container.innerHTML = `<div style="text-align:center; padding:20px; opacity:0.7;">${msg}</div>`;
       }
+      this.syncClones();
     },
 
     render() {
-      const container = document.getElementById('calendar-content');
+      const container = this.getPrimaryContentElement();
       if (!container) return;
 
       if (!CloudManager.accessToken) {
@@ -1947,6 +8149,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         this.renderMonthView(container);
       }
+      this.syncClones();
     },
 
     async performEventSearch(query) {
@@ -1977,9 +8180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     bindSearchEvents() {
-      const searchToggle = document.getElementById('calendar-search-toggle');
-      const searchContainer = document.getElementById('calendar-search-container');
-      const searchInput = document.getElementById('calendar-search-input');
+      const { searchToggle, searchContainer, searchInput } = this.getPrimarySearchElements();
 
       if (searchToggle && searchContainer && searchInput) {
         searchToggle.addEventListener('click', () => {
@@ -2002,7 +8203,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (this.searchQuery.trim()) {
             this.view = 'search';
             // Show loading state
-            const container = document.getElementById('calendar-content');
+            const container = this.getPrimaryContentElement();
             if (container) container.innerHTML = `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.6; gap: 10px;"><i class="uil uil-spinner-alt" style="animation: spin 1s linear infinite;"></i> Searching...</div>`;
             
             this.searchTimer = setTimeout(() => {
@@ -2109,9 +8310,9 @@ document.addEventListener('DOMContentLoaded', () => {
       let html = `
         <div class="calendar-container">
           <div class="calendar-header">
-            <button class="calendar-nav-btn" id="cal-prev"><i class="uil uil-angle-left"></i></button>
+            <button class="calendar-nav-btn cal-prev-btn"><i class="uil uil-angle-left"></i></button>
             <div style="font-weight:700; font-size:1.1rem;">${monthNames[month]} ${year}</div>
-            <button class="calendar-nav-btn" id="cal-next"><i class="uil uil-angle-right"></i></button>
+            <button class="calendar-nav-btn cal-next-btn"><i class="uil uil-angle-right"></i></button>
           </div>
           
           <div class="calendar-grid">
@@ -2149,8 +8350,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       html += `</div>`; // Close container
       container.innerHTML = html;
-      document.getElementById('cal-prev').onclick = () => this.changeMonth(-1);
-      document.getElementById('cal-next').onclick = () => this.changeMonth(1);
+      const prevBtn = container.querySelector('.cal-prev-btn');
+      const nextBtn = container.querySelector('.cal-next-btn');
+      if (prevBtn instanceof HTMLElement) prevBtn.onclick = () => this.changeMonth(-1);
+      if (nextBtn instanceof HTMLElement) nextBtn.onclick = () => this.changeMonth(1);
     }
   };
 
@@ -2167,47 +8370,52 @@ document.addEventListener('DOMContentLoaded', () => {
 
     init() {
       if (!aiChatForm) return; // Don't initialize if widget is disabled
+      const alreadyBound = aiChatWidget?.dataset.aiBound === 'true';
 
-      // Auto-resize textarea
-      aiChatInput.addEventListener('input', () => {
-        aiChatInput.style.height = 'auto';
-        const maxHeight = 220; // Limit to approx 10 lines
-        if (aiChatInput.scrollHeight > maxHeight) {
-          aiChatInput.style.height = maxHeight + 'px';
-          aiChatInput.style.overflowY = 'auto';
-        } else {
-          aiChatInput.style.height = aiChatInput.scrollHeight + 'px';
-          aiChatInput.style.overflowY = 'hidden';
-        }
-      });
-
-      // Handle Enter to submit, Shift+Enter for new line
-      aiChatInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-          e.preventDefault();
-          if (typeof aiChatForm.requestSubmit === 'function') {
-            aiChatForm.requestSubmit();
-          } else {
-            aiChatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-          }
-        }
-      });
-
-      aiChatForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        if (this.isGenerating) {
-          this.stopGeneration();
-          return;
-        }
-
-        const userInput = aiChatInput.value.trim();
-        if (userInput) {
-          this.sendMessage(userInput);
-          aiChatInput.value = '';
+      if (!alreadyBound) {
+        // Auto-resize textarea
+        aiChatInput.addEventListener('input', () => {
           aiChatInput.style.height = 'auto';
-          aiChatInput.style.overflowY = 'hidden';
-        }
-      });
+          const maxHeight = 220; // Limit to approx 10 lines
+          if (aiChatInput.scrollHeight > maxHeight) {
+            aiChatInput.style.height = maxHeight + 'px';
+            aiChatInput.style.overflowY = 'auto';
+          } else {
+            aiChatInput.style.height = aiChatInput.scrollHeight + 'px';
+            aiChatInput.style.overflowY = 'hidden';
+          }
+        });
+
+        // Handle Enter to submit, Shift+Enter for new line
+        aiChatInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            if (typeof aiChatForm.requestSubmit === 'function') {
+              aiChatForm.requestSubmit();
+            } else {
+              aiChatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            }
+          }
+        });
+
+        aiChatForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (this.isGenerating) {
+            this.stopGeneration();
+            return;
+          }
+
+          const userInput = aiChatInput.value.trim();
+          if (userInput) {
+            this.sendMessage(userInput);
+            aiChatInput.value = '';
+            aiChatInput.style.height = 'auto';
+            aiChatInput.style.overflowY = 'hidden';
+          }
+        });
+
+        if (aiChatWidget) aiChatWidget.dataset.aiBound = 'true';
+      }
 
       try {
         this.loadHistories();
@@ -2234,9 +8442,27 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
     updateSubmitButtonState(isGenerating) {
-      const btn = aiChatForm.querySelector('button[type="submit"]');
-      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-square"></i>' : '<i class="uil uil-message"></i>';
-      if (btn) btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
+      const btn = aiChatForm?.querySelector('button[type="submit"]');
+      if (!btn) return;
+      btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
+    },
+    escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    },
+    formatInlineMarkdown(segment) {
+      let html = this.escapeHtml(segment);
+      html = html.replace(/`([^`\n]+)`/g, '<code class="chat-inline-code">$1</code>');
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+      html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      html = html.replace(/\n/g, '<br>');
+      return html;
     },
     loadHistories() {
       let savedHistories;
@@ -2305,29 +8531,47 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
     renderHistoryList() {
+      if (!aiChatMessages) return;
       aiChatMessages.innerHTML = '';
       aiChatMessages.classList.add('ai-history-view');
-      this.chatHistories.slice().reverse().forEach((chat, revIndex) => {
-        const originalIndex = this.chatHistories.length - 1 - revIndex;
-        const firstUserMessage = chat.messages.find(m => m.role === 'user');
-        const previewText = firstUserMessage ? firstUserMessage.parts[0].text : 'New Chat';
+
+      const chats = Array.isArray(this.chatHistories) ? this.chatHistories : [];
+      chats.slice().reverse().forEach((chat, revIndex) => {
+        const originalIndex = chats.length - 1 - revIndex;
+        const firstUserMessage = Array.isArray(chat?.messages)
+          ? chat.messages.find((m) => m && m.role === 'user')
+          : null;
+        const previewText = String(firstUserMessage?.parts?.[0]?.text || firstUserMessage?.content || '').trim() || 'New Chat';
+        const createdAt = chat?.createdAt || chat?.updatedAt || Date.now();
 
         const item = document.createElement('div');
-        item.className = 'history-item';
-        if (originalIndex === this.currentChatIndex) {
-          item.classList.add('active');
-        }
-        item.innerHTML = `
-          <div class="history-item-content">
-            <div class="history-item-preview">${previewText}</div>
-            <div class="history-item-date">${new Date(chat.createdAt).toLocaleString()}</div>
-          </div>
-          <button class="delete-chat-btn" title="Delete Chat"><i class="uil uil-trash-alt"></i></button>
-        `;
-        item.querySelector('.history-item-content').addEventListener('click', () => {
-          this.loadChat(originalIndex);
-        });
-        item.querySelector('.delete-chat-btn').addEventListener('click', (e) => { e.stopPropagation(); this.deleteChat(originalIndex); });
+        item.className = `history-item${originalIndex === this.currentChatIndex ? ' active' : ''}`;
+
+        const content = document.createElement('div');
+        content.className = 'history-item-content';
+
+        const preview = document.createElement('div');
+        preview.className = 'history-item-preview';
+        preview.textContent = previewText;
+
+        const date = document.createElement('div');
+        date.className = 'history-item-date';
+        date.textContent = new Date(createdAt).toLocaleString();
+
+        content.appendChild(preview);
+        content.appendChild(date);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'delete-chat-btn';
+        deleteBtn.title = 'Delete Chat';
+        deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
+
+        content.addEventListener('click', () => this.loadChat(originalIndex));
+        deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.deleteChat(originalIndex); });
+
+        item.appendChild(content);
+        item.appendChild(deleteBtn);
         aiChatMessages.appendChild(item);
       });
     },
@@ -2349,8 +8593,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (currentConversation) {
         currentConversation.messages.forEach(msg => {
           if (msg.role !== 'system') {
-            this.addMessage(msg.role, msg.parts[0].text);
-            const text = (msg.parts && msg.parts[0]) ? msg.parts[0].text : (msg.content || '');
+            const text = String(msg?.parts?.[0]?.text || msg?.content || '');
+            if (!text) return;
             this.addMessage(msg.role, text);
             hasMessages = true;
           }
@@ -2410,95 +8654,138 @@ document.addEventListener('DOMContentLoaded', () => {
       
       return contentEl;
     },
-    updateMessage(messageEl, content) {
-      // Store raw content for copying
-      messageEl.dataset.rawContent = content;
+    updateMessage(messageEl, content, options = {}) {
+      const isStreaming = options?.isStreaming === true;
+      const rawText = String(content ?? '');
 
-      // Sanitize HTML tags first to prevent injection
-      const sanitizedContent = content.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      // Store raw content for copy-message button
+      messageEl.dataset.rawContent = rawText;
 
-      // Process for code blocks and paragraphs.
-      // Split by code blocks, capturing them. Handles unclosed blocks at end for typing effect.
-      const parts = sanitizedContent.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
-      let finalHtml = '';
+      const canUseMarkdown = !isStreaming && typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined';
+      if (canUseMarkdown) {
+        let markdownText = rawText;
+        const fenceCount = (markdownText.match(/```/g) || []).length;
+        if (fenceCount % 2 === 1) markdownText += '\n```';
 
-      parts.forEach(part => {
-        if (part.startsWith('```')) {
-          // Extract language and code
-          let contentPart = part.substring(3); // Remove leading ```
-          if (contentPart.endsWith('```')) {
-            contentPart = contentPart.substring(0, contentPart.length - 3); // Remove trailing ```
+        const dirtyHtml = marked.parse(markdownText, {
+          gfm: true,
+          breaks: true,
+          headerIds: false,
+          mangle: false,
+        });
+
+        messageEl.innerHTML = DOMPurify.sanitize(dirtyHtml, {
+          ADD_ATTR: ['target', 'rel', 'class', 'align'],
+          ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
+        });
+
+        messageEl.querySelectorAll('a').forEach((link) => {
+          if (!(link instanceof HTMLAnchorElement)) return;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        });
+
+        messageEl.querySelectorAll('pre').forEach((pre) => {
+          if (!(pre instanceof HTMLElement)) return;
+          if (pre.querySelector('.copy-code-btn')) return;
+          const codeEl = pre.querySelector('code');
+          if (!codeEl) return;
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'copy-code-btn';
+          copyBtn.title = 'Copy code';
+          copyBtn.setAttribute('aria-label', 'Copy code');
+          copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
+
+          copyBtn.addEventListener('click', async () => {
+            const codeText = String(codeEl.textContent || '');
+            if (!codeText) return;
+            try {
+              await navigator.clipboard.writeText(codeText);
+              const original = copyBtn.innerHTML;
+              copyBtn.innerHTML = '<i class="uil uil-check"></i>';
+              setTimeout(() => { copyBtn.innerHTML = original; }, 1200);
+            } catch (e) {
+              // ignore clipboard errors
+            }
+          });
+
+          pre.insertBefore(copyBtn, pre.firstChild);
+        });
+
+        messageEl.querySelectorAll('pre code').forEach((block) => {
+          try {
+            if (typeof hljs !== 'undefined') hljs.highlightElement(block);
+          } catch (e) {
+            console.warn('Syntax highlighting error:', e);
           }
-          
+        });
+
+        return;
+      }
+
+      const parts = rawText.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
+      let html = '';
+
+      parts.forEach((part) => {
+        if (part.startsWith('```')) {
+          let blockBody = part.slice(3);
+          if (blockBody.endsWith('```')) {
+            blockBody = blockBody.slice(0, -3);
+          }
+
           let lang = 'plaintext';
-          const firstLineBreak = contentPart.indexOf('\n');
+          const firstLineBreak = blockBody.indexOf('\n');
           if (firstLineBreak > -1) {
-            const possibleLang = contentPart.substring(0, firstLineBreak).trim();
-            // Check if valid lang identifier (alphanumeric)
-            if (possibleLang && /^\w+$/.test(possibleLang)) {
-              lang = possibleLang;
-              contentPart = contentPart.substring(firstLineBreak + 1);
+            const possibleLang = blockBody.slice(0, firstLineBreak).trim();
+            if (possibleLang && /^[\w+-]+$/.test(possibleLang)) {
+              lang = possibleLang.toLowerCase();
+              blockBody = blockBody.slice(firstLineBreak + 1);
             }
           }
-          
-          // Add the pre/code block without <br> tags
-          finalHtml += `<div class="code-block-wrapper" style="position: relative;"><pre><code class="language-${lang}">${contentPart}</code></pre></div>`;
-        } else {
-          // This is a regular text part, replace newlines with <br>
-          finalHtml += part.replace(/\n/g, '<br>');
+
+          const codeHtml = this.escapeHtml(blockBody.replace(/\n$/, ''));
+          html += `<pre><button type="button" class="copy-code-btn" title="Copy code" aria-label="Copy code"><i class="uil uil-copy"></i></button><code class="language-${lang}">${codeHtml}</code></pre>`;
+          return;
         }
+
+        html += this.formatInlineMarkdown(part);
       });
 
-      messageEl.innerHTML = finalHtml;
+      messageEl.innerHTML = html;
 
-      // Apply syntax highlighting to any new code blocks
+      // Bind code-copy buttons
+      messageEl.querySelectorAll('.copy-code-btn').forEach((copyBtn) => {
+        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
+        copyBtn.dataset.bound = 'true';
+        copyBtn.addEventListener('click', async () => {
+          const pre = copyBtn.closest('pre');
+          const codeEl = pre ? pre.querySelector('code') : null;
+          const codeText = String(codeEl?.textContent || '');
+          if (!codeText) return;
+          try {
+            await navigator.clipboard.writeText(codeText);
+            const original = copyBtn.innerHTML;
+            copyBtn.innerHTML = '<i class="uil uil-check"></i>';
+            setTimeout(() => {
+              copyBtn.innerHTML = original;
+            }, 1200);
+          } catch (e) {
+            // ignore clipboard errors
+          }
+        });
+      });
+
+      if (isStreaming) return;
+
+      // Highlight code blocks after final render
       messageEl.querySelectorAll('pre code').forEach((block) => {
         try {
-          if (typeof hljs !== 'undefined') {
-            hljs.highlightElement(block);
-          }
+          if (typeof hljs !== 'undefined') hljs.highlightElement(block);
         } catch (e) {
           console.warn('Syntax highlighting error:', e);
         }
-      });
-
-      // Add copy buttons to code wrappers
-      messageEl.querySelectorAll('.code-block-wrapper').forEach(wrapper => {
-        if (wrapper.querySelector('.copy-code-btn')) return;
-        
-        const block = wrapper.querySelector('code');
-        if (!block) return;
-
-        const copyBtn = document.createElement('button');
-        copyBtn.className = 'copy-code-btn';
-        copyBtn.innerHTML = '<i class="uil uil-copy"></i> Copy';
-        
-        copyBtn.style.position = 'absolute';
-        copyBtn.style.bottom = '10px';
-        copyBtn.style.right = '10px';
-        copyBtn.style.zIndex = '10';
-        copyBtn.style.padding = '6px 10px';
-        copyBtn.style.background = 'rgba(45, 45, 45, 0.8)';
-        copyBtn.style.color = '#fff';
-        copyBtn.style.display = 'flex';
-        copyBtn.style.alignItems = 'center';
-        copyBtn.style.gap = '5px';
-        copyBtn.style.fontSize = '0.75rem';
-        copyBtn.style.border = '1px solid rgba(255,255,255,0.1)';
-        copyBtn.style.borderRadius = '4px';
-        copyBtn.style.cursor = 'pointer';
-        copyBtn.style.backdropFilter = 'blur(4px)';
-
-        copyBtn.addEventListener('click', () => {
-          navigator.clipboard.writeText(block.textContent).then(() => {
-            copyBtn.innerHTML = '<i class="uil uil-check"></i> Copied!';
-            setTimeout(() => {
-              copyBtn.innerHTML = '<i class="uil uil-copy"></i> Copy';
-            }, 2000);
-          });
-        });
-        
-        wrapper.appendChild(copyBtn);
       });
     },
     async sendMessage(userInput) {
@@ -2508,6 +8795,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const link = document.createElement('a');
         link.href = 'https://aistudio.google.com/app/api-keys';
         link.target = '_blank';
+        link.rel = 'noopener noreferrer';
         link.textContent = 'Get API Key';
         link.style.cssText = 'color: inherit; text-decoration: underline; margin-left: 5px; font-weight: bold;';
         errorEl.appendChild(link);
@@ -2585,11 +8873,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (i < assistantReply.length) {
             const chunk = assistantReply.slice(0, i + 3); // Type 3 chars at a time
             i += 3;
-            this.updateMessage(contentEl, chunk);
+            this.updateMessage(contentEl, chunk, { isStreaming: true });
             aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
             this.typingTimer = setTimeout(typeWriter, 10);
           } else {
-            this.updateMessage(contentEl, assistantReply);
+            this.updateMessage(contentEl, assistantReply, { isStreaming: false });
             this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
             this.saveHistories();
             this.isGenerating = false;
@@ -2621,6 +8909,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Re-assign references to the newly created DOM elements
     appsLoop = document.getElementById('apps-loop');
     sitesList = document.getElementById('sites-list');
+
+    if (ONE_BUTTON_MODE) {
+      generateApps();
+      generateSites();
+      return;
+    }
 
     // Inject the AI chat widget into the apps section and set up the toggle
     const appsSection = document.getElementById('apps');
@@ -2710,6 +9004,8 @@ document.addEventListener('DOMContentLoaded', () => {
         option.textContent = name;
         aiModelSelect.appendChild(option);
       });
+      const preferredModel = String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || '').trim();
+      aiModelSelect.value = CONFIG.AI_MODELS[preferredModel] ? preferredModel : CONFIG.DEFAULT_SETTINGS.aiModel;
       aiModelSelect.addEventListener('change', (e) => updateSetting('aiModel', e.target.value));
     }
 
@@ -2748,10 +9044,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Settings must be loaded before rendering the layout that depends on them
   loadAllSettings();
   renderDashboardLayout();
+  if (ONE_BUTTON_MODE) OneButtonEditor.init();
   getLocation();
   setupSettings();
   CloudManager.init();
 
-  // Focus the search bar on load
-  searchInput.focus();
+  // Focus the search bar on load (disabled in one-button mode)
+  if (!ONE_BUTTON_MODE && searchInput) searchInput.focus();
 });
