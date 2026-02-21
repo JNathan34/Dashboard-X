@@ -4366,14 +4366,15 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     unitsToPixels(units) {
-      const normalized = Math.max(1, parseInt(units, 10) || 1);
-      return this.snapUnitPx + ((normalized - 1) * this.snapStridePx);
+      const numeric = Number(units);
+      const normalized = Number.isFinite(numeric) ? Math.max(1, numeric) : 1;
+      // unit = stride - gap, so: width = w*stride - gap (works for fractional w too)
+      return (normalized * this.snapStridePx) - this.snapGapPx;
     },
 
     getMaxUnitsForSpace(spacePx) {
       const safeSpace = Math.max(this.snapUnitPx, Math.floor(spacePx || 0));
-      const extra = Math.max(0, safeSpace - this.snapUnitPx);
-      return Math.max(1, Math.floor(extra / this.snapStridePx) + 1);
+      return Math.max(1, Math.floor((safeSpace + this.snapGapPx) / this.snapStridePx));
     },
 
     getIconSizeRem(wUnits, hUnits) {
@@ -4396,8 +4397,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const maxW = this.getMaxUnitsForSpace(rect.width);
       const maxH = this.getMaxUnitsForSpace(rect.height);
-      const w = Math.max(1, Math.min(maxW, Math.round(Number(layout?.w) || 1)));
-      const h = Math.max(1, Math.min(maxH, Math.round(Number(layout?.h) || 1)));
+      const sizeStepUnits = this.snapScale > 0 ? this.snapScale : 0;
+      const rawW = Number.isFinite(Number(layout?.w)) ? Number(layout.w) : 1;
+      const rawH = Number.isFinite(Number(layout?.h)) ? Number(layout.h) : 1;
+      const snappedW = sizeStepUnits > 0 ? (Math.round(rawW / sizeStepUnits) * sizeStepUnits) : rawW;
+      const snappedH = sizeStepUnits > 0 ? (Math.round(rawH / sizeStepUnits) * sizeStepUnits) : rawH;
+      const w = Math.max(1, Math.min(maxW, Number(snappedW.toFixed(4))));
+      const h = Math.max(1, Math.min(maxH, Number(snappedH.toFixed(4))));
 
       const widthPx = this.unitsToPixels(w);
       const heightPx = this.unitsToPixels(h);
@@ -4471,8 +4477,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!rect) return null;
       const maxCols = this.getMaxUnitsForSpace(rect.width);
       const maxRows = this.getMaxUnitsForSpace(rect.height);
-      const w = Math.max(1, Math.min(maxCols, Math.round(Number(wUnits) || 1)));
-      const h = Math.max(1, Math.min(maxRows, Math.round(Number(hUnits) || 1)));
+      const w = Math.max(1, Math.min(maxCols, Number.isFinite(Number(wUnits)) ? Number(wUnits) : 1));
+      const h = Math.max(1, Math.min(maxRows, Number.isFinite(Number(hUnits)) ? Number(hUnits) : 1));
       const maxColStart = Math.max(0, maxCols - w);
       const maxRowStart = Math.max(0, maxRows - h);
 
@@ -4504,8 +4510,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!rect) return null;
       const maxCols = this.getMaxUnitsForSpace(rect.width);
       const maxRows = this.getMaxUnitsForSpace(rect.height);
-      const w = Math.max(1, Math.min(maxCols, Math.round(Number(wUnits) || 1)));
-      const h = Math.max(1, Math.min(maxRows, Math.round(Number(hUnits) || 1)));
+      const w = Math.max(1, Math.min(maxCols, Number.isFinite(Number(wUnits)) ? Number(wUnits) : 1));
+      const h = Math.max(1, Math.min(maxRows, Number.isFinite(Number(hUnits)) ? Number(hUnits) : 1));
       const maxColStart = Math.max(0, maxCols - w);
       const maxRowStart = Math.max(0, maxRows - h);
       const widthPx = this.unitsToPixels(w);
@@ -5534,12 +5540,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let nextLayout = active.startLayout;
       if (active.type === 'resize') {
+        const sizeStepUnits = this.snapScale > 0 ? this.snapScale : 0;
+        const stridePx = this.snapStridePx;
+        const stepPx = sizeStepUnits > 0 ? (stridePx * sizeStepUnits) : 0;
+        const deltaW = stepPx > 0 ? (Math.round(dx / stepPx) * sizeStepUnits) : (dx / stridePx);
+        const deltaH = stepPx > 0 ? (Math.round(dy / stepPx) * sizeStepUnits) : (dy / stridePx);
         nextLayout = this.sanitizeLayout(
           {
             x: active.startLayout.x,
             y: active.startLayout.y,
-            w: active.startLayout.w + Math.round(dx / this.snapStridePx),
-            h: active.startLayout.h + Math.round(dy / this.snapStridePx),
+            w: active.startLayout.w + deltaW,
+            h: active.startLayout.h + deltaH,
           },
           rect,
           { snapPosition: false }
