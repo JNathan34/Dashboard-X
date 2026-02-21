@@ -85,7 +85,11 @@ const CONFIG = {
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh', // refresh, or ms value
-    hideFooter: true
+    hideFooter: true,
+    iconLabelVisibility: 'always', // always | hover | hidden
+    iconLabelBubble: true,
+    iconLabelColor: '#ffffff',
+    iconLabelSize: 0.72
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -244,9 +248,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const OneButtonEditor = {
     isEditMode: false,
+    deleteMode: false,
     draggedDuringGesture: false,
     toggleBtn: null,
     addBtn: null,
+    deleteBtn: null,
     moveHandler: null,
     upHandler: null,
     resizeBound: false,
@@ -309,6 +315,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.addBtn && this.addBtn.dataset.bound !== 'true') {
         this.addBtn.addEventListener('click', () => this.openAddWidgetPanel());
         this.addBtn.dataset.bound = 'true';
+      }
+
+      this.deleteBtn = document.getElementById('single-button-delete-btn');
+      if (this.deleteBtn && this.deleteBtn.dataset.bound !== 'true') {
+        this.deleteBtn.addEventListener('click', () => {
+          const willEnable = !this.deleteMode;
+          if (willEnable) {
+            const ok = confirm('Delete mode: click widgets to delete them. This cannot be undone. Continue?');
+            if (!ok) return;
+          }
+          this.setDeleteMode(willEnable);
+        });
+        this.deleteBtn.dataset.bound = 'true';
       }
 
       this.bindWidgetPickerEvents();
@@ -574,6 +593,13 @@ document.addEventListener('DOMContentLoaded', () => {
             iconSource: 'default',
             customIcon: '',
             iconScale: 1,
+            labelText: '',
+            labelVisibility: 'global', // global | always | hover | hidden
+            labelBubble: 'global', // global | on | off
+            labelColorMode: 'global', // global | custom
+            labelColor: '#ffffff',
+            labelSizeMode: 'global', // global | custom
+            labelSize: 0.72,
             showBackground: true,
             showBorder: true,
             transparency: 0.65,
@@ -820,6 +846,67 @@ document.addEventListener('DOMContentLoaded', () => {
       if (weatherDataCache) renderWeatherSummaryFromCache();
     },
 
+    canDeleteWidget(widgetId, widgetType = '') {
+      const id = String(widgetId || '').trim();
+      if (!id) return false;
+      const type = widgetType || this.getWidgetTypeById(id);
+
+      if (type === 'search' && id === ONE_BUTTON_SEARCH_WIDGET_ID) return false;
+
+      if (type === 'app') {
+        return APPS.some((app) => String(app?.id || '').trim() === id);
+      }
+
+      return !!this.getUtilityWidgetTypeFromId(id);
+    },
+
+    deleteWidget(widgetId, widgetType = '') {
+      const id = String(widgetId || '').trim();
+      if (!id) return false;
+      const type = widgetType || this.getWidgetTypeById(id);
+      if (!this.canDeleteWidget(id, type)) return false;
+
+      if (this.interaction?.widgetId === id) {
+        if (this.moveHandler) window.removeEventListener('pointermove', this.moveHandler);
+        if (this.upHandler) {
+          window.removeEventListener('pointerup', this.upHandler);
+          window.removeEventListener('pointercancel', this.upHandler);
+        }
+        this.moveHandler = null;
+        this.upHandler = null;
+        this.interaction.widgetEl?.classList.remove('is-dragging', 'is-resizing');
+        this.interaction = null;
+        this.draggedDuringGesture = false;
+      }
+
+      if (type === 'app') {
+        const index = APPS.findIndex((app) => String(app?.id || '').trim() === id);
+        if (index >= 0) {
+          const widgetEl = this.getWidgetById(id);
+          widgetEl?.remove();
+          APPS.splice(index, 1);
+          saveLinks();
+          if (typeof renderLinkManagementUI === 'function') renderLinkManagementUI();
+        }
+      } else {
+        const widgetEl = this.getWidgetById(id);
+        widgetEl?.remove();
+      }
+
+      if (this.layoutById?.[id]) {
+        delete this.layoutById[id];
+        this.saveLayout();
+      }
+      if (this.widgetSettingsById?.[id]) {
+        delete this.widgetSettingsById[id];
+        this.saveWidgetSettings();
+      }
+
+      this.closeWidgetSettingsPanel();
+      this.refresh();
+      return true;
+    },
+
     bindWidgetSettingsEvents() {
       if (this.settingsBound) return;
 
@@ -848,6 +935,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const widgetType = this.inferWidgetType(targetWidget);
       if (!widgetId || !widgetType || !widgetSettingsModal || !widgetSettingsBody) return;
 
+      if (this.deleteMode) this.setDeleteMode(false);
       settingsPanel?.classList.remove('open');
       this.closeAddWidgetPanel();
       this.activeSettingsWidgetId = widgetId;
@@ -929,6 +1017,47 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="widget-settings-group">
             <label>Icon Scale</label>
             <input type="range" min="0.6" max="1.8" step="0.05" data-setting="iconScale">
+          </div>
+          <div class="widget-settings-divider"></div>
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Label Text</label>
+              <input type="text" class="settings-input" data-setting="labelText" placeholder="(use app name)">
+              <p class="widget-settings-note">Leave blank to use the app name.</p>
+            </div>
+            <div class="widget-settings-group">
+              <label>Label Visibility</label>
+              <select class="settings-input" data-setting="labelVisibility">
+                <option value="global">Use Global</option>
+                <option value="always">Always</option>
+                <option value="hover">On Hover</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Label Bubble</label>
+              <select class="settings-input" data-setting="labelBubble">
+                <option value="global">Use Global</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="widget-settings-group">
+              <label>Label Size</label>
+              <select class="settings-input" data-setting="labelSizeMode">
+                <option value="global">Use Global</option>
+                <option value="custom">Custom</option>
+              </select>
+              <input type="range" min="0.55" max="1.1" step="0.01" data-setting="labelSize">
+            </div>
+            <div class="widget-settings-group">
+              <label>Label Color</label>
+              <select class="settings-input" data-setting="labelColorMode">
+                <option value="global">Use Global</option>
+                <option value="custom">Custom</option>
+              </select>
+              <input type="color" class="settings-input widget-color-input" data-setting="labelColor">
+            </div>
           </div>
         `;
       } else if (widgetType === 'time') {
@@ -1303,6 +1432,9 @@ document.addEventListener('DOMContentLoaded', () => {
       widgetSettingsBody.insertAdjacentHTML('beforeend', `
         <div class="widget-settings-actions">
           <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset Widget Settings</button>
+          ${this.canDeleteWidget(widgetId, widgetType)
+            ? `<button type="button" class="settings-btn danger-btn widget-settings-delete-btn" id="widget-settings-delete-btn">Delete Widget</button>`
+            : ''}
         </div>
       `);
 
@@ -1395,6 +1527,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
           syncUi();
         }
+
+        const labelSizeModeSelect = widgetSettingsBody.querySelector('[data-setting="labelSizeMode"]');
+        const labelSizeInput = widgetSettingsBody.querySelector('[data-setting="labelSize"]');
+        const labelColorModeSelect = widgetSettingsBody.querySelector('[data-setting="labelColorMode"]');
+        const labelColorInput = widgetSettingsBody.querySelector('[data-setting="labelColor"]');
+        const syncLabelControlState = () => {
+          const sizeMode = labelSizeModeSelect instanceof HTMLSelectElement
+            ? String(labelSizeModeSelect.value || 'global')
+            : 'global';
+          if (labelSizeInput instanceof HTMLInputElement) {
+            labelSizeInput.disabled = sizeMode !== 'custom';
+            labelSizeInput.style.opacity = sizeMode === 'custom' ? '1' : '0.55';
+          }
+
+          const colorMode = labelColorModeSelect instanceof HTMLSelectElement
+            ? String(labelColorModeSelect.value || 'global')
+            : 'global';
+          if (labelColorInput instanceof HTMLInputElement) {
+            labelColorInput.disabled = colorMode !== 'custom';
+            labelColorInput.style.opacity = colorMode === 'custom' ? '1' : '0.55';
+          }
+        };
+        syncLabelControlState();
+        if (labelSizeModeSelect instanceof HTMLSelectElement) {
+          labelSizeModeSelect.addEventListener('change', syncLabelControlState);
+        }
+        if (labelColorModeSelect instanceof HTMLSelectElement) {
+          labelColorModeSelect.addEventListener('change', syncLabelControlState);
+        }
       }
 
       const uploadBtn = document.getElementById('widget-settings-icon-upload-btn');
@@ -1485,6 +1646,15 @@ document.addEventListener('DOMContentLoaded', () => {
         resetBtn.addEventListener('click', () => {
           this.clearWidgetSettings(widgetId);
           this.renderWidgetSettingsPanel(widgetId, widgetType);
+        });
+      }
+
+      const deleteBtn = document.getElementById('widget-settings-delete-btn');
+      if (deleteBtn) {
+        deleteBtn.addEventListener('click', () => {
+          const label = this.getWidgetLabel(widgetId, widgetType);
+          if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
+          this.deleteWidget(widgetId, widgetType);
         });
       }
     },
@@ -5046,6 +5216,50 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const scale = Math.max(0.6, Math.min(1.8, Number(settings.iconScale) || 1));
         widgetEl.style.setProperty('--widget-icon-scale', scale.toFixed(2));
+
+        const textSpan = widgetEl.querySelector('.apps-text span');
+        if (textSpan instanceof HTMLElement) {
+          const customLabel = String(settings.labelText || '').trim();
+          textSpan.textContent = customLabel || String(app.name || '').trim() || 'App';
+        }
+
+        widgetEl.classList.remove(
+          'icon-label-visibility-always',
+          'icon-label-visibility-hover',
+          'icon-label-visibility-hidden',
+          'icon-label-no-bubble',
+          'icon-label-force-bubble'
+        );
+
+        const visibility = String(settings.labelVisibility || 'global').trim().toLowerCase();
+        if (visibility === 'always' || visibility === 'hover' || visibility === 'hidden') {
+          widgetEl.classList.add(`icon-label-visibility-${visibility}`);
+        }
+
+        const bubble = String(settings.labelBubble || 'global').trim().toLowerCase();
+        if (bubble === 'off') {
+          widgetEl.classList.add('icon-label-no-bubble');
+        } else if (bubble === 'on') {
+          widgetEl.classList.add('icon-label-force-bubble');
+        }
+
+        const colorMode = String(settings.labelColorMode || 'global').trim().toLowerCase();
+        const labelColor = String(settings.labelColor || '').trim();
+        if (colorMode === 'custom' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(labelColor)) {
+          widgetEl.style.setProperty('--icon-label-color', labelColor);
+        } else {
+          widgetEl.style.removeProperty('--icon-label-color');
+        }
+
+        const sizeMode = String(settings.labelSizeMode || 'global').trim().toLowerCase();
+        const numericSize = Number(settings.labelSize);
+        if (sizeMode === 'custom' && Number.isFinite(numericSize)) {
+          const clamped = Math.max(0.55, Math.min(1.1, numericSize));
+          widgetEl.style.setProperty('--icon-label-font-size', `${clamped}rem`);
+        } else {
+          widgetEl.style.removeProperty('--icon-label-font-size');
+        }
+
         this.applyWidgetAppearance(widgetEl, settings);
         return;
       }
@@ -5365,6 +5579,17 @@ document.addEventListener('DOMContentLoaded', () => {
       widgetEl.dataset.widgetBound = 'true';
 
       widgetEl.addEventListener('click', (event) => {
+        if (!this.deleteMode) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const widgetId = String(widgetEl?.dataset?.id || '').trim();
+        const widgetType = this.inferWidgetType(widgetEl);
+        if (!widgetId || !widgetType) return;
+        if (!this.canDeleteWidget(widgetId, widgetType)) return;
+        this.deleteWidget(widgetId, widgetType);
+      }, { capture: true });
+
+      widgetEl.addEventListener('click', (event) => {
         if (this.isEditMode || this.draggedDuringGesture) {
           event.preventDefault();
           event.stopPropagation();
@@ -5372,6 +5597,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       widgetEl.addEventListener('pointerdown', (event) => {
+        if (this.deleteMode) return;
         if (!this.isEditMode || this.interaction) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         if (event.target instanceof Element && event.target.closest('.single-resize-handle')) return;
@@ -5389,6 +5615,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
         resizeHandle.addEventListener('pointerdown', (event) => {
+          if (this.deleteMode) return;
           if (!this.isEditMode || this.interaction) return;
           if (event.pointerType === 'mouse' && event.button !== 0) return;
           this.startInteraction(event, widgetEl, 'resize');
@@ -5406,6 +5633,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.openWidgetSettingsPanel(widgetEl);
         });
         settingsHandle.addEventListener('pointerdown', (event) => {
+          if (this.deleteMode) return;
           if (this.isEditMode) {
             event.stopPropagation();
           }
@@ -5427,6 +5655,11 @@ document.addEventListener('DOMContentLoaded', () => {
       widgets.forEach((widgetEl) => {
         const id = String(widgetEl.dataset.id || '').trim();
         if (!id) return;
+
+        const type = this.inferWidgetType(widgetEl);
+        if (type) {
+          widgetEl.dataset.canDelete = this.canDeleteWidget(id, type) ? 'true' : 'false';
+        }
 
         const fallback = this.getDefaultLayout(widgetEl, id, rect, placedLayouts);
         let layout = this.layoutById[id] || fallback;
@@ -5470,6 +5703,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     openAddWidgetPanel() {
       if (!widgetPickerModal) return;
+      if (this.deleteMode) this.setDeleteMode(false);
       settingsPanel?.classList.remove('open');
       this.closeWidgetSettingsPanel();
       if (widgetPickerSearchInput) widgetPickerSearchInput.value = '';
@@ -5620,12 +5854,32 @@ document.addEventListener('DOMContentLoaded', () => {
       this.toggleBtn.textContent = this.isEditMode ? 'Done' : 'Edit';
       this.toggleBtn.setAttribute('aria-pressed', this.isEditMode ? 'true' : 'false');
       this.toggleBtn.classList.toggle('active', this.isEditMode);
+      this.syncDeleteLabel();
+    },
+
+    syncDeleteLabel() {
+      if (!this.deleteBtn) return;
+      this.deleteBtn.textContent = this.deleteMode ? 'Deleting' : 'Delete';
+      this.deleteBtn.setAttribute('aria-pressed', this.deleteMode ? 'true' : 'false');
+      this.deleteBtn.classList.toggle('active', this.deleteMode);
+    },
+
+    setDeleteMode(enabled) {
+      if (!ONE_BUTTON_MODE) return;
+      const willEnable = !!enabled;
+      if (willEnable && !this.isEditMode) {
+        this.setEditMode(true);
+      }
+      this.deleteMode = willEnable;
+      document.body.classList.toggle('one-button-delete', this.deleteMode);
+      this.syncDeleteLabel();
     },
 
     setEditMode(enabled) {
       this.isEditMode = !!enabled;
       document.body.classList.toggle('one-button-edit', this.isEditMode);
       if (!this.isEditMode) this.closeWidgetSettingsPanel();
+      if (!this.isEditMode && this.deleteMode) this.setDeleteMode(false);
 
       if (!this.isEditMode && this.interaction) {
         if (this.moveHandler) window.removeEventListener('pointermove', this.moveHandler);
@@ -6388,6 +6642,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (ONE_BUTTON_MODE) return;
 
     SITES.forEach(site => {
+      const labelRaw = String(site?.name || '').trim();
+      let label = labelRaw;
+      if (!label) {
+        try {
+          const parsed = new URL(normalizeDashboardUrl(site?.url) || String(site?.url || ''));
+          label = parsed.hostname.replace(/^www\./i, '') || 'Website';
+        } catch (e) {
+          label = 'Website';
+        }
+      }
+
+      const fallbackLetter = (label.match(/[a-z0-9]/i)?.[0] || 'W').toUpperCase();
+      const faviconUrl = getWebsiteFaviconUrl(site?.url);
+
       const siteLink = document.createElement('a');
       siteLink.className = 'site-item';
       siteLink.href = site.url;
@@ -6395,7 +6663,39 @@ document.addEventListener('DOMContentLoaded', () => {
       siteLink.target = '_blank';
       siteLink.rel = 'noopener';
       siteLink.dataset.id = site.url;
-      siteLink.textContent = site.name;
+
+      const iconWrap = document.createElement('div');
+      iconWrap.className = 'site-icon';
+
+      const textWrap = document.createElement('div');
+      textWrap.className = 'site-text';
+      const textSpan = document.createElement('span');
+      textSpan.textContent = label;
+      textWrap.appendChild(textSpan);
+
+      if (faviconUrl) {
+        const img = document.createElement('img');
+        img.className = 'site-favicon';
+        img.src = faviconUrl;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          iconWrap.innerHTML = '';
+          const letterEl = document.createElement('div');
+          letterEl.className = 'site-letter';
+          letterEl.textContent = fallbackLetter;
+          iconWrap.appendChild(letterEl);
+        }, { once: true });
+        iconWrap.appendChild(img);
+      } else {
+        const letterEl = document.createElement('div');
+        letterEl.className = 'site-letter';
+        letterEl.textContent = fallbackLetter;
+        iconWrap.appendChild(letterEl);
+      }
+
+      siteLink.appendChild(iconWrap);
+      siteLink.appendChild(textWrap);
       sitesList.appendChild(siteLink);
     });
   }
@@ -6962,8 +7262,14 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
         </label>
         <style>
-        #clock-color-toggle:checked + .slider, #center-apps-toggle:checked + .slider, #hide-footer-toggle:checked + .slider { background-color: var(--brand-color); }
-        #clock-color-toggle:checked + .slider:before, #center-apps-toggle:checked + .slider:before, #hide-footer-toggle:checked + .slider:before { transform: translateX(20px); }
+        #clock-color-toggle:checked + .slider,
+        #center-apps-toggle:checked + .slider,
+        #hide-footer-toggle:checked + .slider,
+        #icon-label-bubble-toggle:checked + .slider { background-color: var(--brand-color); }
+        #clock-color-toggle:checked + .slider:before,
+        #center-apps-toggle:checked + .slider:before,
+        #hide-footer-toggle:checked + .slider:before,
+        #icon-label-bubble-toggle:checked + .slider:before { transform: translateX(20px); }
             .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
         </style>
       `;
@@ -6975,9 +7281,9 @@ document.addEventListener('DOMContentLoaded', () => {
   togglesRow.appendChild(sep4);
 
   // Hide Footer Toggle
-  const footerGroup = document.createElement('div');
-  footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-  footerGroup.innerHTML = `
+      const footerGroup = document.createElement('div');
+      footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
+      footerGroup.innerHTML = `
     <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Hide Info</label>
     <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
         <input type="checkbox" id="hide-footer-toggle" style="opacity: 0; width: 0; height: 0;">
@@ -6986,10 +7292,74 @@ document.addEventListener('DOMContentLoaded', () => {
   `;
   togglesRow.appendChild(footerGroup);
 
+      // 4. Row 3: Icon label styling
+      const labelsRow = document.createElement('div');
+      labelsRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 12px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap;';
+
+      // Label visibility
+      const labelVisibilityGroup = document.createElement('div');
+      labelVisibilityGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
+      labelVisibilityGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Icon Text</label>';
+      const labelVisibilitySelect = document.createElement('select');
+      labelVisibilitySelect.id = 'icon-label-visibility-select';
+      labelVisibilitySelect.className = 'settings-input';
+      labelVisibilitySelect.innerHTML = `
+        <option value="always">Always</option>
+        <option value="hover">On Hover</option>
+        <option value="hidden">Hidden</option>
+      `;
+      labelVisibilitySelect.value = String(currentSettings.iconLabelVisibility || 'always');
+      labelVisibilitySelect.addEventListener('change', (e) => updateSetting('iconLabelVisibility', e.target.value));
+      labelVisibilityGroup.appendChild(labelVisibilitySelect);
+      labelsRow.appendChild(labelVisibilityGroup);
+
+      // Bubble toggle
+      const bubbleGroup = document.createElement('div');
+      bubbleGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
+      bubbleGroup.innerHTML = `
+        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Bubble</label>
+        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
+            <input type="checkbox" id="icon-label-bubble-toggle" style="opacity: 0; width: 0; height: 0;">
+            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
+        </label>
+      `;
+      labelsRow.appendChild(bubbleGroup);
+
+      // Text color
+      const labelColorGroup = document.createElement('div');
+      labelColorGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
+      labelColorGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Color</label>';
+      const labelColorInput = document.createElement('input');
+      labelColorInput.type = 'color';
+      labelColorInput.id = 'icon-label-color-input';
+      labelColorInput.value = String(currentSettings.iconLabelColor || '#ffffff');
+      labelColorInput.style.cssText = 'width: 44px; height: 28px; border: 1px solid rgba(255,255,255,0.18); background: transparent; border-radius: 8px; padding: 0; cursor: pointer;';
+      labelColorInput.addEventListener('input', (e) => updateSetting('iconLabelColor', e.target.value));
+      labelColorGroup.appendChild(labelColorInput);
+      labelsRow.appendChild(labelColorGroup);
+
+      // Text size
+      const labelSizeGroup = document.createElement('div');
+      labelSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
+      labelSizeGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Size</label>';
+      const labelSizeSlider = document.createElement('input');
+      labelSizeSlider.type = 'range';
+      labelSizeSlider.id = 'icon-label-size-slider';
+      labelSizeSlider.min = '0.55';
+      labelSizeSlider.max = '1.1';
+      labelSizeSlider.step = '0.01';
+      labelSizeSlider.value = String(Number(currentSettings.iconLabelSize) || 0.72);
+      labelSizeSlider.style.width = '100%';
+      labelSizeSlider.style.accentColor = 'var(--brand-color)';
+      labelSizeSlider.addEventListener('input', (e) => updateSetting('iconLabelSize', Number(e.target.value)));
+      labelSizeGroup.appendChild(labelSizeSlider);
+      labelsRow.appendChild(labelSizeGroup);
+
       // Insert new elements and hide old slider parent
       originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
       timeFormatWrapper.insertAdjacentElement('afterend', slidersRow);
       slidersRow.insertAdjacentElement('afterend', togglesRow);
+      togglesRow.insertAdjacentElement('afterend', labelsRow);
       originalSliderParent.style.display = 'none';
 
       document.getElementById('tf-12').addEventListener('click', () => updateSetting('timeFormat', '12'));
@@ -6998,6 +7368,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
       document.getElementById('hide-footer-toggle').addEventListener('change', (e) => updateSetting('hideFooter', e.target.checked));
+      document.getElementById('icon-label-bubble-toggle').addEventListener('change', (e) => updateSetting('iconLabelBubble', e.target.checked));
       
       applySetting('timeFormat', currentSettings.timeFormat || '12');
     }
@@ -7045,6 +7416,10 @@ document.addEventListener('DOMContentLoaded', () => {
     applySetting('gridColumns', currentSettings.gridColumns);
     applySetting('gridSize', currentSettings.gridSize);
     applySetting('useWebsiteIcons', currentSettings.useWebsiteIcons);
+    applySetting('iconLabelVisibility', currentSettings.iconLabelVisibility);
+    applySetting('iconLabelBubble', currentSettings.iconLabelBubble);
+    applySetting('iconLabelColor', currentSettings.iconLabelColor);
+    applySetting('iconLabelSize', currentSettings.iconLabelSize);
     
     renderCustomBackgrounds();
     if (bgModeSelect) bgModeSelect.value = currentSettings.bgMode || 'static';
@@ -7198,6 +7573,47 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'bgInterval':
         if (bgIntervalSelect) bgIntervalSelect.value = value;
+        break;
+      case 'iconLabelVisibility':
+        {
+          const normalized = String(value || 'always').trim().toLowerCase();
+          const resolved = ['always', 'hover', 'hidden'].includes(normalized) ? normalized : 'always';
+          document.body.classList.remove(
+            'icon-label-visibility-always',
+            'icon-label-visibility-hover',
+            'icon-label-visibility-hidden'
+          );
+          document.body.classList.add(`icon-label-visibility-${resolved}`);
+          const select = document.getElementById('icon-label-visibility-select');
+          if (select instanceof HTMLSelectElement) select.value = resolved;
+        }
+        break;
+      case 'iconLabelBubble':
+        {
+          const enabled = value === true || value === 'true';
+          document.body.classList.toggle('icon-label-no-bubble', !enabled);
+          const toggle = document.getElementById('icon-label-bubble-toggle');
+          if (toggle instanceof HTMLInputElement) toggle.checked = enabled;
+        }
+        break;
+      case 'iconLabelColor':
+        {
+          const color = String(value || '').trim();
+          const isHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color);
+          if (isHex) root.style.setProperty('--icon-label-color', color);
+          else root.style.removeProperty('--icon-label-color');
+          const input = document.getElementById('icon-label-color-input');
+          if (input instanceof HTMLInputElement && isHex) input.value = color;
+        }
+        break;
+      case 'iconLabelSize':
+        {
+          const numeric = Number(value);
+          const clamped = Number.isFinite(numeric) ? Math.max(0.55, Math.min(1.1, numeric)) : 0.72;
+          root.style.setProperty('--icon-label-font-size', `${clamped}rem`);
+          const slider = document.getElementById('icon-label-size-slider');
+          if (slider instanceof HTMLInputElement) slider.value = String(clamped);
+        }
         break;
   case 'hideFooter':
     let footer = document.querySelector('footer') || document.getElementById('footer');
@@ -7363,6 +7779,42 @@ document.addEventListener('DOMContentLoaded', () => {
   // WEATHER WIDGET
   // ------------------------------
   let weatherDataCache = null;
+  let weatherIsLoading = false;
+
+  function setWeatherWidgetLoading(isLoading) {
+    const next = !!isLoading;
+    weatherIsLoading = next;
+
+    const widgets = getWeatherWidgets();
+    if (widgets.length === 0) return;
+
+    widgets.forEach((widgetEl) => {
+      const infoEl = getWeatherInfoElement(widgetEl);
+      const errorEl = getWeatherErrorElement(widgetEl);
+      if (errorEl instanceof HTMLElement) {
+        errorEl.textContent = next ? '' : errorEl.textContent;
+      }
+
+      widgetEl.classList.toggle('weather-is-loading', next);
+
+      if (!(infoEl instanceof HTMLElement)) return;
+
+      if (next && !weatherDataCache) {
+        infoEl.innerHTML = `
+          <div class="weather-loading" role="status" aria-live="polite">
+            <i class="uil uil-spinner-alt" aria-hidden="true"></i>
+            <span>Loading weather...</span>
+          </div>
+        `;
+      } else if (!next && !weatherDataCache && infoEl.querySelector('.weather-loading')) {
+        infoEl.textContent = '';
+      }
+
+      if (!widgetEl.style.display || widgetEl.style.display === 'none') {
+        widgetEl.style.display = 'flex';
+      }
+    });
+  }
 
   function getWeatherWidgets() {
     const widgets = OneButtonEditor.getWidgetsByType('weather');
@@ -7682,13 +8134,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (weatherWidgets.length === 0) return;
 
     try {
+      setWeatherWidgetLoading(true);
       const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=temperature_2m,weathercode,is_day,relativehumidity_2m,apparent_temperature,precipitation_probability,uv_index,surface_pressure,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto`;
       const response = await fetch(apiUrl);
+      if (!response.ok) throw new Error(`Weather fetch failed: ${response.status}`);
       const data = await response.json();
       weatherDataCache = data;
 
       renderWeatherSummaryFromCache();
+      setWeatherWidgetLoading(false);
     } catch (err) {
+      setWeatherWidgetLoading(false);
       weatherWidgets.forEach((widgetEl) => {
         const errorEl = getWeatherErrorElement(widgetEl);
         if (errorEl instanceof HTMLElement) {
@@ -7951,12 +8407,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getLocation() {
+    setWeatherWidgetLoading(true);
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           getWeatherData(position.coords.latitude, position.coords.longitude);
         },
         () => {
+          setWeatherWidgetLoading(false);
           getWeatherWidgets().forEach((widgetEl) => {
             const errorEl = getWeatherErrorElement(widgetEl);
             if (errorEl instanceof HTMLElement) {
@@ -7967,6 +8425,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       );
     } else {
+      setWeatherWidgetLoading(false);
       getWeatherWidgets().forEach((widgetEl) => {
         const errorEl = getWeatherErrorElement(widgetEl);
         if (errorEl instanceof HTMLElement) {
