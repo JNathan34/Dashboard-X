@@ -1,4 +1,4 @@
-# Jacob Dashboard
+# Dashboard X
 
 A personal, single-page dashboard with:
 - App shortcuts grid (draggable/reorderable)

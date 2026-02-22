@@ -22,7 +22,7 @@
   <script>
     (() => {
       try {
-        const saved = JSON.parse(localStorage.getItem('dashboard_settings') || '{}') || {};
+        const saved = JSON.parse(localStorage.getItem('dashboard_settings_global') || localStorage.getItem('dashboard_settings') || '{}') || {};
         const mode = String(saved.dashboardMode || 'classic').trim().toLowerCase();
         const isClassic = mode === 'classic' || mode === 'old';
         document.body.classList.toggle('one-button-mode', !isClassic);
@@ -62,8 +62,10 @@
     </section>
 
     <!-- WEBSITES YOU’VE MADE -->
-    <section id="sites">
-      <h2 class="section-title"><span>Websites I've Made</span></h2>
+  <section id="sites">
+      <div class="section-title-row">
+        <h2 class="section-title"><span>Websites I've Made</span></h2>
+      </div>
       <div id="sites-list">
         <!-- Site items will be injected here by script.js -->
       </div>
@@ -73,14 +75,18 @@
 
   <section id="info-section" style="max-width:800px;margin:60px auto 40px;text-align:center;">
     <h1 style="font-size:32px;margin-bottom:12px;">
-      Jacob Dashboard
+      Dashboard X
     </h1>
 
     <p style="font-size:16px;opacity:0.85;line-height:1.6;">
-      Jacob Dashboard is a personal web dashboard that lets users sign in with
+      Dashboard X is a personal web dashboard that lets users sign in with
       Google and securely sync their dashboard settings across devices using
       Google Drive. The app only accesses files it creates in the user’s Google
       Drive.
+    </p>
+
+    <p style="font-size:14px;opacity:0.75;line-height:1.6; margin-top:10px;">
+      Created by Jacob Nathan.
     </p>
 
     <div style="margin-top:20px; font-size:14px; opacity:0.8;">
@@ -127,116 +133,230 @@
     </div>
   </div>
 
-  <div id="settings-panel">
+      <div id="settings-panel" aria-hidden="true">
     <div class="settings-panel-content">
-      <div class="settings-section">
-        <h3>Dashboard Layout</h3>
-        <select id="dashboard-mode-select" class="settings-input">
-          <option value="classic">Classic Mode (Default)</option>
-          <option value="widgets">Widget Mode (New)</option>
-        </select>
-        <p class="settings-subtitle">Switching layout reloads the page.</p>
-      </div>
-
-      <div class="settings-section">
-        <h3>Accent Color</h3>
-        <div id="color-options" class="options-grid">
-          <!-- Color swatches will be injected here -->
+      <div class="settings-panel-header">
+        <div class="settings-panel-header-left">
+          <h2 class="settings-panel-title">Settings</h2>
+          <p class="settings-panel-subtitle">Customize your dashboard.</p>
         </div>
-      </div>
-
-      <div class="settings-section">
-        <h3>Background Image</h3>
-        <div id="background-options" class="options-grid background-grid">
-          <!-- Background thumbnails will be injected here -->
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h3>Custom Background Playlist</h3>
-        <div class="add-new-form" style="margin-top:0; border-top:none; padding-top:0;">
-            <div style="display:flex; gap:10px; margin-bottom:10px;">
-                <input type="text" id="new-bg-url" placeholder="Image URL" class="settings-input" style="flex:1;">
-                <button id="add-bg-url-btn" class="settings-btn" style="width:auto;" title="Add URL"><i class="uil uil-plus"></i></button>
-                <button id="upload-bg-btn" class="settings-btn" style="width:auto;" title="Upload Images"><i class="uil uil-upload"></i></button>
-                <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
-            </div>
-        </div>
-        <div id="custom-bg-list" class="options-grid background-grid" style="margin-top:10px; max-height: 200px; overflow-y: auto; padding-right: 5px;">
-            <!-- Custom items injected here -->
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h3>Background Dimness</h3>
-        <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05">
-      </div>
-
-      <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
-      <div class="settings-section">
-        <h3>App Icon Size</h3>
-        <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
-      </div>
-
-      <div class="settings-section">
-        <h3>App Icon Source</h3>
-        <label style="display:flex; align-items:center; gap:10px; font-size:0.95rem;">
-          <input type="checkbox" id="website-icon-toggle">
-          Use website favicon
-        </label>
-        <p class="settings-subtitle">When enabled, app tiles use each website&apos;s icon instead of the custom icon class.</p>
-      </div>
-
-      <div class="settings-section">
-        <h3>Manage Apps</h3>
-        <div id="apps-management-list">
-          <!-- App management UI will be injected here -->
-        </div>
-        <div class="add-new-form">
-          <input type="text" id="new-app-name" placeholder="Name (e.g., YouTube)" class="settings-input">
-          <input type="text" id="new-app-url" placeholder="URL (e.g., https://youtube.com)" class="settings-input">
-          <input type="text" id="new-app-icon" placeholder="Icon class, image URL, or favicon" class="settings-input">
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button id="new-app-icon-upload-btn" class="settings-btn" type="button">Upload Icon File</button>
-            <button id="new-app-icon-website-btn" class="settings-btn" type="button" title="Use website favicon">Use Website Icon</button>
-            <input type="file" id="new-app-icon-file" accept="image/*,.svg" style="display:none;">
+        <div class="settings-panel-header-search">
+          <div class="settings-search">
+            <i class="uil uil-search settings-search-icon" aria-hidden="true"></i>
+            <input id="settings-search-input" type="text" class="settings-input settings-search-input" placeholder="Search settings..." autocomplete="off">
+            <button id="settings-search-clear" class="settings-search-clear" type="button" aria-label="Clear search">
+              <i class="uil uil-times"></i>
+            </button>
           </div>
-          <button id="add-new-app-btn" class="settings-btn">Add App</button>
+          <div id="settings-search-empty" class="settings-search-empty" hidden>No settings match your search.</div>
         </div>
-        <p class="settings-subtitle" style="margin-top: 10px;">Use Unicons classes (e.g. <code>uil-youtube</code>) or image links/files (SVG, PNG, JPG, WEBP). To use the website icon, click "Use Website Icon" or set the icon to <code>favicon</code>. Find class icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>.</p>
+        <button id="settings-close-btn-top" class="settings-icon-btn" type="button" aria-label="Close settings">
+          <i class="uil uil-times"></i>
+        </button>
       </div>
 
-      <div class="settings-section">
-        <h3>Manage Websites</h3>
-        <div id="sites-management-list">
-          <!-- Site management UI will be injected here -->
-        </div>
-        <div class="add-new-form">
-          <input type="text" id="new-site-name" placeholder="Name (e.g., my-project.dev)" class="settings-input">
-          <input type="text" id="new-site-url" placeholder="URL (e.g., https://my-project.dev)" class="settings-input">
-          <button id="add-new-site-btn" class="settings-btn">Add Site</button>
-        </div>
-      </div>
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Settings sections">
+          <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section">Designs</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-layout-section">Layout</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section">Accent</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-section">Background</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section">Playlist</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-interface-section">Interface</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-search-section">Search</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-icon-source-section">Icons</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section">Apps</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-sites-section">Websites</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section">AI</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section">Backup</button>
+        </nav>
 
-      <div class="settings-section">
-        <h3>Google Gemini API Key</h3>
-        <input type="password" id="openai-api-key" class="settings-input" placeholder="AIzaSy...">
-        <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
-      </div>
+        <div class="settings-sections">
+          <div class="settings-section" id="settings-designs-section">
+            <h3>Dashboard Designs</h3>
+            <div class="settings-designs-row">
+              <input id="design-name-input" type="text" class="settings-input" placeholder="Design name (e.g., Work, Night)">
+              <button id="design-save-btn" class="settings-btn" type="button"><i class="uil uil-save"></i> Save</button>
+            </div>
+            <div class="button-group" style="margin-top: 12px;">
+              <button id="export-designs-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export Designs</button>
+              <label for="import-designs-input" class="settings-btn" style="margin:0;"><i class="uil uil-import"></i> Import Designs</label>
+              <input type="file" id="import-designs-input" accept=".json" style="display: none;">
+            </div>
+            <div class="settings-designs-toggles">
+              <label class="settings-inline-toggle">
+                <input type="checkbox" id="design-include-links" checked>
+                Include apps & websites
+              </label>
+              <label class="settings-inline-toggle">
+                <input type="checkbox" id="design-include-widgets" checked>
+                Include widgets & layout
+              </label>
+            </div>
+            <div id="designs-list" class="settings-designs-list"></div>
+            <p class="settings-subtitle">Designs are saved locally in your browser. Use Export/Import Designs to move them between devices.</p>
+          </div>
 
-      <div class="settings-section">
-        <h3>Backup & Restore</h3>
-        <div class="button-group">
-          <button id="export-settings-btn" class="settings-btn"><i class="uil uil-export"></i> Export</button>
-          <label for="import-settings-input" class="settings-btn"><i class="uil uil-import"></i> Import</label>
-          <input type="file" id="import-settings-input" accept=".json" style="display: none;">
-        </div>
-      </div>
+          <div class="settings-section" id="settings-layout-section">
+            <h3>Dashboard Layout</h3>
+            <select id="dashboard-mode-select" class="settings-input">
+              <option value="classic">Classic Mode</option>
+              <option value="widgets">Widget Mode</option>
+            </select>
+            <p class="settings-subtitle">Switching layout reloads the page.</p>
+          </div>
 
-      <!-- Hidden button for JS to pick up and move to the interface row -->
-      <button id="delete-all-chats-btn" style="display: none;">Delete All Chats</button>
+          <div class="settings-section" id="settings-accent-section">
+            <h3>Accent Color</h3>
+            <div id="color-options" class="options-grid">
+              <!-- Color swatches will be injected here -->
+            </div>
+            <p class="settings-subtitle">Controls highlight colors across the dashboard (toggles, buttons, outlines, icons).</p>
+          </div>
+
+          <div class="settings-section" id="settings-background-section">
+            <h3>Background Image</h3>
+            <div id="background-options" class="options-grid background-grid">
+              <!-- Background thumbnails will be injected here -->
+            </div>
+            <p class="settings-subtitle">Pick a background or use Shuffle/Cycle from the playlist section.</p>
+          </div>
+
+          <div class="settings-section" id="settings-background-playlist-section">
+            <h3>Custom Background Playlist</h3>
+            <p class="settings-subtitle">Add your own images to cycle through. You can paste image URLs or upload files.</p>
+            <div class="add-new-form" style="margin-top:0; border-top:none; padding-top:0;">
+                <div style="display:flex; gap:10px; margin-bottom:10px;">
+                    <input type="text" id="new-bg-url" placeholder="Image URL" class="settings-input" style="flex:1;">
+                    <button id="add-bg-url-btn" class="settings-btn" style="width:auto;" title="Add URL"><i class="uil uil-plus"></i></button>
+                    <button id="upload-bg-btn" class="settings-btn" style="width:auto;" title="Upload Images"><i class="uil uil-upload"></i></button>
+                    <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
+                </div>
+            </div>
+            <div id="custom-bg-list" class="options-grid background-grid" style="margin-top:10px; max-height: 240px; overflow-y: auto; padding-right: 5px;">
+                <!-- Custom items injected here -->
+            </div>
+          </div>
+
+          <div class="settings-section" id="settings-interface-section">
+             <h3>Background Dimness</h3>
+             <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05">
+             <p class="settings-subtitle">Darkens the background image to make text and widgets easier to read.</p>
+             <div style="height:16px"></div>
+
+             <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
+             <h3>App Icon Size</h3>
+             <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
+             <p class="settings-subtitle">Changes the icon size on app tiles (Classic mode) and app shortcuts (Advanced mode).</p>
+          </div>
+
+          <div class="settings-section" id="settings-search-section">
+            <h3>Search Bar</h3>
+            <div style="display:grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 16px; align-items: start;">
+              <div>
+                <label for="search-engine-select" style="display:block; margin-bottom:8px; font-size:0.9rem;">Default Search Engine</label>
+                <select id="search-engine-select" class="settings-input">
+                  <option value="google">Google</option>
+                  <option value="bing">Bing</option>
+                  <option value="duckduckgo">DuckDuckGo</option>
+                </select>
+                <p class="settings-subtitle" style="margin-top:8px;">Used when you type a normal search query.</p>
+              </div>
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Engine Selector</label>
+                <label class="settings-inline-toggle">
+                  <input type="checkbox" id="search-engine-selector-toggle" checked>
+                  Show selector in the search bar
+                </label>
+                <p class="settings-subtitle" style="margin-top:8px;">Shows an icon on the left side of the search bar to switch engines.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section" id="settings-icon-source-section">
+            <h3>App Icon Source</h3>
+            <label style="display:flex; align-items:center; gap:10px; font-size:0.95rem;">
+              <input type="checkbox" id="website-icon-toggle">
+              Use website icon
+            </label>
+            <p class="settings-subtitle">When enabled, app tiles use each website&apos;s icon instead of the custom icon class.</p>
+          </div>
+
+          <div class="settings-section" id="settings-apps-section">
+            <h3>Manage Apps</h3>
+            <div class="settings-inline-row">
+              <button id="classic-apps-edit-mode-btn" class="settings-btn" type="button">
+                <i class="uil uil-edit" aria-hidden="true"></i> Enter Edit Mode
+              </button>
+              <p class="settings-subtitle">Classic mode: rearrange apps on the dashboard grid and edit name/URL/icon from each tile.</p>
+            </div>
+            <div id="apps-management-list">
+              <!-- App management UI will be injected here -->
+            </div>
+            <div class="add-new-form">
+              <input type="text" id="new-app-name" placeholder="Name (e.g., YouTube)" class="settings-input">
+              <input type="text" id="new-app-url" placeholder="URL (e.g., https://youtube.com)" class="settings-input">
+              <input type="text" id="new-app-icon" placeholder="Icon class, image URL, or favicon" class="settings-input">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="new-app-icon-upload-btn" class="settings-btn" type="button">Upload Icon File</button>
+                <button id="new-app-icon-website-btn" class="settings-btn" type="button" title="Use website icon">Use Website Icon</button>
+                <input type="file" id="new-app-icon-file" accept="image/*,.svg" style="display:none;">
+              </div>
+              <button id="add-new-app-btn" class="settings-btn">Add App</button>
+            </div>
+            <p class="settings-subtitle" style="margin-top: 10px;">Use Unicons classes (e.g. <code>uil-youtube</code>) or image links/files (SVG, PNG, JPG, WEBP). To use the website icon, click "Use Website Icon" or set the icon to <code>favicon</code>. Find class icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>.</p>
+          </div>
+
+          <div class="settings-section" id="settings-sites-section">
+            <h3>Manage Websites</h3>
+            <div id="sites-management-list">
+              <!-- Site management UI will be injected here -->
+            </div>
+            <div class="add-new-form">
+              <input type="text" id="new-site-name" placeholder="Name (e.g., my-project.dev)" class="settings-input">
+              <input type="text" id="new-site-url" placeholder="URL (e.g., https://my-project.dev)" class="settings-input">
+              <button id="add-new-site-btn" class="settings-btn">Add Site</button>
+            </div>
+          </div>
+
+          <div class="settings-section" id="settings-ai-section">
+            <h3>Google Gemini API Key</h3>
+            <div class="settings-password">
+              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy...">
+              <button id="gemini-key-visibility-btn" class="settings-password-toggle" type="button" aria-label="Show API key" title="Show/Hide">
+                <i class="uil uil-eye" aria-hidden="true"></i>
+              </button>
+            </div>
+            <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
+          </div>
+
+          <div class="settings-section" id="settings-backup-section">
+            <h3>Backup & Restore</h3>
+            <div class="button-group">
+              <button id="export-settings-btn" class="settings-btn"><i class="uil uil-export"></i> Export All Data</button>
+              <label for="import-settings-input" class="settings-btn"><i class="uil uil-import"></i> Import All Data</label>
+              <input type="file" id="import-settings-input" accept=".json" style="display: none;">
+            </div>
+            <p class="settings-subtitle">Exports/imports everything: Classic + Advanced dashboards, widgets/layout, designs, and chat history.</p>
+          </div>
+
+          <div class="settings-section" id="settings-about-section">
+            <h3>About</h3>
+            <div class="settings-about-title">Dashboard X</div>
+            <div class="settings-about-sub">Created by Jacob Nathan.</div>
+            <ul class="settings-about-list">
+              <li><strong>Basic (Classic) Mode:</strong> app grid with edit mode (move, add, edit).</li>
+              <li><strong>Advanced (Widgets) Mode:</strong> draggable widgets (weather, search, clocks, AI chat, notes, more).</li>
+              <li><strong>Dashboard Designs:</strong> save, preview, apply, import/export.</li>
+              <li><strong>Backup & Restore:</strong> export/import all your data.</li>
+              <li><strong>Search:</strong> engine selector + customizable search bar.</li>
+            </ul>
+            <p class="settings-subtitle" style="margin-top: 12px;">Tip: Use Settings → Designs to save different layouts and switch between them.</p>
+          </div>
 
       <button id="settings-close-btn">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 

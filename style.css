@@ -12,6 +12,7 @@
   --white: #ffffff;
   --sub: #d3d3d3;
   --brand-color: #5e81ff;
+  --brand-rgb: 94,129,255;
   --grid-columns: 4;
   --icon-label-font-size: 0.72rem;
   --icon-label-color: var(--white);
@@ -118,6 +119,120 @@ a {
   transition: .2s ease;
 }
 
+.search-wrapper.has-engine-selector .searchbox {
+  padding-left: 66px;
+}
+
+.search-wrapper.has-engine-selector::before {
+  content: "";
+  position: absolute;
+  left: 58px; /* search-engine-btn left (2px) + width (56px) */
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: rgba(255,255,255,0.12);
+  z-index: 35;
+  pointer-events: none;
+}
+
+.search-engine-btn {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  height: calc(100% - 4px);
+  width: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: calc(var(--radius) - 2px);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border: none;
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+  z-index: 36;
+}
+
+.search-engine-btn:hover {
+  /* Keep the divider visible by leaving the last pixel transparent. */
+  background: linear-gradient(
+    to right,
+    rgba(255,255,255,0.06) 0%,
+    rgba(255,255,255,0.06) calc(100% - 1px),
+    rgba(255,255,255,0) calc(100% - 1px),
+    rgba(255,255,255,0) 100%
+  );
+}
+
+.search-engine-btn:focus-visible {
+  outline: none;
+  background: linear-gradient(
+    to right,
+    rgba(255,255,255,0.05) 0%,
+    rgba(255,255,255,0.05) calc(100% - 1px),
+    rgba(255,255,255,0) calc(100% - 1px),
+    rgba(255,255,255,0) 100%
+  );
+  box-shadow: 0 0 0 3px rgba(var(--brand-rgb),0.22), 0 0 16px rgba(var(--brand-rgb),0.25);
+}
+
+.search-engine-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex: none;
+}
+
+.search-engine-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  width: min(220px, 100%);
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(var(--blur));
+  box-shadow: 0 16px 50px rgba(0,0,0,0.45);
+  z-index: 40;
+}
+
+.search-engine-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.search-engine-option:hover {
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.1);
+}
+
+.search-engine-option.active {
+  background: rgba(var(--brand-rgb),0.14);
+  border-color: rgba(var(--brand-rgb),0.26);
+}
+
+.search-engine-option-label {
+  opacity: 0.95;
+}
+
 .searchbox:focus {
   outline: none;
   border-color: var(--brand-color);
@@ -158,6 +273,12 @@ a {
   display: grid;
   grid-template-columns: repeat(var(--grid-columns), 1fr);
   gap: 20px;
+  position: relative;
+}
+
+/* Classic mode: keep app tiles from getting squashed by enforcing a minimum tile width */
+body:not(.one-button-mode) #apps-loop {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
 /* The parent section for apps and AI chat */
@@ -197,6 +318,125 @@ a {
   transition: .2s;
 }
 
+body.classic-apps-edit #apps-loop {
+  grid-template-columns: repeat(4, 1fr) !important;
+}
+
+body.classic-apps-edit #apps-loop .apps-item {
+  cursor: grab;
+}
+
+body.classic-apps-edit #apps-loop .apps-item:active {
+  cursor: grabbing;
+}
+
+body.classic-apps-edit #apps-loop .apps-item:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: rgba(255,255,255,0.1);
+}
+
+.apps-item.apps-item--add {
+  cursor: pointer;
+  border-style: dashed;
+  background: rgba(255,255,255,0.04);
+}
+
+body.classic-apps-edit #apps-loop .apps-item.apps-item--add {
+  cursor: pointer;
+}
+
+.apps-item.apps-item--add .apps-icon i {
+  color: rgba(255,255,255,0.78);
+}
+
+.apps-item.apps-item--add:hover {
+  transform: none;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.16) inset;
+  border-color: rgba(255,255,255,0.22);
+}
+
+.classic-app-settings-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.28);
+  color: rgba(255,255,255,0.9);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+body.classic-apps-edit .classic-app-settings-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.classic-app-settings-btn:hover {
+  background: rgba(255,255,255,0.10);
+  border-color: rgba(255,255,255,0.22);
+}
+
+.classic-app-delete-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.28);
+  color: rgba(255,255,255,0.9);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+body.classic-apps-edit .classic-app-delete-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+body.classic-apps-edit .classic-app-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.classic-app-delete-btn:hover:not(:disabled) {
+  background: rgba(229, 115, 115, 0.18);
+  border-color: rgba(229, 115, 115, 0.45);
+}
+
+.classic-app-drop-indicator {
+  position: absolute;
+  border-radius: var(--radius);
+  border: 2px dashed rgba(var(--brand-rgb),0.55);
+  background: rgba(var(--brand-rgb),0.10);
+  pointer-events: none;
+  z-index: 50;
+}
+
+.classic-app-drag-ghost {
+  position: fixed;
+  z-index: 99999;
+  pointer-events: none;
+  opacity: 0.92;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 18px 45px rgba(0,0,0,0.55));
+}
+
 .apps-icon .apps-favicon {
   width: var(--icon-size, 3rem);
   height: var(--icon-size, 3rem);
@@ -230,6 +470,74 @@ a {
   top: 20px;
   right: 20px;
   padding: 10px 15px;
+}
+
+/* Classic mode: pill (icon + temp + description) */
+body:not(.one-button-mode) #weather-widget {
+  font-family: inherit;
+  padding: 12px 18px;
+  gap: 14px;
+  border-radius: 16px;
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(var(--blur));
+  border: 1px solid rgba(255,255,255,0.12);
+}
+
+body:not(.one-button-mode) #weather-widget #weather-info,
+body:not(.one-button-mode) #weather-widget .weather-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+body:not(.one-button-mode) #weather-widget .weather-icon {
+  font-size: 2.15rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body:not(.one-button-mode) #weather-widget .weather-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
+body:not(.one-button-mode) #weather-widget .weather-temp {
+  font-size: 1.45rem;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+body:not(.one-button-mode) #weather-widget .weather-desc {
+  font-size: 0.9rem;
+  opacity: 0.8;
+  line-height: 1.1;
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+#weather-widget #weather-info,
+#weather-widget .weather-info {
+  gap: 10px;
+}
+
+#weather-widget .weather-icon,
+#weather-widget #weather-icon {
+  font-size: clamp(1.9rem, 3.2vw, 2.6rem);
+}
+
+#weather-widget .weather-temp,
+#weather-widget #weather-temp {
+  font-size: clamp(1.1rem, 2.1vw, 1.5rem);
 }
 
 #weather-info,
@@ -288,10 +596,48 @@ a {
   text-align: center;
 }
 
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
 .section-title {
   font-size: 2rem;
   font-weight: 700;
-  margin-bottom: 20px;
+  margin-bottom: 0;
+}
+
+.sites-edit-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.25);
+  backdrop-filter: blur(var(--blur));
+  color: rgba(255,255,255,0.9);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.sites-edit-btn:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255,255,255,0.28);
+  background: rgba(0,0,0,0.32);
+}
+
+.sites-edit-btn[aria-pressed="true"] {
+  border-color: rgba(var(--brand-rgb),0.55);
+  background: rgba(var(--brand-rgb),0.18);
 }
 
 #sites-list {
@@ -303,11 +649,22 @@ a {
   margin: 0 auto;
 }
 
+/* Classic mode: 1-wide column of pill links (matches your screenshot). */
+body:not(.one-button-mode) #sites-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
 .site-item {
   height: 140px;
   border-radius: var(--radius);
   padding-top: 22px;
 
+  position: relative;
   background: rgba(0,0,0,0.35);
   backdrop-filter: blur(var(--blur));
 
@@ -322,10 +679,147 @@ a {
   color: var(--white);
 }
 
+body:not(.one-button-mode) .site-item {
+  height: auto;
+  padding-top: 0;
+}
+
+.site-item.site-item--pill {
+  height: auto;
+  min-height: 54px;
+  padding: 12px 16px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.site-item.site-item--pill .site-icon {
+  display: none;
+}
+
+.site-item.site-item--pill .site-text {
+  padding: 0 10px;
+}
+
+.site-item.site-item--pill .site-text span {
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
 .site-item:hover {
   transform: translateY(-6px) scale(1.03);
   box-shadow: 0 0 25px var(--brand-color);
   border-color: var(--brand-color);
+}
+
+body.classic-sites-edit .site-item:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: rgba(255,255,255,0.1);
+}
+
+.site-item-delete-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.28);
+  color: rgba(255,255,255,0.9);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+body.classic-sites-edit .site-item-delete-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.site-item.site-item--pill .site-item-delete-btn,
+.site-item.site-item--pill .site-item-edit-btn {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.site-item.site-item--pill .site-item-delete-btn {
+  right: 12px;
+}
+
+.site-item.site-item--pill .site-item-edit-btn {
+  right: 50px;
+}
+
+.site-item-delete-btn:hover {
+  background: rgba(229, 115, 115, 0.18);
+  border-color: rgba(229, 115, 115, 0.45);
+}
+
+.site-item-edit-btn {
+  position: absolute;
+  top: 10px;
+  right: 48px;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(0,0,0,0.28);
+  color: rgba(255,255,255,0.9);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+body.classic-sites-edit .site-item-edit-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.site-item-edit-btn:hover {
+  background: rgba(255,255,255,0.10);
+  border-color: rgba(255,255,255,0.22);
+}
+
+.site-item-add {
+  border: 1px dashed rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.04);
+}
+
+.site-item-add .site-icon {
+  margin-top: 8px;
+}
+
+.site-item-add i {
+  font-size: 2.2rem;
+  color: rgba(255,255,255,0.8);
+}
+
+/* Hide link management lists in Settings (apps + websites). */
+#settings-sites-section {
+  display: none !important;
+}
+
+.settings-nav-item[data-settings-target="settings-sites-section"] {
+  display: none !important;
+}
+
+#settings-apps-section #apps-management-list,
+#settings-apps-section .add-new-form,
+#settings-apps-section > .settings-subtitle {
+  display: none !important;
 }
 
 .site-icon {
@@ -341,6 +835,13 @@ a {
   object-fit: contain;
   border-radius: 12px;
   transition: .2s;
+}
+
+body:not(.one-button-mode) .site-favicon {
+  width: 2.4rem;
+  height: 2.4rem;
+  margin-bottom: 8px;
+  border-radius: 10px;
 }
 
 .site-letter {
@@ -359,6 +860,14 @@ a {
   border: 1px solid rgba(255,255,255,0.08);
 }
 
+body:not(.one-button-mode) .site-letter {
+  width: 2.4rem;
+  height: 2.4rem;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  font-size: 1.6rem;
+}
+
 .site-text {
   max-width: 100%;
   padding: 0 12px;
@@ -371,6 +880,10 @@ a {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+body:not(.one-button-mode) .site-text span {
+  font-size: 0.92rem;
 }
 
 .site-item:hover .site-favicon {
@@ -702,7 +1215,7 @@ body.ai-chat-fullscreen {
 .chat-message blockquote {
   margin: 0.55em 0;
   padding: 0.25em 0 0.25em 12px;
-  border-left: 3px solid rgba(94,129,255,0.6);
+  border-left: 3px solid rgba(var(--brand-rgb),0.6);
   color: var(--sub);
   background: rgba(255,255,255,0.03);
   border-radius: 8px;
@@ -741,9 +1254,45 @@ body.ai-chat-fullscreen {
 }
 
 .typing-indicator {
+  max-width: 85%;
+  padding: 10px 15px;
+  border-radius: var(--radius);
+  line-height: 1.4;
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   color: var(--sub);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  backdrop-filter: blur(var(--blur));
+}
+
+.typing-indicator__label {
   font-style: italic;
+}
+
+.typing-indicator__dots {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.typing-indicator__dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: typingDot 1.1s infinite ease-in-out;
+}
+
+.typing-indicator__dots span:nth-child(2) { animation-delay: 0.15s; }
+.typing-indicator__dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes typingDot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.25; }
+  40% { transform: translateY(-3px); opacity: 0.75; }
 }
 
 #ai-chat-form {
@@ -849,29 +1398,536 @@ body.ai-chat-fullscreen {
 }
 
 .settings-panel-content {
+  --settings-pad: 2.2rem;
   background: rgba(20, 20, 20, 0.8);
-  padding: 2rem;
+  padding: var(--settings-pad);
   border-radius: var(--radius);
-  width: 90%;
-  max-width: 600px;
+  width: min(96vw, 1120px);
+  max-width: 1120px;
   border: 1px solid rgba(255,255,255,0.1);
-  max-height: 80vh;
+  max-height: 86vh;
   overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: 0 30px 90px rgba(0,0,0,0.55);
+}
+
+.settings-panel-header {
+  position: sticky;
+  /* Stick to the true top of the panel (not below the panel padding). */
+  top: calc(-1 * var(--settings-pad));
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "left close"
+    "search close";
+  align-items: start;
+  gap: 16px;
+  margin: calc(-1 * var(--settings-pad)) calc(-1 * var(--settings-pad)) 1rem calc(-1 * var(--settings-pad));
+  padding: 1.05rem var(--settings-pad) 0.95rem var(--settings-pad);
+  background: linear-gradient(180deg, #141416 0%, rgba(20,20,22,0.98) 100%);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
+.settings-panel-header-left {
+  grid-area: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-panel-header-search {
+  grid-area: search;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.settings-panel-header-search .settings-search {
+  width: min(620px, 100%);
+}
+
+.settings-panel-header-search .settings-search-input {
+  width: 100%;
+  height: 42px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 14px;
+  background: rgba(0,0,0,0.30);
+  border-color: rgba(255,255,255,0.10);
+}
+
+.settings-panel-header-search .settings-search-input:focus {
+  border-color: rgba(var(--brand-rgb),0.55);
+  box-shadow: 0 0 0 3px rgba(var(--brand-rgb),0.22);
+}
+
+.settings-panel-header-search .settings-search-empty {
+  margin-top: 0;
+}
+
+.settings-panel-header #settings-close-btn-top {
+  grid-area: close;
+  align-self: start;
+  justify-self: end;
+}
+
+.settings-panel-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  margin: 0;
+}
+
+.settings-panel-subtitle {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: rgba(255,255,255,0.68);
+  line-height: 1.35;
+}
+
+.settings-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.86);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-icon-btn:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.18);
+  transform: translateY(-1px);
+}
+
+.settings-panel-toolbar {
+  margin-bottom: 1.75rem;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 104px;
+  align-self: start;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(var(--blur));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-nav-item {
+  appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(255,255,255,0.80);
+  border-radius: 12px;
+  padding: 10px 10px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.settings-nav-item:hover {
+  background: rgba(255,255,255,0.06);
+  border-color: rgba(255,255,255,0.10);
+  transform: translateY(-1px);
+}
+
+.settings-nav-item.is-active {
+  background: rgba(var(--brand-rgb),0.14);
+  border-color: rgba(var(--brand-rgb),0.35);
+  color: rgba(255,255,255,0.96);
+}
+
+.settings-nav-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(var(--brand-rgb),0.35);
+}
+
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-designs-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.settings-designs-row .settings-input {
+  flex: 1 1 auto;
+  min-width: 180px;
+}
+
+.settings-designs-row .settings-btn {
+  width: auto;
+  white-space: nowrap;
+}
+
+.settings-designs-toggles {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.settings-designs-list {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.design-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(0,0,0,0.22);
+}
+
+.design-item-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.design-preview {
+  width: 160px;
+  height: 90px;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(0,0,0,0.22);
+  overflow: hidden;
+  flex: none;
+}
+
+.design-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.design-item-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.design-item-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.design-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.86);
+}
+
+.design-badge--advanced {
+  background: rgba(var(--brand-rgb),0.18);
+  border-color: rgba(var(--brand-rgb),0.34);
+}
+
+.design-badge--basic {
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.12);
+}
+
+.design-item-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.design-item-meta {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: rgba(255,255,255,0.62);
+}
+
+.design-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.design-item-actions .settings-btn {
+  width: auto;
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+
+@media (max-width: 700px) {
+  .design-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .design-item-actions {
+    justify-content: flex-end;
+  }
+  .design-preview {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+  .design-preview img {
+    height: 100%;
+  }
+}
+
+.design-empty {
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px dashed rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.03);
+  color: rgba(255,255,255,0.70);
+  font-size: 0.9rem;
+}
+
+.settings-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.settings-search-icon {
+  position: absolute;
+  left: 12px;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.settings-search-input {
+  padding-left: 38px;
+  padding-right: 44px;
+}
+
+.settings-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.86);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-search[data-has-query="true"] .settings-search-clear {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.settings-search-clear:hover {
+  background: rgba(255,255,255,0.12);
+}
+
+.settings-password {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.settings-password-input {
+  padding-right: 46px;
+}
+
+.settings-password-toggle {
+  position: absolute;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.86);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.settings-password-toggle:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.18);
+  transform: translateY(-1px);
+}
+
+.settings-search-empty {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.04);
+  color: rgba(255,255,255,0.72);
+  font-size: 0.9rem;
+}
+
+.settings-section-hidden {
+  display: none !important;
+}
+
+.settings-inline-toggle {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.95rem;
+}
+
+.settings-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 10px 0 14px;
+}
+
+body.one-button-mode #classic-apps-edit-mode-btn {
+  display: none !important;
 }
 
 .settings-section {
-  margin-bottom: 2rem;
+  margin-bottom: 0;
+  padding: 18px 18px 16px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(255,255,255,0.10);
+  background: rgba(255,255,255,0.03);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  scroll-margin-top: 130px;
 }
 
 .settings-section h3 {
-  margin-bottom: 1rem;
-  font-size: 1.2rem;
+  margin-bottom: 12px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.2px;
 }
 
 .settings-subtitle {
   font-size: 0.8rem;
   color: var(--sub);
   margin-top: 0.5rem;
+}
+
+.settings-about-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: rgba(255,255,255,0.94);
+}
+
+.settings-about-sub {
+  margin-top: 6px;
+  font-size: 0.9rem;
+  color: rgba(255,255,255,0.68);
+}
+
+.settings-about-list {
+  margin: 12px 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  color: rgba(255,255,255,0.78);
+  font-size: 0.92rem;
+}
+
+.settings-about-list strong {
+  color: rgba(255,255,255,0.90);
+}
+
+.settings-panel-content::-webkit-scrollbar {
+  width: 10px;
+}
+.settings-panel-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+}
+.settings-panel-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+@media (max-width: 920px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    position: sticky;
+    top: 104px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 8px;
+    padding: 10px;
+    white-space: nowrap;
+  }
+  .settings-nav-item {
+    text-align: center;
+    padding: 10px 12px;
+  }
 }
 
 .options-grid {
@@ -963,7 +2019,7 @@ body.ai-chat-fullscreen {
   transition: background-color 0.2s ease;
 }
 #settings-close-btn:hover {
-  background-color: #4a6de5; /* A slightly lighter shade of the brand color */
+  background-color: color-mix(in srgb, var(--brand-color) 85%, #ffffff);
 }
 
 /* Link Management in Settings */
@@ -1346,11 +2402,13 @@ body.one-button-mode .one-button-notes-widget,
 body.one-button-mode .one-button-todo-widget,
 body.one-button-mode .one-button-timer-widget,
 body.one-button-mode .one-button-countdown-widget,
+body.one-button-mode .one-button-alarm-widget,
 body.one-button-mode .one-button-calculator-widget {
   position: absolute;
   left: 0;
   top: 0;
   margin: 0;
+  padding: 0;
   border-radius: 16px;
   border: 1px solid rgba(255,255,255,0.1);
   background: rgba(0,0,0,0.35);
@@ -1428,6 +2486,29 @@ body.one-button-mode .one-button-weather-widget .weather-extra-row span {
 
 body.one-button-mode .one-button-weather-widget.weather-detail-compact .weather-info {
   justify-content: center;
+}
+
+/* Weather widget "basic" view: temp + icon only */
+body.one-button-mode .one-button-weather-widget.weather-detail-compact .weather-temp {
+  font-size: calc(1.25rem * var(--weather-display-scale));
+  letter-spacing: 0.2px;
+}
+
+body.one-button-mode .one-button-weather-widget.weather-detail-compact .weather-icon {
+  font-size: calc(2.05rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-compact .weather-temp {
+  font-size: calc(1.45rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-wide.weather-detail-compact .weather-icon {
+  font-size: calc(2.35rem * var(--weather-display-scale));
+}
+
+body.one-button-mode .one-button-weather-widget.weather-narrow.weather-detail-compact .weather-info {
+  flex-direction: column;
+  gap: calc(8px * var(--weather-display-scale));
 }
 
 body.one-button-mode .one-button-weather-widget.weather-detail-normal .weather-info {
@@ -1523,6 +2604,10 @@ body.one-button-mode .one-button-weather-widget .weather-forecast-scroll {
   min-height: 0;
   overflow: auto;
   padding-right: 2px;
+  padding-bottom: calc(6px * var(--weather-display-scale));
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 body.one-button-mode .one-button-weather-widget.weather-narrow .weather-hourly-grid {
@@ -1736,8 +2821,8 @@ body.one-button-mode .one-button-ai-widget .one-button-ai-history-select {
 }
 
 body.one-button-mode .one-button-ai-widget .one-button-ai-history-item.is-active .one-button-ai-history-select {
-  border-color: rgba(94,129,255,0.52);
-  background: rgba(94,129,255,0.14);
+  border-color: rgba(var(--brand-rgb),0.52);
+  background: rgba(var(--brand-rgb),0.14);
 }
 
 body.one-button-mode .one-button-ai-widget .one-button-ai-history-title {
@@ -1817,8 +2902,8 @@ body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-user {
 }
 
 body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-user .one-button-ai-msg-bubble {
-  background: rgba(94,129,255,0.26);
-  border: 1px solid rgba(94,129,255,0.4);
+  background: rgba(var(--brand-rgb),0.26);
+  border: 1px solid rgba(var(--brand-rgb),0.4);
 }
 
 body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-assistant {
@@ -1833,6 +2918,32 @@ body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-assistant .one-
 body.one-button-mode .one-button-ai-widget .one-button-ai-msg.is-typing .one-button-ai-msg-bubble {
   opacity: 0.9;
 }
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8px * var(--ai-scale));
+  color: var(--sub);
+  font-style: italic;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-thinking-dots {
+  display: inline-flex;
+  gap: calc(4px * var(--ai-scale));
+  align-items: center;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-thinking-dots span {
+  width: calc(6px * var(--ai-scale));
+  height: calc(6px * var(--ai-scale));
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: typingDot 1.1s infinite ease-in-out;
+}
+
+body.one-button-mode .one-button-ai-widget .one-button-ai-thinking-dots span:nth-child(2) { animation-delay: 0.15s; }
+body.one-button-mode .one-button-ai-widget .one-button-ai-thinking-dots span:nth-child(3) { animation-delay: 0.3s; }
 
 body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble a {
   color: var(--brand-color);
@@ -1881,7 +2992,7 @@ body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble li {
 body.one-button-mode .one-button-ai-widget .one-button-ai-msg-bubble blockquote {
   margin: 0.55em 0;
   padding: 0.25em 0 0.25em 12px;
-  border-left: 3px solid rgba(94,129,255,0.55);
+  border-left: 3px solid rgba(var(--brand-rgb),0.55);
   color: var(--sub);
   background: rgba(255,255,255,0.03);
   border-radius: 8px;
@@ -2009,8 +3120,8 @@ body.one-button-mode .one-button-ai-widget .one-button-ai-send {
   width: calc(36px * var(--ai-scale));
   height: calc(36px * var(--ai-scale));
   border-radius: 10px;
-  border: 1px solid rgba(94,129,255,0.42);
-  background: rgba(94,129,255,0.25);
+  border: 1px solid rgba(var(--brand-rgb),0.42);
+  background: rgba(var(--brand-rgb),0.25);
   color: var(--white);
   cursor: pointer;
   display: inline-flex;
@@ -2087,6 +3198,7 @@ body.one-button-mode .one-button-image-widget .one-button-image-preview {
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: opacity 200ms ease;
 }
 
 body.one-button-mode .one-button-image-widget .one-button-image-empty {
@@ -2216,9 +3328,136 @@ body.one-button-mode .one-button-notes-widget .one-button-notes-clear-btn {
   flex: 0 0 auto;
 }
 
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-btn,
+body.one-button-mode .one-button-notes-widget .one-button-notes-new-btn {
+  width: calc(26px * var(--notes-scale));
+  height: calc(26px * var(--notes-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
 body.one-button-mode .one-button-notes-widget .one-button-notes-clear-btn:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--notes-scale));
+  min-height: 0;
+  flex: 1;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(0,0,0,0.24);
+  padding: calc(8px * var(--notes-scale));
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-panel[hidden] {
+  display: none;
+}
+
+body.one-button-mode .one-button-notes-widget.show-history .one-button-notes-editor {
+  display: none;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(0.74rem * var(--notes-scale));
+  font-weight: 600;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-close {
+  width: calc(24px * var(--notes-scale));
+  height: calc(24px * var(--notes-scale));
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--notes-scale));
+  min-height: 0;
+  overflow: auto;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-select {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  background: rgba(255,255,255,0.04);
+  color: var(--white);
+  text-align: left;
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-item.is-active .one-button-notes-history-select {
+  border-color: rgba(var(--brand-rgb),0.52);
+  background: rgba(var(--brand-rgb),0.14);
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-title {
+  font-size: calc(0.72rem * var(--notes-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-meta {
+  font-size: calc(0.62rem * var(--notes-scale));
+  color: var(--sub);
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-rename,
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-delete {
+  width: calc(30px * var(--notes-scale));
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.03);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-clear-history-btn {
+  width: 100%;
+}
+
+body.one-button-mode .one-button-notes-widget .one-button-notes-history-empty {
+  text-align: center;
+  color: var(--sub);
+  font-size: calc(0.72rem * var(--notes-scale));
+  padding: 10px;
 }
 
 body.one-button-mode .one-button-notes-widget .one-button-notes-editor {
@@ -2275,7 +3514,7 @@ body.one-button-mode .one-button-todo-widget {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--todo-scale));
-  padding: calc(10px * var(--todo-scale));
+  padding: calc(8px * var(--todo-scale));
   min-width: 0;
   min-height: 0;
 }
@@ -2402,6 +3641,7 @@ body.one-button-mode .one-button-todo-widget .one-button-todo-form {
   display: flex;
   gap: calc(8px * var(--todo-scale));
   align-items: center;
+  min-width: 0;
 }
 
 body.one-button-mode .one-button-todo-widget .one-button-todo-input {
@@ -2414,6 +3654,8 @@ body.one-button-mode .one-button-todo-widget .one-button-todo-input {
   background: rgba(255,255,255,0.05);
   color: var(--white);
   font-size: calc(0.82rem * var(--todo-scale) * var(--todo-font-scale));
+  line-height: 1.1;
+  box-sizing: border-box;
   outline: none;
 }
 
@@ -2433,6 +3675,27 @@ body.one-button-mode .one-button-todo-widget .one-button-todo-add-btn {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-todo-widget .one-button-todo-actions i,
+body.one-button-mode .one-button-todo-widget .one-button-todo-item-actions i,
+body.one-button-mode .one-button-todo-widget .one-button-todo-add-btn i {
+  font-size: calc(1rem * var(--todo-scale));
+}
+
+/* Compact todo: stack the add form so it stays usable in small widgets. */
+body.one-button-mode .one-button-todo-widget.todo-compact .one-button-todo-form {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+body.one-button-mode .one-button-todo-widget.todo-compact .one-button-todo-add-btn {
+  width: 100%;
+}
+
+body.one-button-mode .one-button-todo-widget.todo-compact {
+  gap: calc(6px * var(--todo-scale));
+  padding: calc(6px * var(--todo-scale));
 }
 
 body.one-button-mode .one-button-timer-widget {
@@ -2498,6 +3761,8 @@ body.one-button-mode .one-button-timer-widget .one-button-timer-controls {
   display: flex;
   justify-content: center;
   gap: calc(8px * var(--timer-scale));
+  flex-wrap: wrap;
+  row-gap: calc(8px * var(--timer-scale));
 }
 
 body.one-button-mode .one-button-timer-widget .one-button-timer-start-btn {
@@ -2516,7 +3781,7 @@ body.one-button-mode .one-button-timer-widget .one-button-timer-start-btn {
   font-weight: 700;
 }
 
-body.one-button-mode .one-button-timer-widget .one-button-timer-reset2-btn {
+body.one-button-mode .one-button-timer-widget .one-button-timer-reset-btn {
   height: calc(40px * var(--timer-scale));
   padding: 0 calc(14px * var(--timer-scale));
   border-radius: 12px;
@@ -2578,12 +3843,12 @@ body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-st
   display: none;
 }
 
-body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset2-btn {
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset-btn {
   width: calc(48px * var(--timer-scale));
   padding: 0;
 }
 
-body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset2-btn span {
+body.one-button-mode .one-button-timer-widget.timer-compact .one-button-timer-reset-btn span {
   display: none;
 }
 
@@ -2654,29 +3919,50 @@ body.one-button-mode .one-button-countdown-widget.countdown-finished .one-button
   box-shadow: 0 0 0 1px rgba(255, 179, 71, 0.18) inset;
 }
 
-body.one-button-mode .one-button-countdown-widget .one-button-countdown-set-form {
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-picker {
   display: flex;
-  gap: calc(8px * var(--countdown-scale));
   align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--countdown-scale));
+  padding: calc(8px * var(--countdown-scale));
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 14px;
+  background: rgba(255,255,255,0.03);
 }
 
-body.one-button-mode .one-button-countdown-widget .one-button-countdown-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: calc(38px * var(--countdown-scale));
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 12px;
-  padding: 0 calc(10px * var(--countdown-scale));
-  background: rgba(255,255,255,0.05);
-  color: var(--white);
-  font-size: calc(0.82rem * var(--countdown-scale) * var(--countdown-font-scale));
-  outline: none;
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-stepper {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: calc(4px * var(--countdown-scale));
 }
 
-body.one-button-mode .one-button-countdown-widget .one-button-countdown-set-btn {
+body.one-button-mode .one-button-countdown-widget.countdown-running .one-button-countdown-stepper {
+  grid-template-rows: auto;
+  gap: calc(2px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-running .one-button-countdown-step-btn {
+  display: none;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-running .one-button-countdown-step-value {
+  padding: calc(6px * var(--countdown-scale)) 0;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-step-sep {
+  font-weight: 800;
+  opacity: 0.7;
+  font-size: calc(1.05rem * var(--countdown-scale) * var(--countdown-font-scale));
+  line-height: 1;
+  margin: 0 calc(1px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-step-btn {
   width: calc(38px * var(--countdown-scale));
-  height: calc(38px * var(--countdown-scale));
-  border-radius: 12px;
+  height: calc(26px * var(--countdown-scale));
+  border-radius: 10px;
   border: 1px solid rgba(255,255,255,0.18);
   background: rgba(255,255,255,0.05);
   color: var(--white);
@@ -2684,12 +3970,34 @@ body.one-button-mode .one-button-countdown-widget .one-button-countdown-set-btn 
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
+  padding: 0;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-step-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-step-btn i {
+  font-size: calc(1.05rem * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-step-value {
+  width: calc(46px * var(--countdown-scale));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: calc(1.15rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 850;
+  letter-spacing: 0.03em;
+  padding: calc(2px * var(--countdown-scale)) 0;
 }
 
 body.one-button-mode .one-button-countdown-widget .one-button-countdown-controls {
   display: flex;
   justify-content: center;
+  gap: calc(8px * var(--countdown-scale));
+  flex-wrap: wrap;
+  row-gap: calc(8px * var(--countdown-scale));
 }
 
 body.one-button-mode .one-button-countdown-widget .one-button-countdown-start-btn {
@@ -2708,20 +4016,227 @@ body.one-button-mode .one-button-countdown-widget .one-button-countdown-start-bt
   font-weight: 700;
 }
 
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-reset-btn {
+  height: calc(40px * var(--countdown-scale));
+  padding: 0 calc(14px * var(--countdown-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--countdown-scale));
+  font-size: calc(0.9rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-stop-btn {
+  height: calc(40px * var(--countdown-scale));
+  padding: 0 calc(14px * var(--countdown-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--countdown-scale));
+  font-size: calc(0.9rem * var(--countdown-scale) * var(--countdown-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-countdown-widget .one-button-countdown-stop-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-ringing .one-button-countdown-stop-btn {
+  border-color: rgba(229, 115, 115, 0.42);
+  background: rgba(229, 115, 115, 0.16);
+  font-weight: 800;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-ringing .one-button-countdown-display {
+  border-color: rgba(229, 115, 115, 0.55);
+  box-shadow: 0 0 0 1px rgba(229, 115, 115, 0.22) inset, 0 0 26px rgba(229, 115, 115, 0.16);
+}
+
 body.one-button-mode .one-button-countdown-widget.countdown-compact {
   gap: calc(8px * var(--countdown-scale));
 }
 
-body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-set-form {
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-picker {
   display: none;
 }
 
-body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn {
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn,
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-reset-btn,
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-stop-btn {
   width: calc(56px * var(--countdown-scale));
   padding: 0;
 }
 
-body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn span {
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-start-btn span,
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-reset-btn span,
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-stop-btn span {
+  display: none;
+}
+
+body.one-button-mode .one-button-countdown-widget.countdown-compact .one-button-countdown-controls {
+  gap: calc(6px * var(--countdown-scale));
+}
+
+body.one-button-mode .one-button-alarm-widget {
+  --alarm-scale: 1;
+  --alarm-font-scale: 1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--alarm-scale));
+  padding: calc(10px * var(--alarm-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--alarm-scale));
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-title {
+  font-size: calc(0.86rem * var(--alarm-scale) * var(--alarm-font-scale));
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--alarm-scale));
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--alarm-scale));
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-time-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: calc(40px * var(--alarm-scale));
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  padding: 0 calc(10px * var(--alarm-scale));
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  font-size: calc(0.92rem * var(--alarm-scale) * var(--alarm-font-scale));
+  outline: none;
+  box-sizing: border-box;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8px * var(--alarm-scale));
+  cursor: pointer;
+  user-select: none;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-pill {
+  width: calc(44px * var(--alarm-scale));
+  height: calc(26px * var(--alarm-scale));
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-pill::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(3px * var(--alarm-scale));
+  transform: translateY(-50%);
+  width: calc(18px * var(--alarm-scale));
+  height: calc(18px * var(--alarm-scale));
+  border-radius: 999px;
+  background: rgba(255,255,255,0.85);
+  transition: left 160ms ease, background 160ms ease;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-text {
+  font-size: calc(0.85rem * var(--alarm-scale) * var(--alarm-font-scale));
+  opacity: 0.85;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-input:checked + .one-button-alarm-enable-pill {
+  border-color: rgba(120, 255, 171, 0.35);
+  box-shadow: 0 0 0 1px rgba(120, 255, 171, 0.14) inset;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-enable-input:checked + .one-button-alarm-enable-pill::before {
+  left: calc(100% - (3px * var(--alarm-scale)) - (18px * var(--alarm-scale)));
+  background: rgba(120, 255, 171, 0.95);
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-status {
+  font-size: calc(0.82rem * var(--alarm-scale) * var(--alarm-font-scale));
+  opacity: 0.75;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-controls {
+  display: flex;
+  justify-content: center;
+  gap: calc(8px * var(--alarm-scale));
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-controls button {
+  height: calc(40px * var(--alarm-scale));
+  padding: 0 calc(14px * var(--alarm-scale));
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.05);
+  color: var(--white);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--alarm-scale));
+  font-size: calc(0.9rem * var(--alarm-scale) * var(--alarm-font-scale));
+  font-weight: 700;
+}
+
+body.one-button-mode .one-button-alarm-widget .one-button-alarm-controls button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.one-button-mode .one-button-alarm-widget.alarm-ringing {
+  border-color: rgba(255, 179, 71, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 179, 71, 0.18) inset;
+}
+
+body.one-button-mode .one-button-alarm-widget.alarm-compact .one-button-alarm-enable-text,
+body.one-button-mode .one-button-alarm-widget.alarm-compact .one-button-alarm-status {
   display: none;
 }
 
@@ -2864,6 +4379,14 @@ body.one-button-mode .one-button-time-widget {
   padding: calc(10px * var(--time-scale));
 }
 
+body.one-button-mode .one-button-time-widget .one-button-time-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6px * var(--time-scale));
+}
+
 body.one-button-mode .one-button-time-widget .one-button-time-value {
   font-size: calc(1.6rem * var(--time-scale));
   font-weight: 700;
@@ -2871,6 +4394,18 @@ body.one-button-mode .one-button-time-widget .one-button-time-value {
   letter-spacing: 0.02em;
   text-align: center;
   white-space: nowrap;
+}
+
+body.one-button-mode .one-button-time-widget .one-button-time-date {
+  font-size: calc(0.92rem * var(--time-scale));
+  font-weight: 600;
+  opacity: 0.86;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 body.one-button-mode .one-button-date-widget {
@@ -3001,6 +4536,7 @@ body.one-button-mode .one-button-notes-widget .single-resize-handle,
 body.one-button-mode .one-button-todo-widget .single-resize-handle,
 body.one-button-mode .one-button-timer-widget .single-resize-handle,
 body.one-button-mode .one-button-countdown-widget .single-resize-handle,
+body.one-button-mode .one-button-alarm-widget .single-resize-handle,
 body.one-button-mode .one-button-calculator-widget .single-resize-handle {
   position: absolute;
   right: 4px;
@@ -3033,6 +4569,7 @@ body.one-button-mode .one-button-notes-widget .single-settings-handle,
 body.one-button-mode .one-button-todo-widget .single-settings-handle,
 body.one-button-mode .one-button-timer-widget .single-settings-handle,
 body.one-button-mode .one-button-countdown-widget .single-settings-handle,
+body.one-button-mode .one-button-alarm-widget .single-settings-handle,
 body.one-button-mode .one-button-calculator-widget .single-settings-handle {
   position: absolute;
   right: 28px;
@@ -3202,6 +4739,26 @@ body.one-button-mode #apps-loop .apps-item .apps-icon .apps-favicon {
   height: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
 }
 
+body.one-button-mode #apps-loop .apps-item .apps-icon .apps-text-icon {
+  margin: 0;
+  width: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
+  height: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-color);
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.10);
+  box-sizing: border-box;
+  font-size: calc(var(--single-icon-size, 2.6rem) * var(--widget-icon-scale, 1) * 0.42);
+  line-height: 1;
+  user-select: none;
+}
+
 body.one-button-mode #apps-loop .apps-item:hover {
   transform: none;
 }
@@ -3282,7 +4839,7 @@ body.one-button-mode #single-button-edit-btn:hover {
 }
 
 body.one-button-mode.one-button-edit #single-button-edit-btn {
-  background: rgba(94,129,255,0.24);
+  background: rgba(var(--brand-rgb),0.24);
   border-color: var(--brand-color);
 }
 
@@ -3496,7 +5053,7 @@ body.one-button-mode.one-button-delete.one-button-edit #apps-loop .apps-item[dat
 
 .widget-picker-item:hover {
   border-color: var(--brand-color);
-  background: rgba(94,129,255,0.12);
+  background: rgba(var(--brand-rgb),0.12);
   transform: translateY(-2px);
 }
 
@@ -3749,6 +5306,13 @@ body.one-button-mode.one-button-edit .one-button-calculator-widget {
   touch-action: none;
 }
 
+/* Allow scrolling inside weather list views even while editing (touch + trackpad). */
+body.one-button-mode.one-button-edit .one-button-weather-widget .weather-hourly-scroll,
+body.one-button-mode.one-button-edit .one-button-weather-widget .weather-forecast-scroll {
+  cursor: auto;
+  touch-action: pan-y;
+}
+
 body.one-button-mode.one-button-edit .one-button-weather-widget .single-resize-handle,
 body.one-button-mode.one-button-edit .one-button-calendar-widget .single-resize-handle,
 body.one-button-mode.one-button-edit .one-button-time-widget .single-resize-handle,
@@ -3761,6 +5325,7 @@ body.one-button-mode.one-button-edit .one-button-notes-widget .single-resize-han
 body.one-button-mode.one-button-edit .one-button-todo-widget .single-resize-handle,
 body.one-button-mode.one-button-edit .one-button-timer-widget .single-resize-handle,
 body.one-button-mode.one-button-edit .one-button-countdown-widget .single-resize-handle,
+body.one-button-mode.one-button-edit .one-button-alarm-widget .single-resize-handle,
 body.one-button-mode.one-button-edit .one-button-calculator-widget .single-resize-handle {
   display: inline-flex;
 }
@@ -3777,6 +5342,7 @@ body.one-button-mode.one-button-edit .one-button-notes-widget .single-settings-h
 body.one-button-mode.one-button-edit .one-button-todo-widget .single-settings-handle,
 body.one-button-mode.one-button-edit .one-button-timer-widget .single-settings-handle,
 body.one-button-mode.one-button-edit .one-button-countdown-widget .single-settings-handle,
+body.one-button-mode.one-button-edit .one-button-alarm-widget .single-settings-handle,
 body.one-button-mode.one-button-edit .one-button-calculator-widget .single-settings-handle {
   display: inline-flex;
 }
@@ -3793,6 +5359,7 @@ body.one-button-mode.one-button-edit .one-button-notes-widget.is-dragging,
 body.one-button-mode.one-button-edit .one-button-todo-widget.is-dragging,
 body.one-button-mode.one-button-edit .one-button-timer-widget.is-dragging,
 body.one-button-mode.one-button-edit .one-button-countdown-widget.is-dragging,
+body.one-button-mode.one-button-edit .one-button-alarm-widget.is-dragging,
 body.one-button-mode.one-button-edit .one-button-calculator-widget.is-dragging {
   cursor: grabbing;
   z-index: 5;
@@ -3811,6 +5378,7 @@ body.one-button-mode.one-button-edit .one-button-notes-widget.is-resizing,
 body.one-button-mode.one-button-edit .one-button-todo-widget.is-resizing,
 body.one-button-mode.one-button-edit .one-button-timer-widget.is-resizing,
 body.one-button-mode.one-button-edit .one-button-countdown-widget.is-resizing,
+body.one-button-mode.one-button-edit .one-button-alarm-widget.is-resizing,
 body.one-button-mode.one-button-edit .one-button-calculator-widget.is-resizing {
   cursor: nwse-resize;
   z-index: 5;

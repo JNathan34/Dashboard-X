@@ -87,9 +87,11 @@ const CONFIG = {
     bgInterval: 'refresh', // refresh, or ms value
     hideFooter: true,
     iconLabelVisibility: 'always', // always | hover | hidden
-    iconLabelBubble: true,
+    iconLabelBubble: false,
     iconLabelColor: '#ffffff',
-    iconLabelSize: 0.72
+    iconLabelSize: 0.72,
+    searchEngine: 'google', // google | bing | duckduckgo
+    showSearchEngineSelector: true,
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -98,10 +100,191 @@ const CONFIG = {
   }
 };
 
+const STORAGE_KEYS = Object.freeze({
+  LEGACY_SETTINGS: 'dashboard_settings',
+  GLOBAL_SETTINGS: 'dashboard_settings_global',
+  MODE_SETTINGS: {
+    classic: 'dashboard_settings_classic',
+    widgets: 'dashboard_settings_widgets',
+  },
+  LEGACY_APPS: 'dashboard_apps',
+  LEGACY_SITES: 'dashboard_sites',
+  MODE_APPS: {
+    classic: 'dashboard_apps_classic',
+    widgets: 'dashboard_apps_widgets',
+  },
+  MODE_SITES: {
+    classic: 'dashboard_sites_classic',
+    widgets: 'dashboard_sites_widgets',
+  },
+});
+
+// =================================================================================
+// RUNTIME ERROR OVERLAY (helps when the dashboard goes blank)
+// =================================================================================
+(() => {
+  let shown = false;
+  const ensureOverlay = (title, details) => {
+    if (shown) return;
+    shown = true;
+
+    const mount = () => {
+      const host = document.body || document.documentElement;
+      if (!host) return;
+      if (document.getElementById('fatal-error-overlay')) return;
+
+      const wrap = document.createElement('div');
+      wrap.id = 'fatal-error-overlay';
+      wrap.style.cssText = [
+        'position:fixed',
+        'inset:0',
+        'z-index:999999',
+        'background:rgba(0,0,0,0.82)',
+        'backdrop-filter:blur(8px)',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'padding:24px',
+      ].join(';');
+
+      const card = document.createElement('div');
+      card.style.cssText = [
+        'width:min(980px, 96vw)',
+        'max-height:86vh',
+        'overflow:auto',
+        'border-radius:18px',
+        'border:1px solid rgba(255,255,255,0.14)',
+        'background:rgba(20,20,20,0.92)',
+        'box-shadow:0 30px 90px rgba(0,0,0,0.55)',
+        'color:#fff',
+        'font-family:Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+        'padding:18px 18px 14px 18px',
+      ].join(';');
+
+      const header = document.createElement('div');
+      header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;';
+      header.innerHTML = `
+        <div style="min-width:0;">
+          <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px;">${title}</div>
+          <div style="opacity:0.75; font-size:0.9rem; margin-top:4px;">The dashboard hit a runtime error. The details below help diagnose it.</div>
+        </div>
+        <button type="button" id="fatal-error-close" style="width:40px; height:40px; border-radius:12px; border:1px solid rgba(255,255,255,0.12); background:rgba(255,255,255,0.06); color:#fff; cursor:pointer;">✕</button>
+      `;
+
+      const pre = document.createElement('pre');
+      pre.style.cssText = [
+        'white-space:pre-wrap',
+        'word-break:break-word',
+        'background:rgba(0,0,0,0.35)',
+        'border:1px solid rgba(255,255,255,0.10)',
+        'border-radius:14px',
+        'padding:12px',
+        'font-size:0.85rem',
+        'line-height:1.35',
+        'color:rgba(255,255,255,0.9)',
+      ].join(';');
+      pre.textContent = details;
+
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end; margin-top:12px;';
+      actions.innerHTML = `
+        <button type="button" id="fatal-error-copy" style="padding:10px 12px; border-radius:12px; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:#fff; cursor:pointer;">Copy error</button>
+        <button type="button" id="fatal-error-reset" style="padding:10px 12px; border-radius:12px; border:1px solid rgba(255,255,255,0.14); background:rgba(229, 115, 115, 0.18); color:#fff; cursor:pointer;">Reset local data</button>
+        <button type="button" id="fatal-error-reload" style="padding:10px 12px; border-radius:12px; border:1px solid rgba(255,255,255,0.14); background:rgba(var(--brand-rgb),0.18); color:#fff; cursor:pointer;">Reload</button>
+      `;
+
+      card.appendChild(header);
+      card.appendChild(pre);
+      card.appendChild(actions);
+      wrap.appendChild(card);
+      host.appendChild(wrap);
+
+      const close = () => wrap.remove();
+      wrap.querySelector('#fatal-error-close')?.addEventListener('click', close);
+      wrap.addEventListener('click', (event) => { if (event.target === wrap) close(); });
+      wrap.querySelector('#fatal-error-reload')?.addEventListener('click', () => location.reload());
+      wrap.querySelector('#fatal-error-reset')?.addEventListener('click', () => {
+        const ok = confirm('Reset ALL local dashboard data in this browser? You can re-sync from Google after signing in.');
+        if (!ok) return;
+        try { localStorage.clear(); } catch (e) { /* ignore */ }
+        location.reload();
+      });
+      wrap.querySelector('#fatal-error-copy')?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(details);
+        } catch (e) {
+          // ignore
+        }
+      });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mount, { once: true });
+    } else {
+      mount();
+    }
+  };
+
+  window.addEventListener('error', (event) => {
+    // Ignore non-ErrorEvent resource load failures (e.g. blocked third-party scripts).
+    if (!(event instanceof ErrorEvent)) return;
+
+    const msg = String(event.message || '').trim();
+    const filename = String(event.filename || '').trim();
+    const lineno = Number(event.lineno || 0);
+    const colno = Number(event.colno || 0);
+    const err = event.error;
+
+    // Ignore the common cross-origin "Script error." with no useful context.
+    const isGeneric = msg.toLowerCase() === 'script error.' || msg.toLowerCase() === 'script error';
+    const hasUsefulLocation = !!filename || lineno > 0 || colno > 0;
+    const hasUsefulError = !!(err && (err.stack || err.message));
+
+    if (isGeneric && !hasUsefulLocation && !hasUsefulError) return;
+
+    const details = [
+      hasUsefulError ? (err.stack || err.message) : msg,
+      hasUsefulLocation ? `\nSource: ${filename || '(unknown)'}:${lineno || 0}:${colno || 0}` : '',
+    ].filter(Boolean).join('');
+
+    ensureOverlay('Dashboard Error', details || 'Unknown error');
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event?.reason;
+    const hasUseful = !!(reason && (reason.stack || reason.message));
+    if (!hasUseful) return;
+    const message = reason.stack || String(reason.message || 'Unhandled promise rejection');
+    ensureOverlay('Dashboard Error', message);
+  });
+
+  window.__dashboardShowErrorOverlay = (details) => {
+    ensureOverlay('Dashboard Error', String(details || 'Unknown error'));
+  };
+})();
+
+const GLOBAL_SETTING_KEYS = new Set([
+  'dashboardMode',
+  'brandColor',
+  'background',
+  'bgMode',
+  'bgInterval',
+  'customBackgrounds',
+  'bgDim',
+  'timeFormat',
+  'clockColor',
+  'hideFooter',
+  'geminiApiKey',
+  'aiModel',
+  'searchEngine',
+  'showSearchEngineSelector',
+]);
+
 // =================================================================================
 // MAIN SCRIPT
 // =================================================================================
 document.addEventListener('DOMContentLoaded', () => {
+  try {
   // --- DOM Elements ---
   const searchInput = document.getElementById("main-search");
   const mainContainer = document.getElementById('container');
@@ -128,9 +311,224 @@ document.addEventListener('DOMContentLoaded', () => {
     if (resultsContainer) searchWrapper.appendChild(resultsContainer);
   }
 
+  const SEARCH_ENGINES = Object.freeze({
+    google: {
+      key: 'google',
+      label: 'Google',
+      iconUrl: 'https://img.icons8.com/fluency/48/google-logo.png',
+      searchUrl: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+    },
+    bing: {
+      key: 'bing',
+      label: 'Bing',
+      iconUrl: 'https://img.icons8.com/fluency/48/bing--v1.png',
+      searchUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}`,
+    },
+    duckduckgo: {
+      key: 'duckduckgo',
+      label: 'DuckDuckGo',
+      iconUrl: 'https://img.icons8.com/color/48/duckduckgo--v1.png',
+      searchUrl: (q) => `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
+    },
+  });
+
+  const normalizeSearchEngineKey = (value) => {
+    const raw = String(value || '').trim().toLowerCase();
+    if (raw === 'duck' || raw === 'ddg') return 'duckduckgo';
+    if (SEARCH_ENGINES[raw]) return raw;
+    return 'google';
+  };
+
+  const getSearchEngineMeta = (value) => SEARCH_ENGINES[normalizeSearchEngineKey(value)] || SEARCH_ENGINES.google;
+
+  const shouldAutoUpdateSearchPlaceholder = (inputEl) => {
+    if (!(inputEl instanceof HTMLInputElement)) return false;
+    const ph = String(inputEl.getAttribute('placeholder') || '').trim();
+    if (!ph) return true;
+    if (/^Search\\s+(Google|Bing|DuckDuckGo)\\.\\.\\.$/i.test(ph)) return true;
+    if (/^Search\\s+with\\s+(Google|Bing|DuckDuckGo)\\s+or\\s+enter\\s+address$/i.test(ph)) return true;
+    return false;
+  };
+
+  const buildDefaultSearchPlaceholder = (engineKey) => {
+    const meta = getSearchEngineMeta(engineKey);
+    return `Search with ${meta.label} or enter address`;
+  };
+
+  const refreshSearchEngineUiForWrapper = (wrapperEl) => {
+    if (!(wrapperEl instanceof HTMLElement)) return;
+    const inputEl = wrapperEl.querySelector('.searchbox');
+    const btn = wrapperEl.querySelector('.search-engine-btn');
+    const menu = wrapperEl.querySelector('.search-engine-menu');
+
+    const override = String(wrapperEl.dataset.engineSelectorOverride || '').trim().toLowerCase();
+    const showSelector = override === 'on'
+      ? true
+      : (override === 'off' ? false : (currentSettings.showSearchEngineSelector !== false));
+    wrapperEl.classList.toggle('has-engine-selector', showSelector);
+    if (btn instanceof HTMLButtonElement) btn.hidden = !showSelector;
+    if (menu instanceof HTMLElement) menu.hidden = true;
+    wrapperEl.classList.remove('engine-menu-open');
+
+    const meta = getSearchEngineMeta(currentSettings.searchEngine);
+    if (btn instanceof HTMLButtonElement) {
+      const logo = btn.querySelector('.search-engine-logo');
+      if (logo instanceof HTMLImageElement) {
+        logo.src = meta.iconUrl;
+        logo.alt = meta.label;
+      }
+      btn.setAttribute('aria-label', `Search engine: ${meta.label}`);
+      btn.title = meta.label;
+    }
+
+    if (inputEl instanceof HTMLInputElement) {
+      if (inputEl.id === 'main-search' || shouldAutoUpdateSearchPlaceholder(inputEl)) {
+        inputEl.placeholder = buildDefaultSearchPlaceholder(meta.key);
+      }
+    }
+
+    if (menu instanceof HTMLElement) {
+      menu.querySelectorAll('[data-engine-option]').forEach((optionEl) => {
+        if (!(optionEl instanceof HTMLButtonElement)) return;
+        optionEl.classList.toggle('active', optionEl.dataset.engineOption === meta.key);
+      });
+    }
+  };
+
+  let searchEngineGlobalCloseBound = false;
+  const bindSearchEngineGlobalClose = () => {
+    if (searchEngineGlobalCloseBound) return;
+    searchEngineGlobalCloseBound = true;
+
+    document.addEventListener('click', (event) => {
+      const target = event.target;
+      document.querySelectorAll('.search-wrapper.engine-menu-open').forEach((wrapper) => {
+        if (!(wrapper instanceof HTMLElement)) return;
+        if (target instanceof Node && wrapper.contains(target)) return;
+        const menu = wrapper.querySelector('.search-engine-menu');
+        if (menu instanceof HTMLElement) menu.hidden = true;
+        wrapper.classList.remove('engine-menu-open');
+        const btn = wrapper.querySelector('.search-engine-btn');
+        if (btn instanceof HTMLButtonElement) btn.setAttribute('aria-expanded', 'false');
+      });
+    }, true);
+
+    window.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      document.querySelectorAll('.search-wrapper.engine-menu-open').forEach((wrapper) => {
+        if (!(wrapper instanceof HTMLElement)) return;
+        const menu = wrapper.querySelector('.search-engine-menu');
+        if (menu instanceof HTMLElement) menu.hidden = true;
+        wrapper.classList.remove('engine-menu-open');
+        const btn = wrapper.querySelector('.search-engine-btn');
+        if (btn instanceof HTMLButtonElement) btn.setAttribute('aria-expanded', 'false');
+      });
+    });
+  };
+
+  const ensureSearchEngineSelectorUi = (wrapperEl, inputEl, { hideAutocompleteOnOpen = false } = {}) => {
+    if (!(wrapperEl instanceof HTMLElement) || !(inputEl instanceof HTMLInputElement)) return;
+    bindSearchEngineGlobalClose();
+
+    let btn = wrapperEl.querySelector('.search-engine-btn');
+    if (!(btn instanceof HTMLButtonElement)) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-engine-btn';
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.innerHTML = `
+        <img class="search-engine-logo" src="${SEARCH_ENGINES.google.iconUrl}" alt="Google" loading="lazy" decoding="async">
+        <i class="uil uil-angle-down" aria-hidden="true"></i>
+      `;
+      wrapperEl.insertBefore(btn, inputEl);
+    }
+
+    let menu = wrapperEl.querySelector('.search-engine-menu');
+    if (!(menu instanceof HTMLElement)) {
+      menu = document.createElement('div');
+      menu.className = 'search-engine-menu';
+      menu.hidden = true;
+      menu.setAttribute('role', 'menu');
+      menu.innerHTML = Object.values(SEARCH_ENGINES).map((engine) => `
+        <button type="button" class="search-engine-option" role="menuitem" data-engine-option="${engine.key}">
+          <img class="search-engine-logo" src="${engine.iconUrl}" alt="${engine.label}" loading="lazy" decoding="async">
+          <span class="search-engine-option-label">${engine.label}</span>
+        </button>
+      `).join('');
+      wrapperEl.appendChild(menu);
+    }
+
+    if (btn.dataset.bound !== 'true') {
+      btn.addEventListener('click', () => {
+        const override = String(wrapperEl.dataset.engineSelectorOverride || '').trim().toLowerCase();
+        const showSelector = override === 'on'
+          ? true
+          : (override === 'off' ? false : (currentSettings.showSearchEngineSelector !== false));
+        if (!showSelector) return;
+
+        const isOpen = wrapperEl.classList.contains('engine-menu-open');
+        document.querySelectorAll('.search-wrapper.engine-menu-open').forEach((wrapper) => {
+          if (!(wrapper instanceof HTMLElement)) return;
+          const otherMenu = wrapper.querySelector('.search-engine-menu');
+          if (otherMenu instanceof HTMLElement) otherMenu.hidden = true;
+          wrapper.classList.remove('engine-menu-open');
+          const otherBtn = wrapper.querySelector('.search-engine-btn');
+          if (otherBtn instanceof HTMLButtonElement) otherBtn.setAttribute('aria-expanded', 'false');
+        });
+
+        if (hideAutocompleteOnOpen && resultsContainer) {
+          resultsContainer.style.display = 'none';
+        }
+
+        const nextOpen = !isOpen;
+        menu.hidden = !nextOpen;
+        wrapperEl.classList.toggle('engine-menu-open', nextOpen);
+        btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      });
+      btn.dataset.bound = 'true';
+    }
+
+    if (menu.dataset.bound !== 'true') {
+      menu.addEventListener('click', (event) => {
+        const target = event.target instanceof HTMLElement ? event.target.closest('[data-engine-option]') : null;
+        if (!(target instanceof HTMLButtonElement)) return;
+        const engineKey = normalizeSearchEngineKey(target.dataset.engineOption);
+        updateSetting('searchEngine', engineKey);
+        menu.hidden = true;
+        wrapperEl.classList.remove('engine-menu-open');
+        btn.setAttribute('aria-expanded', 'false');
+        inputEl.focus();
+      });
+      menu.dataset.bound = 'true';
+    }
+
+    refreshSearchEngineUiForWrapper(wrapperEl);
+  };
+
+  const isScrollNearBottom = (el, thresholdPx = 6) => {
+    if (!(el instanceof HTMLElement)) return true;
+    const threshold = Number.isFinite(Number(thresholdPx)) ? Math.max(0, Number(thresholdPx)) : 0;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    return distance <= threshold;
+  };
+
   const settingsIcon = document.getElementById('settings-icon');
   const settingsPanel = document.getElementById('settings-panel');
   const settingsCloseBtn = document.getElementById('settings-close-btn');
+  const settingsPanelContent = settingsPanel?.querySelector?.('.settings-panel-content') || null;
+  const settingsCloseBtnTop = document.getElementById('settings-close-btn-top');
+  const settingsSearchInput = document.getElementById('settings-search-input');
+  const settingsSearchClearBtn = document.getElementById('settings-search-clear');
+  const settingsSearchEmpty = document.getElementById('settings-search-empty');
+  const settingsNav = settingsPanel?.querySelector?.('.settings-nav') || null;
+  const designNameInput = document.getElementById('design-name-input');
+  const designSaveBtn = document.getElementById('design-save-btn');
+  const designIncludeLinksToggle = document.getElementById('design-include-links');
+  const designIncludeWidgetsToggle = document.getElementById('design-include-widgets');
+  const designsListEl = document.getElementById('designs-list');
+  const exportDesignsBtn = document.getElementById('export-designs-btn');
+  const importDesignsInput = document.getElementById('import-designs-input');
   const widgetPickerModal = document.getElementById('widget-picker-modal');
   const widgetPickerGrid = document.getElementById('widget-picker-grid');
   const widgetPickerCloseBtn = document.getElementById('widget-picker-close-btn');
@@ -150,11 +548,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const bgModeSelect = document.getElementById('bg-mode-select');
   const bgIntervalSelect = document.getElementById('bg-interval-select');
   const dashboardModeSelect = document.getElementById('dashboard-mode-select');
+  const searchEngineSelect = document.getElementById('search-engine-select');
+  const searchEngineSelectorToggle = document.getElementById('search-engine-selector-toggle');
+  const classicAppsEditModeBtn = document.getElementById('classic-apps-edit-mode-btn');
 
   const bgDimSlider = document.getElementById('bg-dim-slider');
   const iconSizeSlider = document.getElementById('icon-size-slider');
   const websiteIconToggle = document.getElementById('website-icon-toggle');
   const openaiApiKeyInput = document.getElementById('openai-api-key');
+  const geminiKeyVisibilityBtn = document.getElementById('gemini-key-visibility-btn');
   const exportSettingsBtn = document.getElementById('export-settings-btn');
   const deleteAllChatsBtn = document.getElementById('delete-all-chats-btn');
   const importSettingsInput = document.getElementById('import-settings-input');
@@ -176,6 +578,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let appsLoop, sitesList, aiChatWidget, calendarWidget, aiChatMessages, aiChatForm, aiChatInput, aiModelSelect;
 
   let currentSettings = {};
+  let classicSitesEditMode = false;
+  let classicAppsEditMode = false;
+  let classicAppsDrag = null;
+  let settingsSearchApplyQuery = null;
+  let settingsSearchClearQuery = null;
   let suggestionIndex = -1;
   let originalSearchQuery = '';
   let editingState = { type: null, index: -1 };
@@ -186,6 +593,68 @@ document.addEventListener('DOMContentLoaded', () => {
     const token = String(value || '').trim().toLowerCase();
     if (token === 'classic' || token === 'old') return 'classic';
     return 'widgets';
+  };
+
+  const getModeToken = () => (ONE_BUTTON_MODE ? 'widgets' : 'classic');
+
+  const safeParseJson = (raw, fallback) => {
+    try {
+      const parsed = JSON.parse(raw);
+      return (parsed == null ? fallback : parsed);
+    } catch (error) {
+      return fallback;
+    }
+  };
+
+  const loadStoredSettings = (key) => safeParseJson(localStorage.getItem(key) || 'null', {});
+
+  const migrateSeparatedStorageIfNeeded = () => {
+    const hasGlobal = !!localStorage.getItem(STORAGE_KEYS.GLOBAL_SETTINGS);
+    const hasClassic = !!localStorage.getItem(STORAGE_KEYS.MODE_SETTINGS.classic);
+    const hasWidgets = !!localStorage.getItem(STORAGE_KEYS.MODE_SETTINGS.widgets);
+
+    if (!hasGlobal || !hasClassic || !hasWidgets) {
+      const legacy = loadStoredSettings(STORAGE_KEYS.LEGACY_SETTINGS);
+      const global = {};
+      const mode = {};
+      Object.entries(legacy || {}).forEach(([key, value]) => {
+        if (GLOBAL_SETTING_KEYS.has(key)) global[key] = value;
+        else mode[key] = value;
+      });
+
+      if (!hasGlobal) {
+        localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify({ ...global }));
+      }
+      if (!hasClassic) {
+        localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.classic, JSON.stringify({ ...mode }));
+      }
+      if (!hasWidgets) {
+        localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...mode }));
+      }
+    }
+
+    const hasClassicApps = !!localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic);
+    const hasWidgetsApps = !!localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets);
+    const hasClassicSites = !!localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic);
+    const hasWidgetsSites = !!localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets);
+
+    if (!hasClassicApps || !hasWidgetsApps || !hasClassicSites || !hasWidgetsSites) {
+      const legacyApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.LEGACY_APPS) || 'null', null);
+      const legacySites = safeParseJson(localStorage.getItem(STORAGE_KEYS.LEGACY_SITES) || 'null', null);
+
+      if (!hasClassicApps && legacyApps != null) {
+        localStorage.setItem(STORAGE_KEYS.MODE_APPS.classic, JSON.stringify(legacyApps));
+      }
+      if (!hasWidgetsApps && legacyApps != null) {
+        localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(legacyApps));
+      }
+      if (!hasClassicSites && legacySites != null) {
+        localStorage.setItem(STORAGE_KEYS.MODE_SITES.classic, JSON.stringify(legacySites));
+      }
+      if (!hasWidgetsSites && legacySites != null) {
+        localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify(legacySites));
+      }
+    }
   };
 
   const normalizeDashboardUrl = (value) => {
@@ -203,14 +672,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${scheme}://${raw}`;
   };
 
-  let persistedSettings = {};
-  try {
-    persistedSettings = JSON.parse(localStorage.getItem('dashboard_settings') || '{}') || {};
-  } catch (e) {
-    persistedSettings = {};
-  }
+  migrateSeparatedStorageIfNeeded();
 
-  let ONE_BUTTON_MODE = normalizeDashboardMode(persistedSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode) !== 'classic';
+  const persistedGlobalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+  let ONE_BUTTON_MODE = normalizeDashboardMode(persistedGlobalSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode) !== 'classic';
   const SNAP_UNIT_PX = 77;
   const SNAP_GAP_PX = 12;
   const SNAP_STRIDE_PX = SNAP_UNIT_PX + SNAP_GAP_PX;
@@ -232,6 +697,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const ONE_BUTTON_TODO_WIDGET_ID = 'widget-todo';
   const ONE_BUTTON_TIMER_WIDGET_ID = 'widget-timer';
   const ONE_BUTTON_COUNTDOWN_WIDGET_ID = 'widget-countdown';
+  const ONE_BUTTON_ALARM_WIDGET_ID = 'widget-alarm';
   const ONE_BUTTON_CALCULATOR_WIDGET_ID = 'widget-calculator';
   const ONE_BUTTON_LEGACY_CLOCK_WIDGET_ID = 'widget-clock';
   const ONE_BUTTON_WEATHER_WIDGET_ID = 'widget-weather';
@@ -272,6 +738,11 @@ document.addEventListener('DOMContentLoaded', () => {
     aiTypingTokens: {},
     timerTickersById: {},
     countdownTickersById: {},
+    countdownRingTickersById: {},
+    alarmTickersById: {},
+    alarmRingTickersById: {},
+    imageCarouselTickersById: {},
+    alarmAudioCtx: null,
 
     normalizeGridScale(value) {
       const numeric = Number(value);
@@ -297,7 +768,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.style.setProperty('--snap-dot-opacity', normalizedScale === 0 ? '0' : '0.35');
 
       if (ONE_BUTTON_MODE && this.initialized && typeof this.refresh === 'function') {
-        this.refresh();
+        this.refresh({ persistLayout: false });
       }
     },
 
@@ -334,13 +805,25 @@ document.addEventListener('DOMContentLoaded', () => {
       this.bindWidgetSettingsEvents();
       this.loadLayout();
       this.loadWidgetSettings();
-      this.ensureSearchWidget();
+
+      if (this.isWidgetRemoved(ONE_BUTTON_SEARCH_WIDGET_ID)) {
+        const legacySearchEl = document.getElementById('search');
+        legacySearchEl?.remove();
+        const savedSearchEl = this.getWidgetById(ONE_BUTTON_SEARCH_WIDGET_ID);
+        savedSearchEl?.remove();
+        if (this.layoutById?.[ONE_BUTTON_SEARCH_WIDGET_ID]) {
+          delete this.layoutById[ONE_BUTTON_SEARCH_WIDGET_ID];
+          this.saveLayout();
+        }
+      } else {
+        this.ensureSearchWidget();
+      }
       this.ensureSavedUtilityWidgets();
       this.refresh();
       this.initialized = true;
 
       if (!this.resizeBound) {
-        window.addEventListener('resize', () => this.refresh());
+        window.addEventListener('resize', () => this.refresh({ persistLayout: false }));
         this.resizeBound = true;
       }
     },
@@ -445,6 +928,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return widgetEl?.dataset?.widgetType === 'countdown';
     },
 
+    isAlarmWidget(widgetEl) {
+      return widgetEl?.dataset?.widgetType === 'alarm';
+    },
+
     isCalculatorWidget(widgetEl) {
       return widgetEl?.dataset?.widgetType === 'calculator';
     },
@@ -497,6 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (id === ONE_BUTTON_TODO_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TODO_WIDGET_ID}-`)) return 'todo';
       if (id === ONE_BUTTON_TIMER_WIDGET_ID || id.startsWith(`${ONE_BUTTON_TIMER_WIDGET_ID}-`)) return 'timer';
       if (id === ONE_BUTTON_COUNTDOWN_WIDGET_ID || id.startsWith(`${ONE_BUTTON_COUNTDOWN_WIDGET_ID}-`)) return 'countdown';
+      if (id === ONE_BUTTON_ALARM_WIDGET_ID || id.startsWith(`${ONE_BUTTON_ALARM_WIDGET_ID}-`)) return 'alarm';
       if (id === ONE_BUTTON_CALCULATOR_WIDGET_ID || id.startsWith(`${ONE_BUTTON_CALCULATOR_WIDGET_ID}-`)) return 'calculator';
       if (id === ONE_BUTTON_WEATHER_WIDGET_ID || id.startsWith(`${ONE_BUTTON_WEATHER_WIDGET_ID}-`)) return 'weather';
       if (id === ONE_BUTTON_CALENDAR_WIDGET_ID || id.startsWith(`${ONE_BUTTON_CALENDAR_WIDGET_ID}-`)) return 'calendar';
@@ -516,6 +1004,7 @@ document.addEventListener('DOMContentLoaded', () => {
         todo: ONE_BUTTON_TODO_WIDGET_ID,
         timer: ONE_BUTTON_TIMER_WIDGET_ID,
         countdown: ONE_BUTTON_COUNTDOWN_WIDGET_ID,
+        alarm: ONE_BUTTON_ALARM_WIDGET_ID,
         calculator: ONE_BUTTON_CALCULATOR_WIDGET_ID,
         weather: ONE_BUTTON_WEATHER_WIDGET_ID,
         calendar: ONE_BUTTON_CALENDAR_WIDGET_ID,
@@ -571,11 +1060,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (widgetType === 'timer') {
         const settings = this.getWidgetSettings(widgetId, 'timer');
-        return String(settings.title || 'Timer').trim() || 'Timer';
+        return String(settings.title || 'Stopwatch').trim() || 'Stopwatch';
       }
       if (widgetType === 'countdown') {
         const settings = this.getWidgetSettings(widgetId, 'countdown');
-        return String(settings.title || 'Countdown').trim() || 'Countdown';
+        return String(settings.title || 'Timer').trim() || 'Timer';
+      }
+      if (widgetType === 'alarm') {
+        const settings = this.getWidgetSettings(widgetId, 'alarm');
+        return String(settings.title || 'Alarm').trim() || 'Alarm';
       }
       if (widgetType === 'calculator') {
         const settings = this.getWidgetSettings(widgetId, 'calculator');
@@ -592,6 +1085,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return {
             iconSource: 'default',
             customIcon: '',
+            iconText: '',
             iconScale: 1,
             labelText: '',
             labelVisibility: 'global', // global | always | hover | hidden
@@ -609,6 +1103,7 @@ document.addEventListener('DOMContentLoaded', () => {
             placeholder: 'Search Google...',
             fontSize: 1,
             textColor: '',
+            showEngineSelector: 'global', // global | on | off
             showBackground: true,
             showBorder: true,
             transparency: 0.65,
@@ -620,6 +1115,8 @@ document.addEventListener('DOMContentLoaded', () => {
             color: '',
             timeFormat: 'global',
             showSeconds: true,
+            showDate: false,
+            dateFormat: 'long',
             showBackground: true,
             showBorder: true,
             transparency: 0.65,
@@ -660,6 +1157,10 @@ document.addEventListener('DOMContentLoaded', () => {
         case 'image':
           return {
             imageUrl: '',
+            imageUrls: '',
+            carouselEnabled: false,
+            carouselIntervalSec: 12,
+            carouselShuffle: false,
             imageFit: 'cover',
             imageOpacity: 1,
             showBackground: true,
@@ -684,6 +1185,8 @@ document.addEventListener('DOMContentLoaded', () => {
             placeholder: 'Write a note...',
             text: '',
             html: '',
+            notes: [],
+            activeNoteId: '',
             fontScale: 1,
             showBackground: true,
             showBorder: true,
@@ -702,7 +1205,7 @@ document.addEventListener('DOMContentLoaded', () => {
           };
         case 'timer':
           return {
-            title: 'Timer',
+            title: 'Stopwatch',
             fontScale: 1,
             elapsedMs: 0,
             running: false,
@@ -713,12 +1216,26 @@ document.addEventListener('DOMContentLoaded', () => {
           };
         case 'countdown':
           return {
-            title: 'Countdown',
+            title: 'Timer',
             fontScale: 1,
             durationMs: 5 * 60 * 1000,
             remainingMs: 5 * 60 * 1000,
             running: false,
             endsAt: 0,
+            ringing: false,
+            ringStartedAt: 0,
+            showBackground: true,
+            showBorder: true,
+            transparency: 0.65,
+          };
+        case 'alarm':
+          return {
+            title: 'Alarm',
+            fontScale: 1,
+            time: '07:00',
+            enabled: false,
+            ringing: false,
+            lastFiredKey: '',
             showBackground: true,
             showBorder: true,
             transparency: 0.65,
@@ -802,6 +1319,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return { ...defaults, ...saved };
     },
 
+    isWidgetRemoved(widgetId) {
+      const id = String(widgetId || '').trim();
+      if (!id) return false;
+      return this.widgetSettingsById?.[id]?.removed === true;
+    },
+
     setWidgetSettings(widgetId, patch, widgetType = '') {
       if (!widgetId || !patch || typeof patch !== 'object') return;
       const type = widgetType || this.getWidgetTypeById(widgetId);
@@ -851,8 +1374,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!id) return false;
       const type = widgetType || this.getWidgetTypeById(id);
 
-      if (type === 'search' && id === ONE_BUTTON_SEARCH_WIDGET_ID) return false;
-
       if (type === 'app') {
         return APPS.some((app) => String(app?.id || '').trim() === id);
       }
@@ -888,6 +1409,17 @@ document.addEventListener('DOMContentLoaded', () => {
           saveLinks();
           if (typeof renderLinkManagementUI === 'function') renderLinkManagementUI();
         }
+      } else if (type === 'search' && id === ONE_BUTTON_SEARCH_WIDGET_ID) {
+        // Primary search widget is special: allow "deleting" it by persisting a removed flag,
+        // otherwise OneButtonEditor.init() would recreate it on reload.
+        const widgetEl = this.getWidgetById(id) || document.getElementById('search');
+        widgetEl?.remove();
+
+        const prev = (this.widgetSettingsById?.[id] && typeof this.widgetSettingsById[id] === 'object')
+          ? this.widgetSettingsById[id]
+          : {};
+        this.widgetSettingsById[id] = { ...prev, removed: true };
+        this.saveWidgetSettings();
       } else {
         const widgetEl = this.getWidgetById(id);
         widgetEl?.remove();
@@ -898,8 +1430,11 @@ document.addEventListener('DOMContentLoaded', () => {
         this.saveLayout();
       }
       if (this.widgetSettingsById?.[id]) {
-        delete this.widgetSettingsById[id];
-        this.saveWidgetSettings();
+        // Keep the removed flag for the primary search widget.
+        if (!(type === 'search' && id === ONE_BUTTON_SEARCH_WIDGET_ID)) {
+          delete this.widgetSettingsById[id];
+          this.saveWidgetSettings();
+        }
       }
 
       this.closeWidgetSettingsPanel();
@@ -1002,10 +1537,11 @@ document.addEventListener('DOMContentLoaded', () => {
             <select class="settings-input" data-setting="iconSource">
               <option value="default">Default</option>
               <option value="website">Website Icon</option>
+              <option value="text">Text</option>
               <option value="custom">Custom Icon</option>
             </select>
           </div>
-          <div class="widget-settings-group">
+          <div class="widget-settings-group" data-icon-source="custom">
             <label>Icon Class / Image URL</label>
             <input type="text" class="settings-input" data-setting="customIcon" placeholder="uil-youtube or https://.../icon.png">
             <div class="widget-settings-inline">
@@ -1013,6 +1549,11 @@ document.addEventListener('DOMContentLoaded', () => {
               <input type="file" id="widget-settings-icon-file" accept="image/*,.svg" style="display:none;">
             </div>
             <p class="widget-settings-note widget-settings-app-target">Target: ${this.escapeAiHtml(app?.name || 'App shortcut')}</p>
+          </div>
+          <div class="widget-settings-group" data-icon-source="text">
+            <label>Icon Text</label>
+            <input type="text" class="settings-input" data-setting="iconText" placeholder="YT">
+            <p class="widget-settings-note">Use letters, numbers, or emoji. Leave blank to auto-generate.</p>
           </div>
           <div class="widget-settings-group">
             <label>Icon Scale</label>
@@ -1077,6 +1618,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 <input type="checkbox" data-setting="showSeconds">
                 <span>Enabled</span>
               </label>
+            </div>
+            <div class="widget-settings-group">
+              <label>Show Date</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="showDate">
+                <span>Enabled</span>
+              </label>
+              <p class="widget-settings-note">Adds a date line below the time.</p>
+            </div>
+            <div class="widget-settings-group">
+              <label>Date Format</label>
+              <select class="settings-input" data-setting="dateFormat">
+                <option value="long">Long</option>
+                <option value="short">Short</option>
+                <option value="numeric">Numeric</option>
+              </select>
             </div>
             <div class="widget-settings-group">
               <label>Font</label>
@@ -1192,8 +1749,31 @@ document.addEventListener('DOMContentLoaded', () => {
               <input type="text" class="settings-input" data-setting="imageUrl" placeholder="https://.../image.png">
               <div class="widget-settings-inline">
                 <button type="button" class="settings-btn" id="widget-settings-image-upload-btn">Upload Image</button>
-                <input type="file" id="widget-settings-image-file" accept="image/*,.svg" style="display:none;">
+                <input type="file" id="widget-settings-image-file" accept="image/*,.svg" multiple style="display:none;">
               </div>
+            </div>
+            <div class="widget-settings-group">
+              <label>Carousel</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="carouselEnabled">
+                <span>Enabled</span>
+              </label>
+              <p class="widget-settings-note">Cycles through a list of images automatically.</p>
+            </div>
+            <div class="widget-settings-group">
+              <label>Carousel Interval (sec)</label>
+              <input type="range" min="2" max="60" step="1" data-setting="carouselIntervalSec">
+            </div>
+            <div class="widget-settings-group">
+              <label>Shuffle</label>
+              <label class="widget-settings-check">
+                <input type="checkbox" data-setting="carouselShuffle">
+                <span>Enabled</span>
+              </label>
+            </div>
+            <div class="widget-settings-group" style="grid-column: 1 / -1;" data-image-carousel>
+              <label>Carousel Images (one per line)</label>
+              <textarea class="settings-input" data-setting="imageUrls" rows="5" placeholder="https://.../1.jpg&#10;https://.../2.jpg"></textarea>
             </div>
             <div class="widget-settings-group">
               <label>Fit Mode</label>
@@ -1301,7 +1881,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="widget-settings-grid">
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
               <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Timer">
+              <input type="text" class="settings-input" data-setting="title" placeholder="Stopwatch">
             </div>
             <div class="widget-settings-group">
               <label>Content Scale</label>
@@ -1314,7 +1894,20 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="widget-settings-grid">
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
               <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Countdown">
+              <input type="text" class="settings-input" data-setting="title" placeholder="Timer">
+            </div>
+            <div class="widget-settings-group">
+              <label>Content Scale</label>
+              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
+            </div>
+          </div>
+        `;
+      } else if (widgetType === 'alarm') {
+        widgetSettingsBody.innerHTML = `
+          <div class="widget-settings-grid">
+            <div class="widget-settings-group" style="grid-column: 1 / -1;">
+              <label>Widget Title</label>
+              <input type="text" class="settings-input" data-setting="title" placeholder="Alarm">
             </div>
             <div class="widget-settings-group">
               <label>Content Scale</label>
@@ -1349,6 +1942,15 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="widget-settings-group">
               <label>Text Color</label>
               <input type="color" class="settings-input widget-color-input" data-setting="textColor">
+            </div>
+            <div class="widget-settings-group">
+              <label>Engine Selector</label>
+              <select class="settings-input" data-setting="showEngineSelector">
+                <option value="global">Use Global</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+              <p class="widget-settings-note">Shows the Google/Bing/DuckDuckGo switcher inside the search bar.</p>
             </div>
           </div>
         `;
@@ -1483,6 +2085,25 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (widgetType === 'app') {
+        const iconSourceInput = widgetSettingsBody.querySelector('[data-setting="iconSource"]');
+        const iconSourceGroups = Array.from(widgetSettingsBody.querySelectorAll('[data-icon-source]'));
+        const syncIconSourceUi = () => {
+          const selected = iconSourceInput instanceof HTMLSelectElement
+            ? String(iconSourceInput.value || '').trim().toLowerCase()
+            : '';
+          iconSourceGroups.forEach((group) => {
+            const key = String(group.getAttribute('data-icon-source') || '').trim().toLowerCase();
+            const show = key && key === selected;
+            if (group instanceof HTMLElement) {
+              group.style.display = show ? '' : 'none';
+            }
+          });
+        };
+        if (iconSourceInput instanceof HTMLSelectElement) {
+          iconSourceInput.addEventListener('change', syncIconSourceUi);
+        }
+        syncIconSourceUi();
+
         const appIndex = APPS.findIndex((app) => String(app?.id || '').trim() === widgetId);
         if (appIndex !== -1) {
           const nameInput = widgetSettingsBody.querySelector('[data-app-setting="name"]');
@@ -1584,20 +2205,65 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
+      if (widgetType === 'image') {
+        const carouselToggle = widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
+        const carouselGroup = widgetSettingsBody.querySelector('[data-image-carousel]');
+        const syncCarouselUi = () => {
+          const enabled = carouselToggle instanceof HTMLInputElement ? carouselToggle.checked === true : false;
+          if (carouselGroup instanceof HTMLElement) {
+            carouselGroup.style.display = enabled ? '' : 'none';
+          }
+        };
+        if (carouselToggle instanceof HTMLInputElement) {
+          carouselToggle.addEventListener('change', syncCarouselUi);
+        }
+        syncCarouselUi();
+      }
+
       const imageUploadBtn = document.getElementById('widget-settings-image-upload-btn');
       const imageUploadInput = document.getElementById('widget-settings-image-file');
       if (imageUploadBtn && imageUploadInput && widgetType === 'image') {
         imageUploadBtn.addEventListener('click', () => imageUploadInput.click());
         imageUploadInput.addEventListener('change', async (event) => {
-          const file = event.target?.files?.[0];
-          if (!file) return;
+          const fileList = event.target?.files;
+          const files = Array.from(fileList || []).filter(Boolean);
+          if (files.length === 0) return;
           try {
-            const dataUrl = await readIconFileAsDataUrl(file);
+            const uploaded = [];
+            for (const file of files) {
+              // eslint-disable-next-line no-await-in-loop
+              const dataUrl = await readIconFileAsDataUrl(file);
+              if (dataUrl) uploaded.push(dataUrl);
+            }
+            if (uploaded.length === 0) return;
+
+            const firstUrl = uploaded[0];
             const imageUrlInput = widgetSettingsBody.querySelector('[data-setting="imageUrl"]');
             if (imageUrlInput instanceof HTMLInputElement) {
-              imageUrlInput.value = dataUrl;
+              imageUrlInput.value = firstUrl;
             }
-            this.setWidgetSettings(widgetId, { imageUrl: dataUrl }, widgetType);
+            const current = this.getWidgetSettings(widgetId, widgetType);
+            const willEnableCarousel = current.carouselEnabled === true || uploaded.length > 1;
+            const existing = String(current.imageUrls || '').trim();
+            const uploadBlock = uploaded.join('\n').trim();
+
+            const nextList = willEnableCarousel
+              ? `${existing ? `${existing}\n` : ''}${uploadBlock}`.trim()
+              : existing;
+
+            if (willEnableCarousel) {
+              this.setWidgetSettings(widgetId, { carouselEnabled: true, imageUrl: firstUrl, imageUrls: nextList }, widgetType);
+              const widgetEl = this.getWidgetById(widgetId);
+              if (widgetEl instanceof HTMLElement) widgetEl.dataset.carouselIndex = '0';
+
+              const carouselToggle = widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
+              if (carouselToggle instanceof HTMLInputElement && carouselToggle.checked !== true) {
+                carouselToggle.checked = true;
+                carouselToggle.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            } else {
+              this.setWidgetSettings(widgetId, { imageUrl: firstUrl }, widgetType);
+            }
           } catch (error) {
             alert(error.message || 'Unable to use this image file.');
           } finally {
@@ -1665,6 +2331,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!(inputEl instanceof HTMLInputElement)) return;
       if (inputEl.id === 'main-search' || inputEl.dataset.simpleSearchBound === 'true') return;
 
+      const wrapperEl = inputEl.closest('.search-wrapper');
+      if (wrapperEl instanceof HTMLElement) {
+        ensureSearchEngineSelectorUi(wrapperEl, inputEl);
+      }
+
       inputEl.dataset.simpleSearchBound = 'true';
       inputEl.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;
@@ -1676,6 +2347,12 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureSearchWidget(widgetId = ONE_BUTTON_SEARCH_WIDGET_ID) {
       const appsSection = document.getElementById('apps');
       if (!appsSection) return null;
+
+      if (widgetId === ONE_BUTTON_SEARCH_WIDGET_ID && this.isWidgetRemoved(widgetId)) {
+        const removedEl = this.getWidgetById(widgetId) || document.getElementById('search');
+        removedEl?.remove();
+        return null;
+      }
 
       let searchWidget = this.getWidgetById(widgetId);
       if (!searchWidget && widgetId === ONE_BUTTON_SEARCH_WIDGET_ID) {
@@ -1744,10 +2421,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!timeWidgetEl) {
         timeWidgetEl = document.createElement('section');
         timeWidgetEl.className = 'widget one-button-widget one-button-time-widget';
-        timeWidgetEl.innerHTML = '<div class="one-button-time-value">--:--:--</div>';
+        timeWidgetEl.innerHTML = '<div class="one-button-time-stack"><div class="one-button-time-value">--:--:--</div><div class="one-button-time-date">Date</div></div>';
         appsSection.appendChild(timeWidgetEl);
       } else if (timeWidgetEl.parentElement !== appsSection) {
         appsSection.appendChild(timeWidgetEl);
+      }
+
+      if (!timeWidgetEl.querySelector('.one-button-time-value') || !timeWidgetEl.querySelector('.one-button-time-date')) {
+        timeWidgetEl.innerHTML = '<div class="one-button-time-stack"><div class="one-button-time-value">--:--:--</div><div class="one-button-time-date">Date</div></div>';
       }
 
       if (widgetId === ONE_BUTTON_TIME_WIDGET_ID && !timeWidgetEl.id) {
@@ -2144,6 +2825,212 @@ document.addEventListener('DOMContentLoaded', () => {
       return String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-2.0-flash').trim();
     },
 
+    buildNotesTitlePreview(note) {
+      const explicit = String(note?.title || '').trim();
+      if (explicit) return explicit;
+      const sourceText = String(note?.text || '').trim();
+      if (sourceText) {
+        const firstLine = sourceText.split('\n').map((line) => line.trim()).find(Boolean) || '';
+        if (firstLine) return firstLine.length > 26 ? `${firstLine.slice(0, 26)}…` : firstLine;
+      }
+      return 'New Note';
+    },
+
+    normalizeNotesItem(note, index = 0) {
+      const nowIso = new Date().toISOString();
+      const id = String(note?.id || '').trim() || `note-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`;
+      const html = String(note?.html ?? '');
+      const text = String(note?.text ?? '');
+      const createdAt = String(note?.createdAt || '').trim() || nowIso;
+      const updatedAt = String(note?.updatedAt || '').trim() || createdAt;
+      const titleModeRaw = String(note?.titleMode || '').trim().toLowerCase();
+      const titleMode = titleModeRaw === 'custom' ? 'custom' : 'auto';
+      const titleRaw = String(note?.title || '').trim();
+      const title = titleMode === 'custom' ? (titleRaw || 'Untitled') : (titleRaw || this.buildNotesTitlePreview({ text }));
+      return {
+        id,
+        title,
+        titleMode,
+        createdAt,
+        updatedAt,
+        html,
+        text,
+      };
+    },
+
+    getNotesState(widgetId) {
+      const settings = this.getWidgetSettings(widgetId, 'notes');
+      let needsMigration = false;
+      let notes = [];
+
+      if (Array.isArray(settings.notes) && settings.notes.length > 0) {
+        notes = settings.notes
+          .map((item, index) => this.normalizeNotesItem(item, index))
+          .filter((item) => item && item.id);
+      }
+
+      if (notes.length === 0) {
+        const legacyHtml = (settings.html != null && String(settings.html).trim() !== '')
+          ? String(settings.html)
+          : '';
+        const legacyText = settings.text == null ? '' : String(settings.text);
+        notes = [this.normalizeNotesItem({
+          id: `note-${Date.now()}-legacy`,
+          titleMode: 'auto',
+          title: '',
+          html: legacyHtml,
+          text: legacyText,
+        })];
+        needsMigration = true;
+      }
+
+      let activeNoteId = String(settings.activeNoteId || '').trim();
+      if (!activeNoteId || !notes.some((note) => note.id === activeNoteId)) {
+        activeNoteId = notes[0].id;
+        needsMigration = true;
+      }
+
+      if (needsMigration) {
+        this.setWidgetSettings(widgetId, {
+          notes,
+          activeNoteId,
+          html: '',
+          text: '',
+        }, 'notes');
+      }
+
+      return { notes, activeNoteId };
+    },
+
+    saveNotesState(widgetId, state, extraPatch = {}) {
+      if (!widgetId || !state || !Array.isArray(state.notes) || state.notes.length === 0) return;
+      this.setWidgetSettings(widgetId, {
+        notes: state.notes,
+        activeNoteId: state.activeNoteId || state.notes[0].id,
+        html: '',
+        text: '',
+        ...extraPatch,
+      }, 'notes');
+    },
+
+    setNotesActiveNote(widgetId, noteId) {
+      const nextId = String(noteId || '').trim();
+      if (!widgetId || !nextId) return;
+      const state = this.getNotesState(widgetId);
+      if (!state.notes.some((note) => note.id === nextId)) return;
+      state.activeNoteId = nextId;
+      this.saveNotesState(widgetId, state);
+    },
+
+    createNotesItem(widgetId) {
+      const state = this.getNotesState(widgetId);
+      const note = this.normalizeNotesItem({ id: `note-${Date.now()}-new`, titleMode: 'auto', title: '', html: '', text: '' });
+      state.notes = [...state.notes, note].slice(-50);
+      state.activeNoteId = note.id;
+      this.saveNotesState(widgetId, state);
+      return note.id;
+    },
+
+    deleteNotesItem(widgetId, noteId) {
+      const targetId = String(noteId || '').trim();
+      if (!widgetId || !targetId) return;
+      const state = this.getNotesState(widgetId);
+      const remaining = state.notes.filter((note) => note.id !== targetId);
+      if (remaining.length === state.notes.length) return;
+      if (remaining.length === 0) {
+        const fresh = this.normalizeNotesItem({ id: `note-${Date.now()}-fresh`, titleMode: 'auto', title: '', html: '', text: '' });
+        this.saveNotesState(widgetId, { notes: [fresh], activeNoteId: fresh.id });
+        return;
+      }
+      state.notes = remaining;
+      if (!remaining.some((note) => note.id === state.activeNoteId)) {
+        state.activeNoteId = remaining[0].id;
+      }
+      this.saveNotesState(widgetId, state);
+    },
+
+    renameNotesItem(widgetId, noteId, title) {
+      const targetId = String(noteId || '').trim();
+      const nextTitle = String(title || '').trim();
+      if (!widgetId || !targetId) return;
+      const state = this.getNotesState(widgetId);
+      const idx = state.notes.findIndex((note) => note.id === targetId);
+      if (idx < 0) return;
+      const next = { ...state.notes[idx] };
+      next.titleMode = 'custom';
+      next.title = nextTitle || 'Untitled';
+      next.updatedAt = new Date().toISOString();
+      const nextNotes = [...state.notes];
+      nextNotes[idx] = next;
+      state.notes = nextNotes;
+      this.saveNotesState(widgetId, state);
+    },
+
+    setNotesHistoryOpen(widgetEl, isOpen) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const panelEl = widgetEl.querySelector('.one-button-notes-history-panel');
+      const shouldOpen = isOpen === true;
+      widgetEl.dataset.notesHistoryOpen = shouldOpen ? 'true' : 'false';
+      widgetEl.classList.toggle('show-history', shouldOpen);
+      if (panelEl instanceof HTMLElement) panelEl.hidden = !shouldOpen;
+    },
+
+    renderNotesHistoryList(widgetEl, state) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const listEl = widgetEl.querySelector('.one-button-notes-history-list');
+      if (!(listEl instanceof HTMLElement)) return;
+      listEl.innerHTML = '';
+
+      const sorted = [...state.notes].sort((a, b) => {
+        const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        return bTime - aTime;
+      });
+
+      if (sorted.length === 0) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'one-button-notes-history-empty';
+        emptyEl.textContent = 'No notes yet.';
+        listEl.appendChild(emptyEl);
+        return;
+      }
+
+      sorted.forEach((note) => {
+        const rowEl = document.createElement('div');
+        rowEl.className = `one-button-notes-history-item${note.id === state.activeNoteId ? ' is-active' : ''}`;
+
+        const selectBtn = document.createElement('button');
+        selectBtn.type = 'button';
+        selectBtn.className = 'one-button-notes-history-select';
+        selectBtn.dataset.noteId = note.id;
+        const title = String(note.title || 'New Note');
+        const updatedDate = new Date(note.updatedAt || note.createdAt || Date.now());
+        selectBtn.innerHTML = `
+          <span class="one-button-notes-history-title">${this.escapeAiHtml(title)}</span>
+          <span class="one-button-notes-history-meta">${updatedDate.toLocaleString()}</span>
+        `;
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'one-button-notes-history-rename';
+        renameBtn.dataset.noteRenameId = note.id;
+        renameBtn.setAttribute('aria-label', `Rename ${title}`);
+        renameBtn.innerHTML = '<i class="uil uil-pen"></i>';
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'one-button-notes-history-delete';
+        deleteBtn.dataset.noteDeleteId = note.id;
+        deleteBtn.setAttribute('aria-label', `Delete ${title}`);
+        deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
+
+        rowEl.appendChild(selectBtn);
+        rowEl.appendChild(renameBtn);
+        rowEl.appendChild(deleteBtn);
+        listEl.appendChild(rowEl);
+      });
+    },
+
     setAiActiveConversation(widgetId, conversationId) {
       const nextConversationId = String(conversationId || '').trim();
       if (!widgetId || !nextConversationId) return;
@@ -2329,7 +3216,9 @@ document.addEventListener('DOMContentLoaded', () => {
         messagesEl.appendChild(rowEl);
       });
 
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      if (isScrollNearBottom(messagesEl, 2)) {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
     },
 
     async sendAiWidgetPrompt(widgetEl, prompt) {
@@ -2374,6 +3263,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const typingToken = `typing-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       this.aiTypingTokens[widgetId] = typingToken;
 
+      let typingRow = null;
+      let typingBubble = null;
+      if (messagesEl instanceof HTMLElement) {
+        const shouldStickToBottom = isScrollNearBottom(messagesEl, 2);
+        typingRow = document.createElement('article');
+        typingRow.className = 'one-button-ai-msg is-assistant is-typing';
+        typingBubble = document.createElement('div');
+        typingBubble.className = 'one-button-ai-msg-bubble';
+        typingBubble.innerHTML = `<span class="one-button-ai-thinking"><span class="one-button-ai-thinking-label">AI is thinking</span><span class="one-button-ai-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>`;
+        typingRow.appendChild(typingBubble);
+        messagesEl.appendChild(typingRow);
+        if (shouldStickToBottom) {
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+      }
+
       try {
         const conversationForApi = conversation.messages.slice(-20).map((entry) => ({
           role: entry.role === 'user' ? 'user' : 'model',
@@ -2417,26 +3322,30 @@ document.addEventListener('DOMContentLoaded', () => {
           || 'No response received.'
         );
 
-        if (messagesEl instanceof HTMLElement) {
-          const typingRow = document.createElement('article');
-          typingRow.className = 'one-button-ai-msg is-assistant is-typing';
-          const typingBubble = document.createElement('div');
-          typingBubble.className = 'one-button-ai-msg-bubble';
-          typingBubble.textContent = '';
-          typingRow.appendChild(typingBubble);
-          messagesEl.appendChild(typingRow);
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-
+        if (messagesEl instanceof HTMLElement && typingBubble instanceof HTMLElement) {
+          typingBubble.innerHTML = '';
           let cursor = 0;
           const step = Math.max(1, Math.min(14, Math.ceil(assistantText.length / 120)));
+          const hasPerfNow = typeof performance !== 'undefined' && typeof performance.now === 'function';
+          let lastMarkdownAt = 0;
           while (cursor < assistantText.length && this.aiTypingTokens[widgetId] === typingToken) {
+            const shouldStickToBottom = isScrollNearBottom(messagesEl, 2);
             cursor = Math.min(assistantText.length, cursor + step);
-            typingBubble.textContent = assistantText.slice(0, cursor);
-            messagesEl.scrollTop = messagesEl.scrollHeight;
+            const partial = assistantText.slice(0, cursor);
+            const now = hasPerfNow ? performance.now() : Date.now();
+            const shouldUseFullMarkdown = cursor >= assistantText.length || now - lastMarkdownAt >= 90;
+            typingBubble.innerHTML = shouldUseFullMarkdown
+              ? this.renderAiMarkdown(partial)
+              : this.formatAiMessageToHtml(partial);
+            if (shouldUseFullMarkdown) lastMarkdownAt = now;
+            if (shouldStickToBottom) {
+              messagesEl.scrollTop = messagesEl.scrollHeight;
+            }
             await new Promise((resolve) => setTimeout(resolve, typingSpeed));
           }
-          typingRow.remove();
         }
+
+        if (typingRow instanceof HTMLElement) typingRow.remove();
 
         if (this.aiTypingTokens[widgetId] !== typingToken) return;
 
@@ -2808,6 +3717,12 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="one-button-notes-header">
           <div class="one-button-notes-title">Notes</div>
           <div class="one-button-notes-actions">
+            <button type="button" class="one-button-notes-history-btn" title="Notes history" aria-label="Notes history">
+              <i class="uil uil-history" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="one-button-notes-new-btn" title="New note" aria-label="New note">
+              <i class="uil uil-plus" aria-hidden="true"></i>
+            </button>
             <div class="one-button-notes-toolbar" role="toolbar" aria-label="Formatting">
               <button type="button" class="one-button-notes-tool" data-notes-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold">
                 <span class="notes-tool-label notes-tool-bold">B</span>
@@ -2830,6 +3745,16 @@ document.addEventListener('DOMContentLoaded', () => {
             </button>
           </div>
         </div>
+        <div class="one-button-notes-history-panel" hidden>
+          <div class="one-button-notes-history-head">
+            <span>Notes</span>
+            <button type="button" class="one-button-notes-history-close" aria-label="Close notes history">
+              <i class="uil uil-times"></i>
+            </button>
+          </div>
+          <div class="one-button-notes-history-list"></div>
+          <button type="button" class="one-button-notes-clear-history-btn settings-btn">Clear All Notes</button>
+        </div>
         <div class="one-button-notes-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Write a note..."></div>
       `.trim();
     },
@@ -2842,6 +3767,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const editorEl = widgetEl.querySelector('.one-button-notes-editor');
       const clearBtn = widgetEl.querySelector('.one-button-notes-clear-btn');
       const toolbar = widgetEl.querySelector('.one-button-notes-toolbar');
+      const historyBtn = widgetEl.querySelector('.one-button-notes-history-btn');
+      const newBtn = widgetEl.querySelector('.one-button-notes-new-btn');
+      const panelEl = widgetEl.querySelector('.one-button-notes-history-panel');
+      const listEl = widgetEl.querySelector('.one-button-notes-history-list');
+      const closeBtn = widgetEl.querySelector('.one-button-notes-history-close');
+      const clearAllBtn = widgetEl.querySelector('.one-button-notes-clear-history-btn');
       if (!(editorEl instanceof HTMLElement)) return;
 
       let saveTimer = null;
@@ -2850,7 +3781,21 @@ document.addEventListener('DOMContentLoaded', () => {
         saveTimer = null;
         const html = editorEl.innerHTML;
         const text = editorEl.textContent || '';
-        this.setWidgetSettings(widgetId, { html, text }, 'notes');
+        const state = this.getNotesState(widgetId);
+        const idx = state.notes.findIndex((note) => note.id === state.activeNoteId);
+        if (idx < 0) return;
+        const nowIso = new Date().toISOString();
+        const next = { ...state.notes[idx] };
+        next.html = html;
+        next.text = text;
+        next.updatedAt = nowIso;
+        if (next.titleMode !== 'custom') {
+          next.title = this.buildNotesTitlePreview({ text });
+        }
+        const nextNotes = [...state.notes];
+        nextNotes[idx] = this.normalizeNotesItem(next, idx);
+        state.notes = nextNotes;
+        this.saveNotesState(widgetId, state);
       };
 
       editorEl.addEventListener('input', () => {
@@ -2897,10 +3842,120 @@ document.addEventListener('DOMContentLoaded', () => {
           event.stopPropagation();
           if (this.isEditMode) return;
           editorEl.innerHTML = '';
-          this.setWidgetSettings(widgetId, { html: '', text: '' }, 'notes');
+          const state = this.getNotesState(widgetId);
+          const idx = state.notes.findIndex((note) => note.id === state.activeNoteId);
+          if (idx >= 0) {
+            const nowIso = new Date().toISOString();
+            const next = { ...state.notes[idx], html: '', text: '', updatedAt: nowIso };
+            if (next.titleMode !== 'custom') next.title = 'New Note';
+            const nextNotes = [...state.notes];
+            nextNotes[idx] = this.normalizeNotesItem(next, idx);
+            state.notes = nextNotes;
+            this.saveNotesState(widgetId, state);
+          }
           editorEl.focus();
         });
       }
+
+      const renderAndOpenHistory = (shouldOpen) => {
+        const state = this.getNotesState(widgetId);
+        this.renderNotesHistoryList(widgetEl, state);
+        this.setNotesHistoryOpen(widgetEl, shouldOpen);
+      };
+
+      if (historyBtn instanceof HTMLButtonElement) {
+        historyBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          const willOpen = widgetEl.dataset.notesHistoryOpen !== 'true';
+          renderAndOpenHistory(willOpen);
+        });
+      }
+
+      if (newBtn instanceof HTMLButtonElement) {
+        newBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.createNotesItem(widgetId);
+          this.setNotesHistoryOpen(widgetEl, false);
+          editorEl.focus();
+        });
+      }
+
+      if (closeBtn instanceof HTMLButtonElement) {
+        closeBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.setNotesHistoryOpen(widgetEl, false);
+        });
+      }
+
+      if (listEl instanceof HTMLElement) {
+        listEl.addEventListener('click', (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          const selectBtn = target.closest('[data-note-id]');
+          if (selectBtn instanceof HTMLButtonElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (this.isEditMode) return;
+            const noteId = String(selectBtn.dataset.noteId || '').trim();
+            if (!noteId) return;
+            this.setNotesActiveNote(widgetId, noteId);
+            this.setNotesHistoryOpen(widgetEl, false);
+            editorEl.focus();
+            return;
+          }
+
+          const renameBtn = target.closest('[data-note-rename-id]');
+          if (renameBtn instanceof HTMLButtonElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (this.isEditMode) return;
+            const noteId = String(renameBtn.dataset.noteRenameId || '').trim();
+            if (!noteId) return;
+            const state = this.getNotesState(widgetId);
+            const current = state.notes.find((note) => note.id === noteId);
+            const nextTitle = prompt('Rename note:', String(current?.title || ''));
+            if (nextTitle == null) return;
+            this.renameNotesItem(widgetId, noteId, nextTitle);
+            renderAndOpenHistory(true);
+            return;
+          }
+
+          const deleteBtn = target.closest('[data-note-delete-id]');
+          if (deleteBtn instanceof HTMLButtonElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (this.isEditMode) return;
+            const noteId = String(deleteBtn.dataset.noteDeleteId || '').trim();
+            if (!noteId) return;
+            if (!confirm('Delete this note?')) return;
+            this.deleteNotesItem(widgetId, noteId);
+            renderAndOpenHistory(true);
+          }
+        });
+      }
+
+      if (clearAllBtn instanceof HTMLButtonElement) {
+        clearAllBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          if (!confirm('Clear all notes in this widget? This cannot be undone.')) return;
+          const fresh = this.normalizeNotesItem({ id: `note-${Date.now()}-fresh`, titleMode: 'auto', title: '', html: '', text: '' });
+          this.saveNotesState(widgetId, { notes: [fresh], activeNoteId: fresh.id });
+          this.setNotesHistoryOpen(widgetEl, false);
+          editorEl.focus();
+        });
+      }
+
+      // Ensure state is migrated and list can render on first open.
+      this.getNotesState(widgetId);
+      if (panelEl instanceof HTMLElement) this.setNotesHistoryOpen(widgetEl, widgetEl.dataset.notesHistoryOpen === 'true');
 
       widgetEl.dataset.notesBound = 'true';
     },
@@ -2920,6 +3975,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (!notesWidgetEl.querySelector('.one-button-notes-editor')) {
+        notesWidgetEl.innerHTML = this.buildNotesWidgetMarkup();
+      }
+      if (!notesWidgetEl.querySelector('.one-button-notes-history-panel') || !notesWidgetEl.querySelector('.one-button-notes-history-btn')) {
         notesWidgetEl.innerHTML = this.buildNotesWidgetMarkup();
       }
 
@@ -3139,26 +4197,15 @@ document.addEventListener('DOMContentLoaded', () => {
     buildTimerWidgetMarkup() {
       return `
         <div class="one-button-timer-header">
-          <div class="one-button-timer-title">Timer</div>
-          <div class="one-button-timer-actions">
-            <button type="button" class="one-button-timer-reset-btn" title="Reset" aria-label="Reset timer">
-              <i class="uil uil-refresh" aria-hidden="true"></i>
-            </button>
-          </div>
+          <div class="one-button-timer-title">Stopwatch</div>
         </div>
-        <div class="one-button-timer-display" aria-live="polite">00:00:00</div>
-        <form class="one-button-timer-set-form" autocomplete="off">
-          <input type="text" class="one-button-timer-input" inputmode="numeric" placeholder="0:00" aria-label="Set elapsed (MM:SS or HH:MM:SS)">
-          <button type="submit" class="one-button-timer-set-btn" aria-label="Set elapsed time">
-            <i class="uil uil-check" aria-hidden="true"></i>
-          </button>
-        </form>
+        <div class="one-button-timer-display" aria-live="polite">00:00:00.00</div>
         <div class="one-button-timer-controls">
-          <button type="button" class="one-button-timer-start-btn" aria-label="Start timer">
+          <button type="button" class="one-button-timer-start-btn" aria-label="Start stopwatch">
             <i class="uil uil-play" aria-hidden="true"></i>
             <span>Start</span>
           </button>
-          <button type="button" class="one-button-timer-reset2-btn" aria-label="Reset timer">
+          <button type="button" class="one-button-timer-reset-btn" aria-label="Reset stopwatch">
             <i class="uil uil-refresh" aria-hidden="true"></i>
             <span>Reset</span>
           </button>
@@ -3180,6 +4227,16 @@ document.addEventListener('DOMContentLoaded', () => {
       return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
     },
 
+    formatStopwatch(totalMs) {
+      const ms = Math.max(0, Number(totalMs) || 0);
+      const totalSeconds = Math.floor(ms / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      const centiseconds = Math.floor((ms % 1000) / 10);
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
+    },
+
     formatDurationForInput(totalMs) {
       const ms = Math.max(0, Number(totalMs) || 0);
       const totalSeconds = Math.floor(ms / 1000);
@@ -3190,6 +4247,72 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
       }
       return `${minutes}:${String(seconds).padStart(2, '0')}`;
+    },
+
+    getAlarmAudioContext() {
+      if (this.alarmAudioCtx) return this.alarmAudioCtx;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        this.alarmAudioCtx = new Ctx();
+        return this.alarmAudioCtx;
+      } catch {
+        return null;
+      }
+    },
+
+    unlockAlarmAudio() {
+      const ctx = this.getAlarmAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    },
+
+    playBeepSequence(options = {}) {
+      const ctx = this.getAlarmAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      const count = Math.max(1, Math.min(10, Number(options.count) || 3));
+      const frequency = Math.max(100, Math.min(2400, Number(options.frequency) || 880));
+      const beepMs = Math.max(40, Math.min(800, Number(options.beepMs) || 140));
+      const gapMs = Math.max(40, Math.min(1200, Number(options.gapMs) || 90));
+      const volume = Math.max(0.02, Math.min(1, Number(options.volume) || 0.09));
+      const typeRaw = String(options.type || 'sine').trim().toLowerCase();
+      const type = ['sine', 'square', 'triangle', 'sawtooth'].includes(typeRaw) ? typeRaw : 'sine';
+
+      const now = ctx.currentTime;
+      const beepSec = beepMs / 1000;
+      const gapSec = gapMs / 1000;
+      const totalSec = count * beepSec + Math.max(0, (count - 1)) * gapSec;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.connect(ctx.destination);
+
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency, now);
+      osc.connect(gain);
+
+      for (let i = 0; i < count; i += 1) {
+        const t0 = now + (i * (beepSec + gapSec));
+        const t1 = t0 + beepSec;
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(volume, t0 + 0.01);
+        gain.gain.setValueAtTime(volume, Math.max(t0 + 0.02, t1 - 0.03));
+        gain.gain.linearRampToValueAtTime(0.0001, t1);
+      }
+
+      osc.start(now);
+      osc.stop(now + totalSec + 0.02);
+      osc.onended = () => {
+        try { osc.disconnect(); } catch {}
+        try { gain.disconnect(); } catch {}
+      };
     },
 
     getTimerElapsedMs(settings, nowMs = Date.now()) {
@@ -3210,12 +4333,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const elapsedMs = this.getTimerElapsedMs(settings);
       if (displayEl instanceof HTMLElement) {
-        displayEl.textContent = this.formatHms(elapsedMs, { showHours: true });
+        displayEl.textContent = this.formatStopwatch(elapsedMs);
       }
 
       const running = settings?.running === true;
       if (startBtn instanceof HTMLButtonElement) {
-        startBtn.setAttribute('aria-label', running ? 'Pause timer' : 'Start timer');
+        startBtn.setAttribute('aria-label', running ? 'Pause stopwatch' : 'Start stopwatch');
       }
       if (startIcon instanceof HTMLElement) {
         startIcon.className = `uil ${running ? 'uil-pause' : 'uil-play'}`;
@@ -3251,7 +4374,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const currentSettings = this.getWidgetSettings(widgetId, 'timer');
           this.renderTimerWidget(el, currentSettings);
-        }, 250);
+        }, 50);
       }
     },
 
@@ -3262,25 +4385,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const startBtn = widgetEl.querySelector('.one-button-timer-start-btn');
       const resetBtn = widgetEl.querySelector('.one-button-timer-reset-btn');
-      const resetBtn2 = widgetEl.querySelector('.one-button-timer-reset2-btn');
-      const formEl = widgetEl.querySelector('.one-button-timer-set-form');
-      const inputEl = widgetEl.querySelector('.one-button-timer-input');
-      const setBtn = widgetEl.querySelector('.one-button-timer-set-btn');
-
-      const commitElapsed = () => {
-        if (!(inputEl instanceof HTMLInputElement)) return false;
-        const nextMs = this.parseDurationInputToMs(inputEl.value);
-        if (!Number.isFinite(Number(nextMs)) || nextMs == null) return false;
-        const elapsedMs = Math.max(0, Number(nextMs) || 0);
-
-        const settings = this.getWidgetSettings(widgetId, 'timer');
-        if (settings.running === true) {
-          this.setWidgetSettings(widgetId, { elapsedMs, startedAt: Date.now() }, 'timer');
-        } else {
-          this.setWidgetSettings(widgetId, { elapsedMs, startedAt: 0 }, 'timer');
-        }
-        return true;
-      };
 
       if (startBtn instanceof HTMLButtonElement) {
         startBtn.addEventListener('click', (event) => {
@@ -3298,35 +4402,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      if (formEl instanceof HTMLFormElement) {
-        formEl.addEventListener('submit', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (this.isEditMode) return;
-          commitElapsed();
-        });
-      }
-
-      if (setBtn instanceof HTMLButtonElement) {
-        setBtn.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (this.isEditMode) return;
-          commitElapsed();
-        });
-      }
-
       if (resetBtn instanceof HTMLButtonElement) {
         resetBtn.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (this.isEditMode) return;
-          this.setWidgetSettings(widgetId, { running: false, startedAt: 0, elapsedMs: 0 }, 'timer');
-        });
-      }
-
-      if (resetBtn2 instanceof HTMLButtonElement) {
-        resetBtn2.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
           if (this.isEditMode) return;
@@ -3351,7 +4428,7 @@ document.addEventListener('DOMContentLoaded', () => {
         appsSection.appendChild(timerWidgetEl);
       }
 
-      if (!timerWidgetEl.querySelector('.one-button-timer-display')) {
+      if (!timerWidgetEl.querySelector('.one-button-timer-display') || !timerWidgetEl.querySelector('.one-button-timer-reset-btn')) {
         timerWidgetEl.innerHTML = this.buildTimerWidgetMarkup();
       }
 
@@ -3360,10 +4437,10 @@ document.addEventListener('DOMContentLoaded', () => {
       timerWidgetEl.dataset.id = widgetId;
 
       if (!timerWidgetEl.querySelector('.single-resize-handle')) {
-        timerWidgetEl.appendChild(this.buildResizeHandle('Resize timer widget'));
+        timerWidgetEl.appendChild(this.buildResizeHandle('Resize stopwatch widget'));
       }
       if (!timerWidgetEl.querySelector('.single-settings-handle')) {
-        timerWidgetEl.appendChild(this.buildSettingsHandle('Timer widget settings'));
+        timerWidgetEl.appendChild(this.buildSettingsHandle('Stopwatch widget settings'));
       }
 
       this.bindTimerWidgetEvents(timerWidgetEl);
@@ -3373,24 +4450,52 @@ document.addEventListener('DOMContentLoaded', () => {
     buildCountdownWidgetMarkup() {
       return `
         <div class="one-button-countdown-header">
-          <div class="one-button-countdown-title">Countdown</div>
-          <div class="one-button-countdown-actions">
-            <button type="button" class="one-button-countdown-reset-btn" title="Reset" aria-label="Reset countdown">
-              <i class="uil uil-refresh" aria-hidden="true"></i>
+          <div class="one-button-countdown-title">Timer</div>
+        </div>
+        <div class="one-button-countdown-display" aria-live="polite">00:05:00</div>
+        <div class="one-button-countdown-picker" role="group" aria-label="Set timer duration">
+          <div class="one-button-countdown-stepper" data-seg="h">
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-up" data-delta="1" aria-label="Increase hours">
+              <i class="uil uil-angle-up" aria-hidden="true"></i>
+            </button>
+            <div class="one-button-countdown-step-value" aria-label="Hours">00</div>
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-down" data-delta="-1" aria-label="Decrease hours">
+              <i class="uil uil-angle-down" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="one-button-countdown-step-sep" aria-hidden="true">:</div>
+          <div class="one-button-countdown-stepper" data-seg="m">
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-up" data-delta="1" aria-label="Increase minutes">
+              <i class="uil uil-angle-up" aria-hidden="true"></i>
+            </button>
+            <div class="one-button-countdown-step-value" aria-label="Minutes">00</div>
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-down" data-delta="-1" aria-label="Decrease minutes">
+              <i class="uil uil-angle-down" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="one-button-countdown-step-sep" aria-hidden="true">:</div>
+          <div class="one-button-countdown-stepper" data-seg="s">
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-up" data-delta="1" aria-label="Increase seconds">
+              <i class="uil uil-angle-up" aria-hidden="true"></i>
+            </button>
+            <div class="one-button-countdown-step-value" aria-label="Seconds">00</div>
+            <button type="button" class="one-button-countdown-step-btn one-button-countdown-step-down" data-delta="-1" aria-label="Decrease seconds">
+              <i class="uil uil-angle-down" aria-hidden="true"></i>
             </button>
           </div>
         </div>
-        <div class="one-button-countdown-display" aria-live="polite">05:00</div>
-        <form class="one-button-countdown-set-form" autocomplete="off">
-          <input type="text" class="one-button-countdown-input" inputmode="numeric" placeholder="5:00" aria-label="Set duration (MM:SS or HH:MM:SS)">
-          <button type="submit" class="one-button-countdown-set-btn" aria-label="Set duration">
-            <i class="uil uil-check" aria-hidden="true"></i>
-          </button>
-        </form>
         <div class="one-button-countdown-controls">
-          <button type="button" class="one-button-countdown-start-btn" aria-label="Start countdown">
+          <button type="button" class="one-button-countdown-start-btn" aria-label="Start timer">
             <i class="uil uil-play" aria-hidden="true"></i>
             <span>Start</span>
+          </button>
+          <button type="button" class="one-button-countdown-reset-btn" aria-label="Reset timer">
+            <i class="uil uil-refresh" aria-hidden="true"></i>
+            <span>Reset</span>
+          </button>
+          <button type="button" class="one-button-countdown-stop-btn" aria-label="Stop timer alarm">
+            <i class="uil uil-bell-slash" aria-hidden="true"></i>
+            <span>Stop</span>
           </button>
         </div>
       `.trim();
@@ -3441,16 +4546,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const startBtn = widgetEl.querySelector('.one-button-countdown-start-btn');
       const startIcon = startBtn?.querySelector('i');
       const startLabel = startBtn?.querySelector('span');
+      const stopBtn = widgetEl.querySelector('.one-button-countdown-stop-btn');
+      const pickerEl = widgetEl.querySelector('.one-button-countdown-picker');
 
       const remainingMs = this.getCountdownRemainingMs(settings);
       if (displayEl instanceof HTMLElement) {
-        const showHours = remainingMs >= 60 * 60 * 1000;
-        displayEl.textContent = this.formatHms(remainingMs, { showHours });
+        displayEl.textContent = this.formatHms(remainingMs, { showHours: true });
       }
 
+      const ringing = settings?.ringing === true;
       const running = settings?.running === true;
+      widgetEl.classList.toggle('countdown-running', running);
       if (startBtn instanceof HTMLButtonElement) {
-        startBtn.setAttribute('aria-label', running ? 'Pause countdown' : 'Start countdown');
+        startBtn.setAttribute('aria-label', running ? 'Pause timer' : 'Start timer');
       }
       if (startIcon instanceof HTMLElement) {
         startIcon.className = `uil ${running ? 'uil-pause' : 'uil-play'}`;
@@ -3459,13 +4567,81 @@ document.addEventListener('DOMContentLoaded', () => {
         startLabel.textContent = running ? 'Pause' : 'Start';
       }
 
-      widgetEl.classList.toggle('countdown-finished', remainingMs <= 0 && !running);
+      widgetEl.classList.toggle('countdown-finished', (remainingMs <= 0 && !running) || ringing);
+      widgetEl.classList.toggle('countdown-ringing', ringing);
+      if (stopBtn instanceof HTMLButtonElement) {
+        stopBtn.disabled = !ringing;
+      }
+
+      if (pickerEl instanceof HTMLElement) {
+        const msForPicker = running ? remainingMs : Math.max(0, Number(settings?.remainingMs) || remainingMs);
+        const totalSeconds = Math.floor(Math.max(0, msForPicker) / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        const segToValue = { h: hours, m: minutes, s: seconds };
+        ['h', 'm', 's'].forEach((seg) => {
+          const stepper = pickerEl.querySelector(`.one-button-countdown-stepper[data-seg="${seg}"]`);
+          const valueEl = stepper?.querySelector('.one-button-countdown-step-value');
+          if (valueEl instanceof HTMLElement) {
+            valueEl.textContent = String(segToValue[seg]).padStart(2, '0');
+          }
+        });
+      }
 
       if (running && remainingMs <= 0) {
         const widgetId = String(widgetEl.dataset.id || '').trim();
         if (widgetId) {
-          this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs: 0 }, 'countdown');
+          const nowMs = Date.now();
+          const alreadyRinging = this.getWidgetSettings(widgetId, 'countdown')?.ringing === true;
+          this.setWidgetSettings(widgetId, {
+            running: false,
+            endsAt: 0,
+            remainingMs: 0,
+            ringing: true,
+            ringStartedAt: alreadyRinging ? (Number(settings?.ringStartedAt) || nowMs) : nowMs,
+          }, 'countdown');
         }
+      }
+    },
+
+    syncCountdownRingTicker(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const ringing = settings?.ringing === true;
+      const existing = this.countdownRingTickersById[widgetId];
+
+      if (!ringing && existing) {
+        window.clearInterval(existing);
+        delete this.countdownRingTickersById[widgetId];
+        return;
+      }
+
+      if (ringing && !existing) {
+        this.countdownRingTickersById[widgetId] = window.setInterval(() => {
+          const el = this.getWidgetById(widgetId);
+          if (!(el instanceof HTMLElement)) {
+            const current = this.countdownRingTickersById[widgetId];
+            if (current) window.clearInterval(current);
+            delete this.countdownRingTickersById[widgetId];
+            return;
+          }
+
+          const currentSettings = this.getWidgetSettings(widgetId, 'countdown');
+          if (currentSettings.ringing !== true) return;
+
+          const startedAt = Number(currentSettings.ringStartedAt) || 0;
+          const nowMs = Date.now();
+          if (startedAt > 0 && (nowMs - startedAt) >= (5 * 60 * 1000)) {
+            this.setWidgetSettings(widgetId, { ringing: false }, 'countdown');
+            return;
+          }
+
+          this.unlockAlarmAudio();
+          this.playBeepSequence({ count: 7, frequency: 1040, beepMs: 190, gapMs: 90, volume: 0.9, type: 'square' });
+        }, 1400);
       }
     },
 
@@ -3495,6 +4671,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const currentSettings = this.getWidgetSettings(widgetId, 'countdown');
           this.renderCountdownWidget(el, currentSettings);
+          this.syncCountdownRingTicker(el, currentSettings);
         }, 250);
       }
     },
@@ -3504,35 +4681,50 @@ document.addEventListener('DOMContentLoaded', () => {
       const widgetId = String(widgetEl.dataset.id || '').trim();
       if (!widgetId) return;
 
-      const formEl = widgetEl.querySelector('.one-button-countdown-set-form');
-      const inputEl = widgetEl.querySelector('.one-button-countdown-input');
-      const setBtn = widgetEl.querySelector('.one-button-countdown-set-btn');
       const startBtn = widgetEl.querySelector('.one-button-countdown-start-btn');
       const resetBtn = widgetEl.querySelector('.one-button-countdown-reset-btn');
+      const stopBtn = widgetEl.querySelector('.one-button-countdown-stop-btn');
+      const pickerEl = widgetEl.querySelector('.one-button-countdown-picker');
 
-      const commitDuration = () => {
-        const nextMs = inputEl instanceof HTMLInputElement ? this.parseDurationInputToMs(inputEl.value) : null;
-        if (!Number.isFinite(Number(nextMs)) || nextMs == null) return false;
-        const durationMs = Math.max(0, Number(nextMs) || 0);
+      const setDurationFromParts = (hours, minutes, seconds) => {
+        const h = Math.max(0, Math.min(99, Number(hours) || 0));
+        const m = Math.max(0, Math.min(59, Number(minutes) || 0));
+        const s = Math.max(0, Math.min(59, Number(seconds) || 0));
+        const durationMs = Math.round((((h * 60) + m) * 60 + s) * 1000);
         this.setWidgetSettings(widgetId, { durationMs, remainingMs: durationMs, running: false, endsAt: 0 }, 'countdown');
-        return true;
       };
 
-      if (formEl instanceof HTMLFormElement) {
-        formEl.addEventListener('submit', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (this.isEditMode) return;
-          commitDuration();
-        });
-      }
+      const bumpDuration = (seg, delta) => {
+        const settings = this.getWidgetSettings(widgetId, 'countdown');
+        if (settings.running === true) return;
 
-      if (setBtn instanceof HTMLButtonElement) {
-        setBtn.addEventListener('click', (event) => {
+        const baseMs = Math.max(0, Number(settings.remainingMs) || 0);
+        const totalSeconds = Math.floor(baseMs / 1000);
+        let h = Math.floor(totalSeconds / 3600);
+        let m = Math.floor((totalSeconds % 3600) / 60);
+        let s = totalSeconds % 60;
+
+        const d = Number(delta) || 0;
+        if (seg === 'h') h = Math.max(0, Math.min(99, h + d));
+        if (seg === 'm') m = Math.max(0, Math.min(59, m + d));
+        if (seg === 's') s = Math.max(0, Math.min(59, s + d));
+
+        setDurationFromParts(h, m, s);
+      };
+
+      if (pickerEl instanceof HTMLElement) {
+        pickerEl.addEventListener('click', (event) => {
+          const btn = event.target instanceof Element ? event.target.closest('.one-button-countdown-step-btn') : null;
+          if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
           event.preventDefault();
           event.stopPropagation();
           if (this.isEditMode) return;
-          commitDuration();
+
+          const stepper = btn.closest('.one-button-countdown-stepper');
+          const seg = stepper instanceof HTMLElement ? String(stepper.dataset.seg || '').trim() : '';
+          const delta = Number(btn.dataset.delta) || 0;
+          if (!['h', 'm', 's'].includes(seg) || !delta) return;
+          bumpDuration(seg, delta);
         });
       }
 
@@ -3541,8 +4733,10 @@ document.addEventListener('DOMContentLoaded', () => {
           event.preventDefault();
           event.stopPropagation();
           if (this.isEditMode) return;
+          this.unlockAlarmAudio();
 
           const settings = this.getWidgetSettings(widgetId, 'countdown');
+          if (settings.ringing === true) return;
           if (settings.running === true) {
             const remainingMs = this.getCountdownRemainingMs(settings);
             this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs }, 'countdown');
@@ -3565,7 +4759,16 @@ document.addEventListener('DOMContentLoaded', () => {
           if (this.isEditMode) return;
           const settings = this.getWidgetSettings(widgetId, 'countdown');
           const durationMs = Math.max(0, Number(settings.durationMs) || 0);
-          this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs: durationMs }, 'countdown');
+          this.setWidgetSettings(widgetId, { running: false, endsAt: 0, remainingMs: durationMs, ringing: false }, 'countdown');
+        });
+      }
+
+      if (stopBtn instanceof HTMLButtonElement) {
+        stopBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.setWidgetSettings(widgetId, { ringing: false }, 'countdown');
         });
       }
 
@@ -3586,7 +4789,7 @@ document.addEventListener('DOMContentLoaded', () => {
         appsSection.appendChild(countdownWidgetEl);
       }
 
-      if (!countdownWidgetEl.querySelector('.one-button-countdown-display')) {
+      if (!countdownWidgetEl.querySelector('.one-button-countdown-display') || !countdownWidgetEl.querySelector('.one-button-countdown-picker') || !countdownWidgetEl.querySelector('.one-button-countdown-stop-btn')) {
         countdownWidgetEl.innerHTML = this.buildCountdownWidgetMarkup();
       }
 
@@ -3595,14 +4798,348 @@ document.addEventListener('DOMContentLoaded', () => {
       countdownWidgetEl.dataset.id = widgetId;
 
       if (!countdownWidgetEl.querySelector('.single-resize-handle')) {
-        countdownWidgetEl.appendChild(this.buildResizeHandle('Resize countdown widget'));
+        countdownWidgetEl.appendChild(this.buildResizeHandle('Resize timer widget'));
       }
       if (!countdownWidgetEl.querySelector('.single-settings-handle')) {
-        countdownWidgetEl.appendChild(this.buildSettingsHandle('Countdown widget settings'));
+        countdownWidgetEl.appendChild(this.buildSettingsHandle('Timer widget settings'));
       }
 
       this.bindCountdownWidgetEvents(countdownWidgetEl);
       return countdownWidgetEl;
+    },
+
+    buildAlarmWidgetMarkup() {
+      return `
+        <div class="one-button-alarm-header">
+          <div class="one-button-alarm-title">Alarm</div>
+        </div>
+        <div class="one-button-alarm-body">
+          <div class="one-button-alarm-row">
+            <input type="time" class="one-button-alarm-time-input" aria-label="Alarm time">
+            <label class="one-button-alarm-enable">
+              <input type="checkbox" class="one-button-alarm-enable-input" aria-label="Enable alarm">
+              <span class="one-button-alarm-enable-pill" aria-hidden="true"></span>
+              <span class="one-button-alarm-enable-text">Enabled</span>
+            </label>
+          </div>
+          <div class="one-button-alarm-status" aria-live="polite"></div>
+        </div>
+        <div class="one-button-alarm-controls">
+          <button type="button" class="one-button-alarm-test-btn" aria-label="Test alarm sound">
+            <i class="uil uil-volume-up" aria-hidden="true"></i>
+            <span>Test</span>
+          </button>
+          <button type="button" class="one-button-alarm-stop-btn" aria-label="Stop alarm">
+            <i class="uil uil-bell-slash" aria-hidden="true"></i>
+            <span>Stop</span>
+          </button>
+        </div>
+      `.trim();
+    },
+
+    getLocalDateKey(date = new Date()) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    },
+
+    parseHm(text) {
+      const raw = String(text || '').trim();
+      const match = raw.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      const h = Number(match[1]);
+      const m = Number(match[2]);
+      if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+      if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return { h, m };
+    },
+
+    renderAlarmWidget(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const titleEl = widgetEl.querySelector('.one-button-alarm-title');
+      const timeInput = widgetEl.querySelector('.one-button-alarm-time-input');
+      const enableInput = widgetEl.querySelector('.one-button-alarm-enable-input');
+      const statusEl = widgetEl.querySelector('.one-button-alarm-status');
+      const stopBtn = widgetEl.querySelector('.one-button-alarm-stop-btn');
+
+      if (titleEl instanceof HTMLElement) {
+        titleEl.textContent = String(settings.title || 'Alarm');
+      }
+
+      if (timeInput instanceof HTMLInputElement && document.activeElement !== timeInput) {
+        timeInput.value = String(settings.time || '07:00');
+      }
+      if (enableInput instanceof HTMLInputElement) {
+        enableInput.checked = settings.enabled === true;
+      }
+
+      const ringing = settings.ringing === true;
+      widgetEl.classList.toggle('alarm-ringing', ringing);
+
+      if (stopBtn instanceof HTMLButtonElement) {
+        stopBtn.disabled = !ringing;
+      }
+
+      if (statusEl instanceof HTMLElement) {
+        if (ringing) {
+          statusEl.textContent = 'Ringing…';
+        } else if (settings.enabled === true) {
+          const parsed = this.parseHm(settings.time);
+          statusEl.textContent = parsed ? `Enabled • ${String(parsed.h).padStart(2, '0')}:${String(parsed.m).padStart(2, '0')}` : 'Enabled';
+        } else {
+          statusEl.textContent = 'Disabled';
+        }
+      }
+    },
+
+    syncAlarmRingTicker(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const ringing = settings?.ringing === true;
+      const existing = this.alarmRingTickersById[widgetId];
+
+      if (!ringing && existing) {
+        window.clearInterval(existing);
+        delete this.alarmRingTickersById[widgetId];
+        return;
+      }
+
+      if (ringing && !existing) {
+        this.alarmRingTickersById[widgetId] = window.setInterval(() => {
+          const el = this.getWidgetById(widgetId);
+          if (!(el instanceof HTMLElement)) {
+            const current = this.alarmRingTickersById[widgetId];
+            if (current) window.clearInterval(current);
+            delete this.alarmRingTickersById[widgetId];
+            return;
+          }
+          const currentSettings = this.getWidgetSettings(widgetId, 'alarm');
+          if (currentSettings.ringing !== true) return;
+          this.playBeepSequence({ count: 4, frequency: 880, beepMs: 120, gapMs: 80, volume: 0.12 });
+        }, 3800);
+      }
+    },
+
+    syncAlarmTicker(widgetEl, settings) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const shouldTick = settings?.enabled === true || settings?.ringing === true;
+      const existing = this.alarmTickersById[widgetId];
+
+      if (!shouldTick && existing) {
+        window.clearInterval(existing);
+        delete this.alarmTickersById[widgetId];
+        return;
+      }
+
+      if (shouldTick && !existing) {
+        this.alarmTickersById[widgetId] = window.setInterval(() => {
+          const el = this.getWidgetById(widgetId);
+          if (!(el instanceof HTMLElement)) {
+            const current = this.alarmTickersById[widgetId];
+            if (current) window.clearInterval(current);
+            delete this.alarmTickersById[widgetId];
+            return;
+          }
+
+          const currentSettings = this.getWidgetSettings(widgetId, 'alarm');
+          this.renderAlarmWidget(el, currentSettings);
+          this.syncAlarmRingTicker(el, currentSettings);
+
+          if (currentSettings.enabled !== true || currentSettings.ringing === true) return;
+          const parsed = this.parseHm(currentSettings.time);
+          if (!parsed) return;
+
+          const now = new Date();
+          if (now.getHours() !== parsed.h || now.getMinutes() !== parsed.m) return;
+
+          const fireKey = `${this.getLocalDateKey(now)} ${String(parsed.h).padStart(2, '0')}:${String(parsed.m).padStart(2, '0')}`;
+          if (String(currentSettings.lastFiredKey || '') === fireKey) return;
+
+          this.unlockAlarmAudio();
+          this.playBeepSequence({ count: 5, frequency: 880, beepMs: 130, gapMs: 90, volume: 0.12 });
+          this.setWidgetSettings(widgetId, { ringing: true, lastFiredKey: fireKey }, 'alarm');
+        }, 1000);
+      }
+    },
+
+    syncImageCarouselTicker(widgetEl, settings, listOverride = null) {
+      if (!(widgetEl instanceof HTMLElement)) return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const enabled = settings?.carouselEnabled === true;
+      const rawInterval = Number(settings?.carouselIntervalSec);
+      const intervalSec = Math.max(2, Math.min(300, Number.isFinite(rawInterval) ? rawInterval : 12));
+
+      const parseListFromSettings = (source) => {
+        const raw = String(source?.imageUrls || '').replace(/\r\n/g, '\n');
+        const imageUrl = String(source?.imageUrl || '').trim();
+        const lines = raw
+          .split('\n')
+          .map((line) => line.split(','))
+          .flat()
+          .map((part) => String(part || '').trim())
+          .filter(Boolean);
+        const deduped = [];
+        const seen = new Set();
+        lines.forEach((u) => {
+          if (seen.has(u)) return;
+          seen.add(u);
+          deduped.push(u);
+        });
+        if (imageUrl && !seen.has(imageUrl)) deduped.unshift(imageUrl);
+        return deduped;
+      };
+
+      const list = Array.isArray(listOverride) ? listOverride : parseListFromSettings(settings);
+      const shouldTick = enabled && list.length >= 2;
+      const existing = this.imageCarouselTickersById[widgetId];
+
+      if (!shouldTick && existing) {
+        window.clearInterval(existing.id);
+        delete this.imageCarouselTickersById[widgetId];
+        return;
+      }
+
+      if (shouldTick) {
+        const prev = existing;
+        if (prev && prev.intervalSec === intervalSec) return;
+        if (prev) {
+          window.clearInterval(prev.id);
+          delete this.imageCarouselTickersById[widgetId];
+        }
+
+        this.imageCarouselTickersById[widgetId] = {
+          intervalSec,
+          id: window.setInterval(() => {
+            const el = this.getWidgetById(widgetId);
+            if (!(el instanceof HTMLElement)) {
+              const current = this.imageCarouselTickersById[widgetId];
+              if (current) window.clearInterval(current.id);
+              delete this.imageCarouselTickersById[widgetId];
+              return;
+            }
+
+            const currentSettings = this.getWidgetSettings(widgetId, 'image');
+            if (currentSettings.carouselEnabled !== true) return;
+
+            const rawIdx = Number(el.dataset.carouselIndex);
+            const idx = Number.isFinite(rawIdx) ? rawIdx : 0;
+            const localList = parseListFromSettings(currentSettings);
+            if (localList.length < 2) return;
+
+            let nextIndex = idx + 1;
+            if (currentSettings.carouselShuffle === true) {
+              const maxTries = 5;
+              let tries = 0;
+              while (tries < maxTries) {
+                const candidate = Math.floor(Math.random() * localList.length);
+                if (candidate !== idx) {
+                  nextIndex = candidate;
+                  break;
+                }
+                tries += 1;
+              }
+            }
+
+            nextIndex = nextIndex % localList.length;
+            el.dataset.carouselIndex = String(nextIndex);
+            this.applyWidgetSettings(el);
+          }, Math.round(intervalSec * 1000)),
+        };
+      }
+    },
+
+    bindAlarmWidgetEvents(widgetEl) {
+      if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.alarmBound === 'true') return;
+      const widgetId = String(widgetEl.dataset.id || '').trim();
+      if (!widgetId) return;
+
+      const timeInput = widgetEl.querySelector('.one-button-alarm-time-input');
+      const enableInput = widgetEl.querySelector('.one-button-alarm-enable-input');
+      const testBtn = widgetEl.querySelector('.one-button-alarm-test-btn');
+      const stopBtn = widgetEl.querySelector('.one-button-alarm-stop-btn');
+
+      if (timeInput instanceof HTMLInputElement) {
+        timeInput.addEventListener('change', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          const next = String(timeInput.value || '').trim() || '07:00';
+          this.setWidgetSettings(widgetId, { time: next, ringing: false }, 'alarm');
+        });
+      }
+
+      if (enableInput instanceof HTMLInputElement) {
+        enableInput.addEventListener('change', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          const enabled = enableInput.checked === true;
+          if (enabled) this.unlockAlarmAudio();
+          this.setWidgetSettings(widgetId, { enabled, ringing: false }, 'alarm');
+        });
+      }
+
+      if (testBtn instanceof HTMLButtonElement) {
+        testBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.unlockAlarmAudio();
+          this.playBeepSequence({ count: 3, frequency: 880, beepMs: 120, gapMs: 90, volume: 0.1 });
+        });
+      }
+
+      if (stopBtn instanceof HTMLButtonElement) {
+        stopBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.isEditMode) return;
+          this.setWidgetSettings(widgetId, { ringing: false }, 'alarm');
+        });
+      }
+
+      widgetEl.dataset.alarmBound = 'true';
+    },
+
+    ensureAlarmWidget(widgetId = ONE_BUTTON_ALARM_WIDGET_ID) {
+      const appsSection = document.getElementById('apps');
+      if (!appsSection) return null;
+
+      let alarmWidgetEl = this.getWidgetById(widgetId);
+      if (!alarmWidgetEl) {
+        alarmWidgetEl = document.createElement('section');
+        alarmWidgetEl.className = 'widget one-button-widget one-button-alarm-widget';
+        alarmWidgetEl.innerHTML = this.buildAlarmWidgetMarkup();
+        appsSection.appendChild(alarmWidgetEl);
+      } else if (alarmWidgetEl.parentElement !== appsSection) {
+        appsSection.appendChild(alarmWidgetEl);
+      }
+
+      if (!alarmWidgetEl.querySelector('.one-button-alarm-time-input')) {
+        alarmWidgetEl.innerHTML = this.buildAlarmWidgetMarkup();
+      }
+
+      alarmWidgetEl.classList.add('one-button-widget', 'one-button-alarm-widget');
+      alarmWidgetEl.dataset.widgetType = 'alarm';
+      alarmWidgetEl.dataset.id = widgetId;
+
+      if (!alarmWidgetEl.querySelector('.single-resize-handle')) {
+        alarmWidgetEl.appendChild(this.buildResizeHandle('Resize alarm widget'));
+      }
+      if (!alarmWidgetEl.querySelector('.single-settings-handle')) {
+        alarmWidgetEl.appendChild(this.buildSettingsHandle('Alarm widget settings'));
+      }
+
+      this.bindAlarmWidgetEvents(alarmWidgetEl);
+      return alarmWidgetEl;
     },
 
     buildCalculatorWidgetMarkup() {
@@ -4110,6 +5647,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (widgetType === 'todo') this.ensureTodoWidget(widgetId);
         if (widgetType === 'timer') this.ensureTimerWidget(widgetId);
         if (widgetType === 'countdown') this.ensureCountdownWidget(widgetId);
+        if (widgetType === 'alarm') this.ensureAlarmWidget(widgetId);
         if (widgetType === 'calculator') this.ensureCalculatorWidget(widgetId);
         if (widgetType === 'weather') this.ensureWeatherWidget(widgetId);
         if (widgetType === 'calendar') this.ensureCalendarWidget(widgetId);
@@ -4146,7 +5684,16 @@ document.addEventListener('DOMContentLoaded', () => {
               icon: optionBtn.dataset.icon || 'uil-apps',
             });
           } else if (widgetType === 'search') {
-            this.ensureSearchWidget(this.buildUtilityWidgetId('search'));
+            const widgetId = this.buildUtilityWidgetId('search');
+            if (widgetId === ONE_BUTTON_SEARCH_WIDGET_ID && this.isWidgetRemoved(widgetId)) {
+              const prev = (this.widgetSettingsById?.[widgetId] && typeof this.widgetSettingsById[widgetId] === 'object')
+                ? this.widgetSettingsById[widgetId]
+                : {};
+              delete prev.removed;
+              this.widgetSettingsById[widgetId] = { ...prev };
+              this.saveWidgetSettings();
+            }
+            this.ensureSearchWidget(widgetId);
             this.refresh();
             this.closeAddWidgetPanel();
           } else if (widgetType === 'time' || widgetType === 'clock') {
@@ -4187,6 +5734,10 @@ document.addEventListener('DOMContentLoaded', () => {
             this.closeAddWidgetPanel();
           } else if (widgetType === 'countdown') {
             this.ensureCountdownWidget(this.buildUtilityWidgetId('countdown'));
+            this.refresh();
+            this.closeAddWidgetPanel();
+          } else if (widgetType === 'alarm') {
+            this.ensureAlarmWidget(this.buildUtilityWidgetId('alarm'));
             this.refresh();
             this.closeAddWidgetPanel();
           } else if (widgetType === 'calculator') {
@@ -4243,6 +5794,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const todoCount = this.getWidgetsByType('todo').length;
       const timerCount = this.getWidgetsByType('timer').length;
       const countdownCount = this.getWidgetsByType('countdown').length;
+      const alarmCount = this.getWidgetsByType('alarm').length;
       const calculatorCount = this.getWidgetsByType('calculator').length;
       const weatherCount = this.getWidgetsByType('weather').length;
       const calendarCount = this.getWidgetsByType('calendar').length;
@@ -4270,16 +5822,23 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       options.push({
         type: 'timer',
-        name: 'Timer',
+        name: 'Stopwatch',
         icon: 'uil-stopwatch',
         subtitle: `${timerCount} on dashboard - Add another`,
         category: 'Productivity',
       });
       options.push({
         type: 'countdown',
-        name: 'Countdown',
+        name: 'Timer',
         icon: 'uil-hourglass',
         subtitle: `${countdownCount} on dashboard - Add another`,
+        category: 'Productivity',
+      });
+      options.push({
+        type: 'alarm',
+        name: 'Alarm',
+        icon: 'uil-bell',
+        subtitle: `${alarmCount} on dashboard - Add another`,
         category: 'Productivity',
       });
       options.push({
@@ -4564,10 +6123,11 @@ document.addEventListener('DOMContentLoaded', () => {
     sanitizeLayout(layout, rect, options = {}) {
       if (!rect) return { x: 0, y: 0, w: 1, h: 1 };
       const shouldSnapPosition = options?.snapPosition === true;
+      const shouldSnapSize = options?.snapSize === true;
 
       const maxW = this.getMaxUnitsForSpace(rect.width);
       const maxH = this.getMaxUnitsForSpace(rect.height);
-      const sizeStepUnits = this.snapScale > 0 ? this.snapScale : 0;
+      const sizeStepUnits = (shouldSnapSize && this.snapScale > 0) ? this.snapScale : 0;
       const rawW = Number.isFinite(Number(layout?.w)) ? Number(layout.w) : 1;
       const rawH = Number.isFinite(Number(layout?.h)) ? Number(layout.h) : 1;
       const snappedW = sizeStepUnits > 0 ? (Math.round(rawW / sizeStepUnits) * sizeStepUnits) : rawW;
@@ -5099,9 +6659,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const area = Math.max(1, w * h);
         widgetEl.classList.toggle('notes-compact', area <= 4 || h <= 2 || w <= 2);
       } else if (this.isTodoWidget(widgetEl)) {
-        const scaleUnits = Math.max(1, Math.sqrt(layout.w * layout.h));
-        const scale = Math.max(0.9, Math.min(1.6, 0.78 + (scaleUnits * 0.18)));
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const minSide = Math.max(1, Math.min(w, h));
+        const area = Math.max(1, w * h);
+        const scale = Math.max(0.72, Math.min(1.28, 0.56 + (minSide * 0.22) + Math.min(0.18, (area - 1) * 0.015)));
         widgetEl.style.setProperty('--todo-scale', scale.toFixed(2));
+
+        widgetEl.classList.toggle('todo-compact', area <= 3 || w <= 2 || h <= 2);
       } else if (this.isTimerWidget(widgetEl)) {
         const widthPx = this.unitsToPixels(layout.w);
         const heightPx = this.unitsToPixels(layout.h);
@@ -5124,6 +6689,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const h = Math.max(1, Math.round(Number(layout.h) || 1));
         const area = Math.max(1, w * h);
         widgetEl.classList.toggle('countdown-compact', area <= 2 || h <= 1 || w <= 1);
+      } else if (this.isAlarmWidget(widgetEl)) {
+        const widthPx = this.unitsToPixels(layout.w);
+        const heightPx = this.unitsToPixels(layout.h);
+        const minSidePx = Math.min(widthPx, heightPx);
+        const scale = Math.max(0.7, Math.min(1.35, minSidePx / 210));
+        widgetEl.style.setProperty('--alarm-scale', scale.toFixed(3));
+
+        const w = Math.max(1, Math.round(Number(layout.w) || 1));
+        const h = Math.max(1, Math.round(Number(layout.h) || 1));
+        const area = Math.max(1, w * h);
+        widgetEl.classList.toggle('alarm-compact', area <= 2 || h <= 1 || w <= 1);
       } else if (this.isCalculatorWidget(widgetEl)) {
         const widthPx = this.unitsToPixels(layout.w);
         const heightPx = this.unitsToPixels(layout.h);
@@ -5195,15 +6771,35 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!app) return;
         let iconValue = String(app.icon || '').trim();
         let useWebsiteIcon = isUsingWebsiteIcons();
+        const iconSource = String(settings.iconSource || 'default').trim().toLowerCase();
 
-        if (settings.iconSource === 'website') {
+        if (iconSource === 'website') {
           useWebsiteIcon = true;
-        } else if (settings.iconSource === 'custom') {
+        } else if (iconSource === 'custom') {
           useWebsiteIcon = false;
           iconValue = String(settings.customIcon || '').trim() || iconValue;
+        } else if (iconSource === 'text') {
+          useWebsiteIcon = false;
         }
 
-        const iconConfig = getAppIconMarkup({ ...app, icon: iconValue }, useWebsiteIcon);
+        const getAutoText = () => {
+          const name = String(app.name || '').trim();
+          const parts = name.split(/\s+/).filter(Boolean);
+          if (parts.length >= 2) return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+          if (name.length >= 2) return name.slice(0, 2).toUpperCase();
+          return (name.slice(0, 1) || 'A').toUpperCase();
+        };
+
+        let iconConfig = getAppIconMarkup({ ...app, icon: iconValue }, useWebsiteIcon);
+        if (iconSource === 'text') {
+          const raw = String(settings.iconText || '').trim();
+          const chosen = raw || getAutoText();
+          const safe = this.escapeAiHtml(Array.from(chosen).slice(0, 4).join(''));
+          iconConfig = {
+            markup: `<span class="apps-text-icon" aria-hidden="true">${safe}</span>`,
+            fallback: `<span class="apps-text-icon" aria-hidden="true">${safe}</span>`,
+          };
+        }
         const iconWrap = widgetEl.querySelector('.apps-icon');
         if (iconWrap) {
           iconWrap.innerHTML = iconConfig.markup;
@@ -5271,6 +6867,13 @@ document.addEventListener('DOMContentLoaded', () => {
           const fontScale = Math.max(0.8, Math.min(1.6, Number(settings.fontSize) || 1));
           input.style.fontSize = `${fontScale}rem`;
           input.style.color = settings.textColor ? String(settings.textColor) : '';
+
+          const wrapperEl = input.closest('.search-wrapper');
+          if (wrapperEl instanceof HTMLElement) {
+            const raw = String(settings.showEngineSelector || 'global').trim().toLowerCase();
+            wrapperEl.dataset.engineSelectorOverride = (raw === 'on' || raw === 'off') ? raw : 'global';
+            ensureSearchEngineSelectorUi(wrapperEl, input);
+          }
         }
         this.applyWidgetAppearance(widgetEl, settings);
         return;
@@ -5278,11 +6881,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (widgetType === 'time') {
         const valueEl = widgetEl.querySelector('.one-button-time-value');
+        const dateEl = widgetEl.querySelector('.one-button-time-date');
         if (valueEl instanceof HTMLElement) {
           const useAccent = currentSettings.clockColor === true || currentSettings.clockColor === 'true';
           valueEl.style.fontFamily = settings.fontFamily && settings.fontFamily !== 'inherit' ? String(settings.fontFamily) : '';
           valueEl.style.fontSize = Number(settings.fontSize) > 0 ? `${Number(settings.fontSize)}rem` : '';
           valueEl.style.color = settings.color ? String(settings.color) : (useAccent ? 'var(--brand-color)' : '');
+        }
+        if (dateEl instanceof HTMLElement) {
+          const useAccent = currentSettings.clockColor === true || currentSettings.clockColor === 'true';
+          dateEl.style.fontFamily = settings.fontFamily && settings.fontFamily !== 'inherit' ? String(settings.fontFamily) : '';
+          dateEl.style.color = settings.color ? String(settings.color) : (useAccent ? 'var(--brand-color)' : '');
+          dateEl.style.display = settings.showDate === true ? '' : 'none';
         }
         this.applyWidgetAppearance(widgetEl, settings);
         return;
@@ -5344,12 +6954,51 @@ document.addEventListener('DOMContentLoaded', () => {
         const imageUrl = String(settings.imageUrl || '').trim();
         const fit = String(settings.imageFit || 'cover').trim() || 'cover';
         const opacity = Math.max(0.2, Math.min(1, Number(settings.imageOpacity) || 1));
+        const carouselEnabled = settings.carouselEnabled === true;
+
+        const parseList = () => {
+          const raw = String(settings.imageUrls || '').replace(/\r\n/g, '\n');
+          const lines = raw
+            .split('\n')
+            .map((line) => line.split(','))
+            .flat()
+            .map((part) => String(part || '').trim())
+            .filter(Boolean);
+          const deduped = [];
+          const seen = new Set();
+          lines.forEach((u) => {
+            const key = u;
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push(u);
+          });
+          if (imageUrl && !seen.has(imageUrl)) deduped.unshift(imageUrl);
+          return deduped;
+        };
+
+        const list = parseList();
+        const chooseCurrentUrl = () => {
+          if (!carouselEnabled || list.length === 0) return imageUrl;
+          const idxRaw = Number(widgetEl.dataset.carouselIndex);
+          const idx = Number.isFinite(idxRaw) ? Math.max(0, Math.min(list.length - 1, idxRaw)) : 0;
+          widgetEl.dataset.carouselIndex = String(idx);
+          return list[idx] || '';
+        };
+        const activeUrl = chooseCurrentUrl();
 
         if (imageEl instanceof HTMLImageElement) {
           imageEl.style.objectFit = ['cover', 'contain', 'fill'].includes(fit) ? fit : 'cover';
+          imageEl.dataset.userOpacity = String(opacity);
           imageEl.style.opacity = String(opacity);
-          if (imageUrl) {
-            imageEl.src = imageUrl;
+          if (activeUrl) {
+            if (imageEl.src !== activeUrl) {
+              imageEl.style.opacity = '0';
+              imageEl.src = activeUrl;
+              imageEl.addEventListener('load', () => {
+                const nextOpacity = Math.max(0.2, Math.min(1, Number(imageEl.dataset.userOpacity) || opacity));
+                imageEl.style.opacity = String(nextOpacity);
+              }, { once: true });
+            }
             imageEl.style.display = '';
           } else {
             imageEl.removeAttribute('src');
@@ -5357,8 +7006,9 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
         if (emptyEl instanceof HTMLElement) {
-          emptyEl.style.display = imageUrl ? 'none' : '';
+          emptyEl.style.display = activeUrl ? 'none' : '';
         }
+        this.syncImageCarouselTicker(widgetEl, settings, list);
         this.applyWidgetAppearance(widgetEl, settings);
         return;
       }
@@ -5386,17 +7036,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
         widgetEl.style.setProperty('--notes-font-scale', scale.toFixed(2));
 
+        const state = this.getNotesState(widgetId);
+        const activeNote = state.notes.find((note) => note.id === state.activeNoteId) || state.notes[0];
+
         if (titleEl instanceof HTMLElement) {
-          titleEl.textContent = String(settings.title || 'Notes');
+          titleEl.textContent = String(activeNote?.title || settings.title || 'Notes');
         }
         if (editorEl instanceof HTMLElement) {
           const placeholder = String(settings.placeholder || 'Write a note...');
           editorEl.setAttribute('data-placeholder', placeholder);
 
-          const nextHtmlRaw = (settings.html != null && String(settings.html).trim() !== '')
-            ? String(settings.html)
+          const nextHtmlRaw = (activeNote?.html != null && String(activeNote.html).trim() !== '')
+            ? String(activeNote.html)
             : '';
-          const nextText = settings.text == null ? '' : String(settings.text);
+          const nextText = activeNote?.text == null ? '' : String(activeNote.text);
           const nextHtml = nextHtmlRaw
             || (nextText ? `${this.escapeAiHtml(nextText).replace(/\n/g, '<br>')}` : '');
 
@@ -5406,10 +7059,12 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
         if (clearBtn instanceof HTMLButtonElement) {
-          const currentText = editorEl instanceof HTMLElement ? (editorEl.textContent || '') : String(settings.text || '');
+          const currentText = editorEl instanceof HTMLElement ? (editorEl.textContent || '') : String(activeNote?.text || '');
           clearBtn.disabled = !String(currentText || '').trim();
         }
 
+        this.renderNotesHistoryList(widgetEl, state);
+        this.setNotesHistoryOpen(widgetEl, widgetEl.dataset.notesHistoryOpen === 'true');
         this.applyWidgetAppearance(widgetEl, settings);
         return;
       }
@@ -5445,17 +7100,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (widgetType === 'timer') {
         const titleEl = widgetEl.querySelector('.one-button-timer-title');
         const resetBtn = widgetEl.querySelector('.one-button-timer-reset-btn');
-        const inputEl = widgetEl.querySelector('.one-button-timer-input');
         const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
         widgetEl.style.setProperty('--timer-font-scale', scale.toFixed(2));
 
         if (titleEl instanceof HTMLElement) {
-          titleEl.textContent = String(settings.title || 'Timer');
-        }
-
-        if (inputEl instanceof HTMLInputElement && document.activeElement !== inputEl) {
-          const elapsedMs = Math.max(0, Number(settings.elapsedMs) || 0);
-          inputEl.value = this.formatDurationForInput(elapsedMs);
+          titleEl.textContent = String(settings.title || 'Stopwatch');
         }
 
         this.renderTimerWidget(widgetEl, settings);
@@ -5472,28 +7121,51 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (widgetType === 'countdown') {
         const titleEl = widgetEl.querySelector('.one-button-countdown-title');
-        const inputEl = widgetEl.querySelector('.one-button-countdown-input');
         const resetBtn = widgetEl.querySelector('.one-button-countdown-reset-btn');
+        const startBtn = widgetEl.querySelector('.one-button-countdown-start-btn');
+        const stopBtn = widgetEl.querySelector('.one-button-countdown-stop-btn');
+        const pickerEl = widgetEl.querySelector('.one-button-countdown-picker');
         const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
         widgetEl.style.setProperty('--countdown-font-scale', scale.toFixed(2));
 
         if (titleEl instanceof HTMLElement) {
-          titleEl.textContent = String(settings.title || 'Countdown');
+          titleEl.textContent = String(settings.title || 'Timer');
         }
 
-        if (inputEl instanceof HTMLInputElement && document.activeElement !== inputEl) {
-          const durationMs = Math.max(0, Number(settings.durationMs) || 0);
-          inputEl.value = this.formatDurationForInput(durationMs);
+        if (pickerEl instanceof HTMLElement) {
+          const running = settings.running === true;
+          pickerEl.querySelectorAll('.one-button-countdown-step-btn').forEach((btn) => {
+            if (btn instanceof HTMLButtonElement) btn.disabled = running || this.isEditMode;
+          });
         }
 
         this.renderCountdownWidget(widgetEl, settings);
         this.syncCountdownTicker(widgetEl, settings);
+        this.syncCountdownRingTicker(widgetEl, settings);
 
         if (resetBtn instanceof HTMLButtonElement) {
           const remainingMs = this.getCountdownRemainingMs(settings);
           resetBtn.disabled = remainingMs <= 0 && settings.running !== true;
         }
+        if (startBtn instanceof HTMLButtonElement && settings.running !== true) {
+          const remainingMs = this.getCountdownRemainingMs(settings);
+          const durationMs = Math.max(0, Number(settings.durationMs) || 0);
+          startBtn.disabled = settings.ringing === true || (remainingMs <= 0 && durationMs <= 0);
+        }
+        if (stopBtn instanceof HTMLButtonElement) {
+          stopBtn.disabled = settings.ringing !== true;
+        }
 
+        this.applyWidgetAppearance(widgetEl, settings);
+        return;
+      }
+
+      if (widgetType === 'alarm') {
+        const scale = Math.max(0.75, Math.min(1.6, Number(settings.fontScale) || 1));
+        widgetEl.style.setProperty('--alarm-font-scale', scale.toFixed(2));
+        this.renderAlarmWidget(widgetEl, settings);
+        this.syncAlarmTicker(widgetEl, settings);
+        this.syncAlarmRingTicker(widgetEl, settings);
         this.applyWidgetAppearance(widgetEl, settings);
         return;
       }
@@ -5602,6 +7274,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         if (event.target instanceof Element && event.target.closest('.single-resize-handle')) return;
         if (event.target instanceof Element && event.target.closest('.single-settings-handle')) return;
+        // Allow scrolling inside weather list views while in edit mode.
+        if (event.target instanceof Element && event.target.closest('.weather-hourly-scroll, .weather-forecast-scroll')) return;
         this.startInteraction(event, widgetEl, 'move');
       });
 
@@ -5641,7 +7315,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    syncWidgetLayouts() {
+    syncWidgetLayouts(options = {}) {
+      const persistLayout = options?.persistLayout !== false;
       const rect = this.getContainerRect();
       const widgets = this.getWidgets();
       if (!rect || widgets.length === 0) {
@@ -5651,10 +7326,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const placedLayouts = {};
       let hasChanges = false;
+      const seen = new Set();
+      const nextLayouts = persistLayout ? { ...this.layoutById } : null;
 
       widgets.forEach((widgetEl) => {
         const id = String(widgetEl.dataset.id || '').trim();
         if (!id) return;
+        seen.add(id);
 
         const type = this.inferWidgetType(widgetEl);
         if (type) {
@@ -5666,17 +7344,22 @@ document.addEventListener('DOMContentLoaded', () => {
         layout = this.sanitizeLayout(layout, rect);
         layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
 
-        if (this.hasCollision(id, layout, placedLayouts)) {
+        const hadCollision = this.hasCollision(id, layout, placedLayouts);
+        if (hadCollision) {
           const resolved = this.resolveCollision(id, layout, rect, placedLayouts) || fallback;
           layout = resolved;
-          hasChanges = true;
+          if (persistLayout) {
+            hasChanges = true;
+            if (nextLayouts) nextLayouts[id] = layout;
+          }
         }
 
         layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
 
-        if (!this.layoutById[id]) {
+        if (persistLayout && !this.layoutById[id]) {
           // New widgets are auto-placed on the nearest free slot.
           hasChanges = true;
+          if (nextLayouts) nextLayouts[id] = layout;
         }
 
         placedLayouts[id] = layout;
@@ -5684,20 +7367,25 @@ document.addEventListener('DOMContentLoaded', () => {
         this.bindWidgetEvents(widgetEl);
       });
 
-      if (Object.keys(this.layoutById).length !== Object.keys(placedLayouts).length) {
-        hasChanges = true;
-      }
+      if (persistLayout && nextLayouts) {
+        Object.keys(nextLayouts).forEach((existingId) => {
+          if (!seen.has(existingId)) {
+            delete nextLayouts[existingId];
+            hasChanges = true;
+          }
+        });
 
-      this.layoutById = placedLayouts;
-      if (hasChanges) this.saveLayout();
+        this.layoutById = nextLayouts;
+        if (hasChanges) this.saveLayout();
+      }
       this.syncToggleLabel();
     },
 
-    refresh() {
+    refresh(options = {}) {
       if (!ONE_BUTTON_MODE) return;
       requestAnimationFrame(() => {
         this.ensureSearchWidget();
-        this.syncWidgetLayouts();
+        this.syncWidgetLayouts(options);
       });
     },
 
@@ -5787,7 +7475,7 @@ document.addEventListener('DOMContentLoaded', () => {
             h: active.startLayout.h + deltaH,
           },
           rect,
-          { snapPosition: false }
+          { snapPosition: false, snapSize: true }
         );
       } else {
         nextLayout = this.sanitizeLayout(
@@ -5825,7 +7513,10 @@ document.addEventListener('DOMContentLoaded', () => {
       this.upHandler = null;
 
       const baseLayout = rect
-        ? this.sanitizeLayout(active.draftLayout || active.startLayout, rect, { snapPosition: true })
+        ? this.sanitizeLayout(active.draftLayout || active.startLayout, rect, {
+          snapPosition: true,
+          snapSize: active.type === 'resize',
+        })
         : active.startLayout;
       const nextLayouts = { ...this.layoutById };
       let finalLayout = baseLayout;
@@ -6148,14 +7839,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async saveToCloud() {
       try {
+        const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+        const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
+        const widgetsSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
+        const classicApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
+        const classicSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
+        const widgetsApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
+        const widgetsSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+        const widgetSettings = safeParseJson(localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
+        const widgetLayout = safeParseJson(localStorage.getItem(ONE_BUTTON_LAYOUT_KEY) || 'null', {});
+        const designs = loadDashboardDesigns();
+
         const data = {
-          settings: currentSettings,
-          apps: APPS,
-          sites: SITES,
+          version: 2,
+          globalSettings,
+          modes: {
+            classic: {
+              settings: classicSettings,
+              apps: classicApps,
+              sites: classicSites,
+            },
+            widgets: {
+              settings: widgetsSettings,
+              apps: widgetsApps,
+              sites: widgetsSites,
+              widgetSettings,
+              widgetLayout,
+            },
+          },
           chatHistory: AI_Chat.chatHistories,
-          widgetSettings: OneButtonEditor.widgetSettingsById,
-          widgetLayout: OneButtonEditor.layoutById,
-          timestamp: Date.now()
+          designs,
+          timestamp: Date.now(),
         };
         
         const fileContent = JSON.stringify(data);
@@ -6315,6 +8029,19 @@ document.addEventListener('DOMContentLoaded', () => {
         : headerFormat;
       const showSeconds = settings.showSeconds !== false;
       valueEl.textContent = formatTimeForDisplay(dateObj, timeFormat, showSeconds);
+
+      const dateEl = widgetEl.querySelector('.one-button-time-date');
+      if (dateEl instanceof HTMLElement) {
+        if (settings.showDate === true) {
+          const mode = ['long', 'short', 'numeric'].includes(String(settings.dateFormat || 'long'))
+            ? String(settings.dateFormat || 'long')
+            : 'long';
+          dateEl.textContent = formatDateForDisplay(dateObj, mode);
+          dateEl.style.display = '';
+        } else {
+          dateEl.style.display = 'none';
+        }
+      }
     });
 
     document.querySelectorAll('#apps .one-button-date-widget[data-id]').forEach((widgetEl) => {
@@ -6346,7 +8073,8 @@ document.addEventListener('DOMContentLoaded', () => {
       window.open(fullUrl, "_blank");
     } else {
       // Otherwise, treat it as a search term
-      window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, "_blank");
+      const meta = getSearchEngineMeta(currentSettings.searchEngine);
+      window.open(meta.searchUrl(query), "_blank");
     }
     if (sourceInput instanceof HTMLInputElement) {
       sourceInput.value = '';
@@ -6579,10 +8307,363 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<i class="uil ${icon || 'uil-apps'}"></i>`;
   }
 
+  function ensureClassicAppEditModal() {
+    if (document.getElementById('classic-app-edit-modal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'classic-app-edit-modal';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2000;';
+
+    modal.innerHTML = `
+      <div style="width:min(560px, 94vw); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 16px 12px; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px; color:#fff;">Edit App</div>
+            <div style="opacity:0.7; font-size:0.85rem; margin-top:4px; color:#fff;">Name, URL, and icon only.</div>
+          </div>
+          <button type="button" id="classic-app-edit-close" class="settings-icon-btn" aria-label="Close edit dialog"><i class="uil uil-times"></i></button>
+        </div>
+        <div style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            Name
+            <input id="classic-app-edit-name" type="text" class="settings-input" placeholder="e.g. YouTube">
+          </label>
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            URL
+            <input id="classic-app-edit-url" type="text" class="settings-input" placeholder="https://youtube.com">
+          </label>
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            Icon
+            <input id="classic-app-edit-icon" type="text" class="settings-input" placeholder="uil-youtube, https://.../icon.png, or favicon">
+          </label>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:6px;">
+            <button type="button" id="classic-app-edit-cancel" class="settings-btn">Cancel</button>
+            <button type="button" id="classic-app-edit-save" class="settings-btn"><i class="uil uil-check"></i> Save</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) {
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  function openClassicAppEditModal(appId) {
+    ensureClassicAppEditModal();
+    const modal = document.getElementById('classic-app-edit-modal');
+    if (!(modal instanceof HTMLElement)) return;
+
+    const app = APPS.find((item) => String(item?.id || '').trim() === String(appId || '').trim());
+    if (!app) return;
+
+    modal.dataset.appId = String(appId || '');
+    const nameInput = modal.querySelector('#classic-app-edit-name');
+    const urlInput = modal.querySelector('#classic-app-edit-url');
+    const iconInput = modal.querySelector('#classic-app-edit-icon');
+    if (nameInput instanceof HTMLInputElement) nameInput.value = String(app.name || '');
+    if (urlInput instanceof HTMLInputElement) urlInput.value = String(app.url || '');
+    if (iconInput instanceof HTMLInputElement) iconInput.value = String(app.icon || '');
+
+    const close = () => {
+      modal.style.display = 'none';
+      modal.setAttribute('aria-hidden', 'true');
+      delete modal.dataset.appId;
+    };
+
+    const closeBtn = modal.querySelector('#classic-app-edit-close');
+    const cancelBtn = modal.querySelector('#classic-app-edit-cancel');
+    const saveBtn = modal.querySelector('#classic-app-edit-save');
+
+    if (closeBtn instanceof HTMLButtonElement) closeBtn.onclick = close;
+    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.onclick = close;
+
+    if (saveBtn instanceof HTMLButtonElement) {
+      saveBtn.onclick = () => {
+        const id = String(modal.dataset.appId || '').trim();
+        const idx = APPS.findIndex((item) => String(item?.id || '').trim() === id);
+        if (idx < 0) return close();
+
+        const nextName = nameInput instanceof HTMLInputElement ? nameInput.value.trim() : '';
+        const nextUrlRaw = urlInput instanceof HTMLInputElement ? urlInput.value.trim() : '';
+        const nextUrl = normalizeDashboardUrl(nextUrlRaw);
+        if (!nextUrl) {
+          alert('Please enter a valid URL.');
+          return;
+        }
+        const nextIcon = iconInput instanceof HTMLInputElement ? iconInput.value.trim() : '';
+
+        APPS[idx] = { ...APPS[idx], name: nextName || APPS[idx].name, url: nextUrl, icon: nextIcon || APPS[idx].icon };
+        saveLinks();
+        rerenderAllLinks();
+        close();
+      };
+    }
+
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+    if (nameInput instanceof HTMLInputElement) {
+      nameInput.focus();
+      nameInput.select();
+    }
+  }
+
+  function ensureClassicSiteEditModal() {
+    if (document.getElementById('classic-site-edit-modal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'classic-site-edit-modal';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2000;';
+
+    modal.innerHTML = `
+      <div style="width:min(560px, 94vw); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 16px 12px; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px; color:#fff;">Edit Website</div>
+            <div style="opacity:0.7; font-size:0.85rem; margin-top:4px; color:#fff;">Name and URL only.</div>
+          </div>
+          <button type="button" id="classic-site-edit-close" class="settings-icon-btn" aria-label="Close edit dialog"><i class="uil uil-times"></i></button>
+        </div>
+        <div style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            Name
+            <input id="classic-site-edit-name" type="text" class="settings-input" placeholder="e.g. My Portfolio">
+          </label>
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            URL
+            <input id="classic-site-edit-url" type="text" class="settings-input" placeholder="https://example.com">
+          </label>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:6px;">
+            <button type="button" id="classic-site-edit-cancel" class="settings-btn">Cancel</button>
+            <button type="button" id="classic-site-edit-save" class="settings-btn"><i class="uil uil-check"></i> Save</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) {
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  function openClassicSiteEditModal(siteIndex) {
+    ensureClassicSiteEditModal();
+    const modal = document.getElementById('classic-site-edit-modal');
+    if (!(modal instanceof HTMLElement)) return;
+
+    const idx = Number(siteIndex);
+    if (!Number.isFinite(idx) || idx < 0) return;
+    const site = Array.isArray(SITES) ? SITES[idx] : null;
+    if (!site) return;
+
+    modal.dataset.siteIndex = String(idx);
+    const nameInput = modal.querySelector('#classic-site-edit-name');
+    const urlInput = modal.querySelector('#classic-site-edit-url');
+    if (nameInput instanceof HTMLInputElement) nameInput.value = String(site.name || '');
+    if (urlInput instanceof HTMLInputElement) urlInput.value = String(site.url || '');
+
+    const close = () => {
+      modal.style.display = 'none';
+      modal.setAttribute('aria-hidden', 'true');
+      delete modal.dataset.siteIndex;
+    };
+
+    const closeBtn = modal.querySelector('#classic-site-edit-close');
+    const cancelBtn = modal.querySelector('#classic-site-edit-cancel');
+    const saveBtn = modal.querySelector('#classic-site-edit-save');
+
+    if (closeBtn instanceof HTMLButtonElement) closeBtn.onclick = close;
+    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.onclick = close;
+
+    if (saveBtn instanceof HTMLButtonElement) {
+      saveBtn.onclick = () => {
+        const siteIndex = Number(modal.dataset.siteIndex);
+        if (!Number.isFinite(siteIndex) || siteIndex < 0) return;
+        if (!Array.isArray(SITES) || !SITES[siteIndex]) return;
+
+        const nextName = nameInput instanceof HTMLInputElement ? nameInput.value.trim() : '';
+        const nextUrlRaw = urlInput instanceof HTMLInputElement ? urlInput.value.trim() : '';
+        const nextUrl = normalizeDashboardUrl(nextUrlRaw);
+        if (!nextUrl) {
+          alert('Please enter a valid URL.');
+          return;
+        }
+
+        SITES[siteIndex] = {
+          ...SITES[siteIndex],
+          name: nextName || String(SITES[siteIndex].name || '').trim() || 'Website',
+          url: nextUrl,
+        };
+        saveLinks();
+        generateSites();
+        close();
+      };
+    }
+
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+    if (nameInput instanceof HTMLInputElement) {
+      nameInput.focus();
+      nameInput.select();
+    }
+  }
+
+  function ensureClassicAppCreateModal() {
+    if (document.getElementById('classic-app-create-modal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'classic-app-create-modal';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2000;';
+
+    modal.innerHTML = `
+      <div style="width:min(560px, 94vw); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 16px 12px; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px; color:#fff;">Add App</div>
+            <div style="opacity:0.7; font-size:0.85rem; margin-top:4px; color:#fff;">Create a new app button.</div>
+          </div>
+          <button type="button" id="classic-app-create-close" class="settings-icon-btn" aria-label="Close add dialog"><i class="uil uil-times"></i></button>
+        </div>
+        <div style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            Name
+            <input id="classic-app-create-name" type="text" class="settings-input" placeholder="e.g. YouTube">
+          </label>
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            URL
+            <input id="classic-app-create-url" type="text" class="settings-input" placeholder="https://youtube.com">
+          </label>
+          <label style="display:flex; flex-direction:column; gap:6px; color:#fff; font-size:0.9rem;">
+            Icon
+            <input id="classic-app-create-icon" type="text" class="settings-input" placeholder="uil-youtube, https://.../icon.png, or favicon">
+          </label>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:6px;">
+            <button type="button" id="classic-app-create-cancel" class="settings-btn">Cancel</button>
+            <button type="button" id="classic-app-create-save" class="settings-btn"><i class="uil uil-plus" aria-hidden="true"></i> Add</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) {
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  function openClassicAppCreateModal() {
+    ensureClassicAppCreateModal();
+    const modal = document.getElementById('classic-app-create-modal');
+    if (!(modal instanceof HTMLElement)) return;
+
+    const nameInput = modal.querySelector('#classic-app-create-name');
+    const urlInput = modal.querySelector('#classic-app-create-url');
+    const iconInput = modal.querySelector('#classic-app-create-icon');
+    if (nameInput instanceof HTMLInputElement) nameInput.value = '';
+    if (urlInput instanceof HTMLInputElement) urlInput.value = '';
+    if (iconInput instanceof HTMLInputElement) iconInput.value = '';
+
+    const close = () => {
+      modal.style.display = 'none';
+      modal.setAttribute('aria-hidden', 'true');
+    };
+
+    const closeBtn = modal.querySelector('#classic-app-create-close');
+    const cancelBtn = modal.querySelector('#classic-app-create-cancel');
+    const saveBtn = modal.querySelector('#classic-app-create-save');
+
+    if (closeBtn instanceof HTMLButtonElement) closeBtn.onclick = close;
+    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.onclick = close;
+
+    if (saveBtn instanceof HTMLButtonElement) {
+      saveBtn.onclick = () => {
+        const name = nameInput instanceof HTMLInputElement ? nameInput.value.trim() : '';
+        const urlRaw = urlInput instanceof HTMLInputElement ? urlInput.value.trim() : '';
+        const url = normalizeDashboardUrl(urlRaw);
+        const icon = (iconInput instanceof HTMLInputElement ? iconInput.value.trim() : '') || 'uil-apps';
+
+        if (!name || !url) {
+          alert('Please fill in name and URL for the new app.');
+          return;
+        }
+
+        const id = `app-${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 8)}`;
+        APPS.push({ id, name, url, icon });
+        saveLinks();
+        rerenderAllLinks();
+        close();
+      };
+    }
+
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+    if (nameInput instanceof HTMLInputElement) {
+      nameInput.focus();
+      nameInput.select();
+    }
+  }
+
+  function clearClassicAppsDragState() {
+    if (classicAppsDrag?.ghostEl instanceof HTMLElement) classicAppsDrag.ghostEl.remove();
+    if (classicAppsDrag?.indicatorEl instanceof HTMLElement) classicAppsDrag.indicatorEl.remove();
+    classicAppsDrag = null;
+  }
+
+  function getClassicAppsDropTarget(clientX, clientY) {
+    if (!appsLoop) return null;
+    const rect = appsLoop.getBoundingClientRect();
+    const cols = 4;
+    const style = getComputedStyle(appsLoop);
+    const colGap = Number.parseFloat(style.columnGap || style.gap || '20') || 20;
+    const rowGap = Number.parseFloat(style.rowGap || style.gap || '20') || 20;
+    const tileEl = appsLoop.querySelector('.apps-item');
+    const tileH = tileEl instanceof HTMLElement ? tileEl.getBoundingClientRect().height : 140;
+
+    const contentW = Math.max(1, rect.width);
+    const tileW = Math.max(40, (contentW - (colGap * (cols - 1))) / cols);
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const col = Math.max(0, Math.min(cols - 1, Math.floor(x / (tileW + colGap))));
+    const row = Math.max(0, Math.floor(y / (tileH + rowGap)));
+    let index = (row * cols) + col;
+    const maxIndex = Math.max(0, (Array.isArray(APPS) ? APPS.length : 0) - 1);
+    if (!Number.isFinite(index)) index = 0;
+    index = Math.max(0, Math.min(maxIndex, index));
+
+    return {
+      index,
+      col,
+      row,
+      tileW,
+      tileH,
+      colGap,
+      rowGap,
+    };
+  }
+
   function generateApps() {
     if (!appsLoop) return;
     appsLoop.innerHTML = '';
-    const appsToRender = Array.isArray(APPS) && APPS.length ? APPS : [ONE_BUTTON_DEFAULT_APP];
+    const appsToRender = Array.isArray(APPS) && APPS.length
+      ? APPS
+      : (!ONE_BUTTON_MODE ? [ONE_BUTTON_DEFAULT_APP] : []);
     const useWebsiteIcons = isUsingWebsiteIcons();
 
     appsToRender.forEach(app => {
@@ -6628,8 +8709,152 @@ document.addEventListener('DOMContentLoaded', () => {
         appLink.appendChild(settingsHandle);
       }
 
+      const canClassicEdit = !ONE_BUTTON_MODE
+        && classicAppsEditMode === true
+        && Array.isArray(APPS)
+        && APPS.length > 0
+        && app
+        && app.id != null;
+
+      if (canClassicEdit) {
+        appLink.addEventListener('click', (event) => event.preventDefault());
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'classic-app-settings-btn';
+        editBtn.title = 'Edit app';
+        editBtn.setAttribute('aria-label', `Edit ${app.name || 'app'}`);
+        editBtn.innerHTML = '<i class="uil uil-cog" aria-hidden="true"></i>';
+        editBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openClassicAppEditModal(app.id);
+        });
+        appLink.appendChild(editBtn);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'classic-app-delete-btn';
+        deleteBtn.title = `Remove ${app.name || 'app'}`;
+        deleteBtn.setAttribute('aria-label', `Remove ${app.name || 'app'}`);
+        deleteBtn.innerHTML = '<i class="uil uil-trash-alt" aria-hidden="true"></i>';
+        deleteBtn.disabled = Array.isArray(APPS) && APPS.length <= 1;
+        deleteBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!Array.isArray(APPS) || APPS.length <= 1) {
+            alert('You must keep at least one app shortcut.');
+            return;
+          }
+          const label = String(app.name || 'App').trim() || 'App';
+          if (!confirm(`Remove "${label}"?`)) return;
+          const idx = APPS.findIndex((it) => String(it?.id || '').trim() === String(app.id || '').trim());
+          if (idx < 0) return;
+          APPS.splice(idx, 1);
+          saveLinks();
+          generateApps();
+        });
+        appLink.appendChild(deleteBtn);
+
+        appLink.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          if (event.target instanceof Element && event.target.closest('.classic-app-settings-btn')) return;
+          if (event.target instanceof Element && event.target.closest('.classic-app-delete-btn')) return;
+          if (classicAppsDrag) return;
+
+          event.preventDefault();
+
+          const ghost = appLink.cloneNode(true);
+          if (ghost instanceof HTMLElement) {
+            ghost.classList.add('classic-app-drag-ghost');
+            ghost.querySelectorAll('button').forEach((btn) => btn.remove());
+            document.body.appendChild(ghost);
+          }
+
+          const indicator = document.createElement('div');
+          indicator.className = 'classic-app-drop-indicator';
+          appsLoop.appendChild(indicator);
+
+          classicAppsDrag = {
+            appId: String(app.id),
+            pointerId: event.pointerId,
+            ghostEl: ghost instanceof HTMLElement ? ghost : null,
+            indicatorEl: indicator,
+            lastIndex: -1,
+          };
+
+          const move = (e) => {
+            if (!classicAppsDrag) return;
+            if (e.cancelable) e.preventDefault();
+            if (classicAppsDrag.ghostEl) {
+              classicAppsDrag.ghostEl.style.left = `${e.clientX}px`;
+              classicAppsDrag.ghostEl.style.top = `${e.clientY}px`;
+            }
+
+            const target = getClassicAppsDropTarget(e.clientX, e.clientY);
+            if (!target || !(classicAppsDrag.indicatorEl instanceof HTMLElement)) return;
+            const rect = appsLoop.getBoundingClientRect();
+            const left = (target.col * (target.tileW + target.colGap));
+            const top = (target.row * (target.tileH + target.rowGap));
+            classicAppsDrag.indicatorEl.style.left = `${Math.max(0, left)}px`;
+            classicAppsDrag.indicatorEl.style.top = `${Math.max(0, top)}px`;
+            classicAppsDrag.indicatorEl.style.width = `${Math.max(20, target.tileW)}px`;
+            classicAppsDrag.indicatorEl.style.height = `${Math.max(20, target.tileH)}px`;
+            classicAppsDrag.lastIndex = target.index;
+          };
+
+          const finish = (e) => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', finish);
+            window.removeEventListener('pointercancel', finish);
+
+            const dragState = classicAppsDrag;
+            clearClassicAppsDragState();
+
+            if (!dragState) return;
+            const dropIndex = Number.isFinite(Number(dragState.lastIndex)) && dragState.lastIndex >= 0
+              ? Number(dragState.lastIndex)
+              : null;
+            if (dropIndex == null) return;
+
+            if (!Array.isArray(APPS) || APPS.length === 0) return;
+            const fromIndex = APPS.findIndex((it) => String(it?.id || '').trim() === String(dragState.appId || '').trim());
+            if (fromIndex < 0) return;
+            const boundedTo = Math.max(0, Math.min(APPS.length - 1, dropIndex));
+            if (boundedTo === fromIndex) return;
+
+            const [moved] = APPS.splice(fromIndex, 1);
+            APPS.splice(boundedTo, 0, moved);
+            saveLinks();
+            generateApps();
+          };
+
+          window.addEventListener('pointermove', move, { passive: false });
+          window.addEventListener('pointerup', finish, { passive: false });
+          window.addEventListener('pointercancel', finish, { passive: false });
+          move(event);
+        });
+      }
+
       appsLoop.appendChild(appLink);
     });
+
+    if (!ONE_BUTTON_MODE && classicAppsEditMode === true) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'apps-item apps-item--add';
+      addBtn.title = 'Add app';
+      addBtn.setAttribute('aria-label', 'Add app');
+      addBtn.innerHTML = `
+        <div class="apps-icon"><i class="uil uil-plus" aria-hidden="true"></i></div>
+        <div class="apps-text"><span>Add</span></div>
+      `;
+      addBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        openClassicAppCreateModal();
+      });
+      appsLoop.appendChild(addBtn);
+    }
 
     if (ONE_BUTTON_MODE) {
       OneButtonEditor.refresh();
@@ -6640,6 +8865,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!sitesList) return;
     sitesList.innerHTML = '';
     if (ONE_BUTTON_MODE) return;
+
+    const isEditMode = classicSitesEditMode === true;
 
     SITES.forEach(site => {
       const labelRaw = String(site?.name || '').trim();
@@ -6657,7 +8884,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const faviconUrl = getWebsiteFaviconUrl(site?.url);
 
       const siteLink = document.createElement('a');
-      siteLink.className = 'site-item';
+      siteLink.className = 'site-item site-item--pill';
       siteLink.href = site.url;
       siteLink.title = site.url;
       siteLink.target = '_blank';
@@ -6696,47 +8923,139 @@ document.addEventListener('DOMContentLoaded', () => {
 
       siteLink.appendChild(iconWrap);
       siteLink.appendChild(textWrap);
+
+      if (isEditMode) {
+        siteLink.addEventListener('click', (event) => {
+          // Prevent navigation while editing.
+          event.preventDefault();
+        });
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'site-item-edit-btn';
+        editBtn.title = `Edit ${label}`;
+        editBtn.setAttribute('aria-label', `Edit ${label}`);
+        editBtn.innerHTML = '<i class="uil uil-pen" aria-hidden="true"></i>';
+        editBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const idx = SITES.findIndex((s) => String(s?.url || '') === String(site?.url || ''));
+          const fallbackIdx = idx >= 0 ? idx : SITES.indexOf(site);
+          if (fallbackIdx < 0) return;
+          openClassicSiteEditModal(fallbackIdx);
+        });
+        siteLink.appendChild(editBtn);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'site-item-delete-btn';
+        deleteBtn.title = `Remove ${label}`;
+        deleteBtn.setAttribute('aria-label', `Remove ${label}`);
+        deleteBtn.innerHTML = '<i class="uil uil-trash-alt" aria-hidden="true"></i>';
+        deleteBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const idx = SITES.findIndex((s) => String(s?.url || '') === String(site?.url || ''));
+          const fallbackIdx = idx >= 0 ? idx : SITES.indexOf(site);
+          if (fallbackIdx < 0) return;
+          if (!confirm(`Remove "${label}"?`)) return;
+          SITES.splice(fallbackIdx, 1);
+          saveLinks();
+          generateSites();
+        });
+        siteLink.appendChild(deleteBtn);
+      }
+
       sitesList.appendChild(siteLink);
     });
+
+    if (isEditMode) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'site-item site-item-add';
+      addBtn.innerHTML = `
+        <div class="site-icon"><i class="uil uil-plus" aria-hidden="true"></i></div>
+        <div class="site-text"><span>Add Website</span></div>
+      `;
+      addBtn.addEventListener('click', async () => {
+        const name = prompt('Website name (optional):', '') ?? null;
+        const urlRaw = prompt('Website URL (required):', 'https://') ?? null;
+        if (urlRaw == null) return;
+        const normalized = normalizeDashboardUrl(urlRaw);
+        if (!normalized) {
+          alert('Please enter a valid URL.');
+          return;
+        }
+
+        const exists = SITES.some((s) => String(s?.url || '').trim() === normalized);
+        if (exists) {
+          alert('That website is already on your dashboard.');
+          return;
+        }
+
+        let finalName = String(name || '').trim();
+        if (!finalName) {
+          try {
+            const parsed = new URL(normalized);
+            finalName = parsed.hostname.replace(/^www\./i, '') || 'Website';
+          } catch (e) {
+            finalName = 'Website';
+          }
+        }
+
+        SITES.push({ name: finalName, url: normalized });
+        saveLinks();
+        generateSites();
+      });
+      sitesList.appendChild(addBtn);
+    }
   }
 
   // ------------------------------
   // LINK MANAGEMENT IN SETTINGS
   // ------------------------------
   function renderLinkManagementUI() {
-    appsManagementList.innerHTML = '';
-    APPS.forEach((app, index) => {
-      const item = document.createElement('div');
-      item.className = 'management-item';
-      item.innerHTML = `
-        <div class="management-item-info">
-          <div class="item-name">${app.name}</div>
-          <div class="item-sub">${app.url} | ${app.icon}</div>
-        </div>
-        <div class="management-item-actions">
-          <button onclick="editLink('app', ${index})"><i class="uil uil-pen"></i></button>
-          <button onclick="deleteLink('app', ${index})"><i class="uil uil-trash-alt"></i></button>
-        </div>
-      `;
-      appsManagementList.appendChild(item);
-    });
+    const hasAppsList = appsManagementList instanceof HTMLElement;
+    const hasSitesList = sitesManagementList instanceof HTMLElement;
+    if (!hasAppsList && !hasSitesList) return;
 
-    sitesManagementList.innerHTML = '';
-    SITES.forEach((site, index) => {
-      const item = document.createElement('div');
-      item.className = 'management-item';
-      item.innerHTML = `
-        <div class="management-item-info">
-          <div class="item-name">${site.name}</div>
-          <div class="item-sub">${site.url}</div>
-        </div>
-        <div class="management-item-actions">
-          <button onclick="editLink('site', ${index})"><i class="uil uil-pen"></i></button>
-          <button onclick="deleteLink('site', ${index})"><i class="uil uil-trash-alt"></i></button>
-        </div>
-      `;
-      sitesManagementList.appendChild(item);
-    });
+    if (hasAppsList) {
+      appsManagementList.innerHTML = '';
+      APPS.forEach((app, index) => {
+        const item = document.createElement('div');
+        item.className = 'management-item';
+        item.innerHTML = `
+          <div class="management-item-info">
+            <div class="item-name">${app.name}</div>
+            <div class="item-sub">${app.url} | ${app.icon}</div>
+          </div>
+          <div class="management-item-actions">
+            <button onclick="editLink('app', ${index})"><i class="uil uil-pen"></i></button>
+            <button onclick="deleteLink('app', ${index})"><i class="uil uil-trash-alt"></i></button>
+          </div>
+        `;
+        appsManagementList.appendChild(item);
+      });
+    }
+
+    if (hasSitesList) {
+      sitesManagementList.innerHTML = '';
+      SITES.forEach((site, index) => {
+        const item = document.createElement('div');
+        item.className = 'management-item';
+        item.innerHTML = `
+          <div class="management-item-info">
+            <div class="item-name">${site.name}</div>
+            <div class="item-sub">${site.url}</div>
+          </div>
+          <div class="management-item-actions">
+            <button onclick="editLink('site', ${index})"><i class="uil uil-pen"></i></button>
+            <button onclick="deleteLink('site', ${index})"><i class="uil uil-trash-alt"></i></button>
+          </div>
+        `;
+        sitesManagementList.appendChild(item);
+      });
+    }
   }
 
   window.deleteLink = (type, index) => {
@@ -6864,10 +9183,11 @@ document.addEventListener('DOMContentLoaded', () => {
     return `app-${slug || (index + 1)}`;
   }
 
-  function normalizeApps(rawApps) {
+  function normalizeApps(rawApps, options = {}) {
     const list = Array.isArray(rawApps) ? rawApps : [];
     const seenIds = new Set();
     const normalized = [];
+    const allowEmpty = options?.allowEmpty === true;
 
     list.forEach((app, index) => {
       if (!app || typeof app !== 'object') return;
@@ -6888,7 +9208,7 @@ document.addEventListener('DOMContentLoaded', () => {
       normalized.push({ id: uniqueId, name, url, icon });
     });
 
-    if (normalized.length === 0) {
+    if (!allowEmpty && normalized.length === 0) {
       normalized.push({ ...ONE_BUTTON_DEFAULT_APP });
     }
 
@@ -6911,38 +9231,902 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function saveLinks() {
-    localStorage.setItem('dashboard_apps', JSON.stringify(APPS));
-    localStorage.setItem('dashboard_sites', JSON.stringify(SITES));
+    const mode = getModeToken();
+    localStorage.setItem(STORAGE_KEYS.MODE_APPS[mode], JSON.stringify(APPS));
+    localStorage.setItem(STORAGE_KEYS.MODE_SITES[mode], JSON.stringify(SITES));
     CloudManager.scheduleSave();
   }
 
   function loadLinks() {
     let parsedApps = null;
     let parsedSites = null;
+    const mode = getModeToken();
 
     try {
-      parsedApps = JSON.parse(localStorage.getItem('dashboard_apps') || 'null');
+      parsedApps = JSON.parse(localStorage.getItem(STORAGE_KEYS.MODE_APPS[mode]) || 'null');
     } catch (error) {
       parsedApps = null;
     }
 
     try {
-      parsedSites = JSON.parse(localStorage.getItem('dashboard_sites') || 'null');
+      parsedSites = JSON.parse(localStorage.getItem(STORAGE_KEYS.MODE_SITES[mode]) || 'null');
     } catch (error) {
       parsedSites = null;
     }
 
-    APPS = normalizeApps(parsedApps || DEFAULTS.APPS);
+    const baseApps = parsedApps == null ? DEFAULTS.APPS : parsedApps;
+    APPS = normalizeApps(baseApps, { allowEmpty: ONE_BUTTON_MODE });
     SITES = normalizeSites(parsedSites || DEFAULTS.SITES);
-
-    if (ONE_BUTTON_MODE && APPS.length === 0) {
-      APPS = [{ ...ONE_BUTTON_DEFAULT_APP }];
-    }
   }
 
   // ------------------------------
   // SETTINGS PANEL
   // ------------------------------
+
+  const DASHBOARD_DESIGNS_KEY = 'dashboard_designs_v1';
+
+  function sanitizeDashboardDesignList(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((item) => item && typeof item === 'object' && item.id && item.name && item.data)
+      .map((item) => {
+        const includesRaw = item.includes && typeof item.includes === 'object' ? item.includes : {};
+        return {
+          id: String(item.id),
+          name: String(item.name),
+          createdAt: item.createdAt || new Date().toISOString(),
+          updatedAt: item.updatedAt || item.createdAt || new Date().toISOString(),
+          includes: {
+            links: includesRaw.links !== false,
+            widgets: includesRaw.widgets !== false,
+          },
+          data: item.data,
+          preview: String(item.preview || ''),
+        };
+      });
+  }
+
+  function loadDashboardDesigns() {
+    try {
+      const raw = localStorage.getItem(DASHBOARD_DESIGNS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return sanitizeDashboardDesignList(parsed);
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function saveDashboardDesigns(list) {
+    const sanitized = sanitizeDashboardDesignList(list);
+    try {
+      localStorage.setItem(DASHBOARD_DESIGNS_KEY, JSON.stringify(sanitized));
+    } catch (error) {
+      // Likely quota exceeded. Retry without previews to reduce size.
+      try {
+        const trimmed = sanitized.map((d) => ({ ...d, preview: '' }));
+        localStorage.setItem(DASHBOARD_DESIGNS_KEY, JSON.stringify(trimmed));
+        if (typeof CloudManager !== 'undefined' && CloudManager && typeof CloudManager.scheduleSave === 'function') {
+          CloudManager.scheduleSave();
+        }
+        return { ok: false, degraded: true, error };
+      } catch (error2) {
+        return { ok: false, degraded: false, error: error2 || error };
+      }
+    }
+
+    if (typeof CloudManager !== 'undefined' && CloudManager && typeof CloudManager.scheduleSave === 'function') {
+      CloudManager.scheduleSave();
+    }
+    return { ok: true, degraded: false, error: null };
+  }
+
+  function normalizeDesignMode(value) {
+    return normalizeDashboardMode(value || CONFIG.DEFAULT_SETTINGS.dashboardMode);
+  }
+
+  function getDesignModeBadge(design) {
+    const mode = normalizeDesignMode(design?.data?.settings?.dashboardMode);
+    return mode === 'classic'
+      ? { text: 'Basic', className: 'design-badge--basic' }
+      : { text: 'Advanced', className: 'design-badge--advanced' };
+  }
+
+  function escapeSvgText(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function svgToDataUrl(svg) {
+    const encoded = encodeURIComponent(String(svg || ''))
+      .replace(/%0A/g, '')
+      .replace(/%20/g, ' ')
+      .replace(/%3D/g, '=')
+      .replace(/%3A/g, ':')
+      .replace(/%2F/g, '/')
+      .replace(/%2C/g, ',')
+      .replace(/%3B/g, ';');
+    return `data:image/svg+xml;charset=utf-8,${encoded}`;
+  }
+
+  function getWidgetTypeForPreview(widgetId, widgetSettings = null) {
+    const id = String(widgetId || '').trim();
+    if (!id) return 'unknown';
+    try {
+      if (OneButtonEditor && typeof OneButtonEditor.getWidgetTypeById === 'function') {
+        const t = String(OneButtonEditor.getWidgetTypeById(id) || '').trim();
+        if (t) return t;
+      }
+    } catch (e) { /* ignore */ }
+
+    if (id.startsWith('app-')) return 'app';
+    if (id.includes('weather')) return 'weather';
+    if (id.includes('calendar')) return 'calendar';
+    if (id.includes('search')) return 'search';
+    if (id.includes('ai')) return 'ai';
+    if (id.includes('notes')) return 'notes';
+    if (id.includes('todo')) return 'todo';
+    if (id.includes('timer')) return 'timer';
+    if (id.includes('countdown')) return 'countdown';
+    if (id.includes('calc')) return 'calculator';
+    if (id.includes('analog')) return 'analog';
+    if (id.includes('date')) return 'date';
+    if (id.includes('time')) return 'time';
+
+    const view = String(widgetSettings?.view || '').toLowerCase();
+    if (view === 'forecast' || view === 'hourly' || view === 'summary') return 'weather';
+
+    return 'unknown';
+  }
+
+  function buildDesignPreviewDataUrl(design) {
+    const W = 320;
+    const H = 180;
+    const pad = 14;
+
+    const mode = normalizeDesignMode(design?.data?.settings?.dashboardMode);
+    const widgetLayout = design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object' ? design.data.widgetLayout : null;
+    const widgetSettingsById = design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object' ? design.data.widgetSettings : {};
+    const apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
+    const sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
+
+    const bg = '#0b0b0f';
+    const grid = 'rgba(255,255,255,0.06)';
+    const border = 'rgba(255,255,255,0.14)';
+    const text = 'rgba(255,255,255,0.86)';
+    const sub = 'rgba(255,255,255,0.58)';
+
+    const designBrand = String(design?.data?.settings?.brandColor || currentSettings.brandColor || '#5e81ff').trim() || '#5e81ff';
+    const brand = (alpha) => cssColorToRgba(designBrand, alpha);
+
+    const typeColor = (type) => {
+      switch (type) {
+        case 'search': return brand(0.5);
+        case 'weather': return 'rgba(77,208,225,0.50)';
+        case 'time':
+        case 'date':
+        case 'analog': return 'rgba(186,104,200,0.50)';
+        case 'notes':
+        case 'todo': return 'rgba(129,199,132,0.50)';
+        case 'calendar': return 'rgba(229,115,115,0.50)';
+        case 'ai': return 'rgba(255,183,77,0.50)';
+        case 'app': return 'rgba(255,255,255,0.22)';
+        default: return 'rgba(255,255,255,0.16)';
+      }
+    };
+
+    let shapes = '';
+    let info = '';
+
+    if (mode !== 'classic' && widgetLayout && Object.keys(widgetLayout).length > 0) {
+      const meta = design?.data?.widgetLayoutMeta || {};
+      const stride = Number(meta?.stridePx) || 120;
+      const gap = Number(meta?.gapPx) || 12;
+      const sizePx = (units) => (Math.max(1, Number(units) || 1) * stride) - gap;
+
+      const items = Object.entries(widgetLayout)
+        .map(([id, layout]) => ({
+          id,
+          x: Number(layout?.x) || 0,
+          y: Number(layout?.y) || 0,
+          w: Math.max(1, Number(layout?.w) || 1),
+          h: Math.max(1, Number(layout?.h) || 1),
+        }))
+        .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      items.forEach((item) => {
+        const ww = sizePx(item.w);
+        const hh = sizePx(item.h);
+        minX = Math.min(minX, item.x);
+        minY = Math.min(minY, item.y);
+        maxX = Math.max(maxX, item.x + ww);
+        maxY = Math.max(maxY, item.y + hh);
+      });
+
+      const contentW = Math.max(1, maxX - minX);
+      const contentH = Math.max(1, maxY - minY);
+      const scale = Math.min((W - pad * 2) / contentW, (H - pad * 2) / contentH, 1.4);
+
+      items.forEach((item) => {
+        const ww = sizePx(item.w);
+        const hh = sizePx(item.h);
+        const x = pad + (item.x - minX) * scale;
+        const y = pad + (item.y - minY) * scale;
+        const w = Math.max(8, ww * scale);
+        const h = Math.max(8, hh * scale);
+        const r = Math.max(6, Math.min(16, Math.round(Math.min(w, h) * 0.09)));
+        const type = getWidgetTypeForPreview(item.id, widgetSettingsById?.[item.id]);
+        const fill = typeColor(type);
+        shapes += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${r}" fill="${fill}" stroke="${border}" stroke-width="1"/>`;
+      });
+
+      info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Widgets: ${items.length}</text>`;
+    } else {
+      if (mode === 'classic') {
+        // Classic mode preview: show a search bar + a 4x2 grid of app tiles (closer to the real classic dashboard).
+        const cols = 4;
+        const rows = 2;
+        const maxTiles = cols * rows;
+        const count = Math.min(maxTiles, Math.max(0, apps.length));
+        const showTiles = Math.max(4, Math.min(maxTiles, count || maxTiles));
+
+        const innerW = W - pad * 2;
+        const searchH = 24;
+        const searchY = pad + 30;
+        shapes += `<rect x="${pad}" y="${searchY}" width="${innerW}" height="${searchH}" rx="12" fill="rgba(255,255,255,0.06)" stroke="${border}" stroke-width="1"/>`;
+        shapes += `<circle cx="${pad + 14}" cy="${searchY + searchH / 2}" r="6" fill="${brand(0.55)}"/>`;
+        shapes += `<rect x="${pad + 26}" y="${searchY + 8}" width="${Math.max(40, innerW * 0.48)}" height="8" rx="4" fill="rgba(255,255,255,0.14)"/>`;
+
+        const gap = 8;
+        const gridTop = searchY + searchH + 16;
+        const footerReserve = 26;
+        const gridBottom = H - footerReserve;
+        const gridAvailH = Math.max(1, gridBottom - gridTop);
+        const tileW = Math.floor((innerW - gap * (cols - 1)) / cols);
+        const tileHFromWidth = Math.floor(tileW * 0.86);
+        const tileHFromHeight = Math.floor((gridAvailH - gap * (rows - 1)) / rows);
+        const tileH = Math.max(22, Math.min(tileHFromWidth, tileHFromHeight));
+        const r = Math.max(10, Math.min(16, Math.round(Math.min(tileW, tileH) * 0.16)));
+
+        for (let i = 0; i < showTiles; i += 1) {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const x = pad + col * (tileW + gap);
+          const y = gridTop + row * (tileH + gap);
+          shapes += `<rect x="${x}" y="${y}" width="${tileW}" height="${tileH}" rx="${r}" fill="rgba(255,255,255,0.08)" stroke="${border}" stroke-width="1"/>`;
+
+          const iconR = Math.max(6, Math.min(10, Math.round(Math.min(tileW, tileH) * 0.22)));
+          const iconCx = x + (tileW / 2);
+          const iconCy = y + Math.max(iconR + 7, Math.round(tileH * 0.42));
+          shapes += `<circle cx="${iconCx.toFixed(2)}" cy="${iconCy.toFixed(2)}" r="${iconR}" fill="${brand(0.55)}"/>`;
+
+          const lineW = Math.max(18, Math.round(tileW * 0.62));
+          const lineH = 5;
+          const lineX = x + (tileW - lineW) / 2;
+          const lineY = y + tileH - 10;
+          shapes += `<rect x="${lineX.toFixed(2)}" y="${lineY.toFixed(2)}" width="${lineW}" height="${lineH}" rx="2.5" fill="rgba(255,255,255,0.14)"/>`;
+        }
+
+        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
+      } else {
+        const tiles = Math.min(12, apps.length || 8);
+        const cols = 6;
+        const tile = 22;
+        const gap = 8;
+        const startX = pad;
+        const startY = pad + 18;
+
+        for (let i = 0; i < tiles; i += 1) {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const x = startX + col * (tile + gap);
+          const y = startY + row * (tile + gap);
+          const label = String(apps[i]?.name || '').trim().slice(0, 1).toUpperCase() || '';
+          shapes += `<rect x="${x}" y="${y}" width="${tile}" height="${tile}" rx="7" fill="rgba(255,255,255,0.10)" stroke="${border}" stroke-width="1"/>`;
+          if (label) {
+            shapes += `<text x="${x + tile / 2}" y="${y + tile / 2 + 4}" fill="${text}" font-size="12" font-weight="700" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${escapeSvgText(label)}</text>`;
+          }
+        }
+
+        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
+      }
+    }
+
+    const badge = getDesignModeBadge(design);
+    const badgeFill = badge.text === 'Advanced' ? brand(0.22) : 'rgba(255,255,255,0.12)';
+    const badgeStroke = badge.text === 'Advanced' ? brand(0.42) : 'rgba(255,255,255,0.16)';
+
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="${bg}"/>
+            <stop offset="1" stop-color="#111118"/>
+          </linearGradient>
+        </defs>
+        <rect width="${W}" height="${H}" rx="18" fill="url(#bg)"/>
+        <rect x="${pad - 1}" y="${pad - 1}" width="${W - (pad - 1) * 2}" height="${H - (pad - 1) * 2}" rx="16" fill="none" stroke="${grid}" stroke-width="1"/>
+        <g transform="translate(${W - pad - 24}, ${pad})">
+          <rect width="24" height="22" rx="11" fill="${badgeFill}" stroke="${badgeStroke}" stroke-width="1"/>
+        </g>
+        ${shapes}
+      </svg>
+    `;
+
+    return svgToDataUrl(svg);
+  }
+
+  function buildDesignSnapshot({ includeLinks = true, includeWidgets = true } = {}) {
+    const nowIso = new Date().toISOString();
+    const settingsSnapshot = { ...currentSettings };
+    // Never store sensitive keys or large libraries inside a design snapshot.
+    delete settingsSnapshot.geminiApiKey;
+    delete settingsSnapshot.customBackgrounds;
+
+    const data = {
+      settings: settingsSnapshot,
+    };
+
+    if (includeLinks) {
+      data.apps = Array.isArray(APPS) ? APPS.map((app) => ({ ...app })) : [];
+      data.sites = Array.isArray(SITES) ? SITES.map((site) => ({ ...site })) : [];
+    }
+
+    if (includeWidgets) {
+      data.widgetSettings = OneButtonEditor?.widgetSettingsById ? JSON.parse(JSON.stringify(OneButtonEditor.widgetSettingsById)) : {};
+      data.widgetLayout = OneButtonEditor?.layoutById ? JSON.parse(JSON.stringify(OneButtonEditor.layoutById)) : {};
+      data.widgetLayoutMeta = OneButtonEditor
+        ? { stridePx: Number(OneButtonEditor.snapStridePx) || 0, gapPx: Number(OneButtonEditor.snapGapPx) || 0 }
+        : { stridePx: 0, gapPx: 0 };
+    }
+
+    return {
+      id: `design-${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 8)}`,
+      name: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      includes: { links: !!includeLinks, widgets: !!includeWidgets },
+      data,
+      preview: '',
+    };
+  }
+
+  function renderDesignsUI() {
+    if (!(designsListEl instanceof HTMLElement)) return;
+
+    const designs = loadDashboardDesigns()
+      .slice()
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+    if (designs.length === 0) {
+      designsListEl.innerHTML = `<div class="design-empty">No designs yet. Save your current dashboard as a design above.</div>`;
+      return;
+    }
+
+    const formatUpdated = (iso) => {
+      const d = iso ? new Date(iso) : null;
+      if (!(d instanceof Date) || Number.isNaN(d.getTime())) return 'Saved';
+      return `Saved ${d.toLocaleString()}`;
+    };
+
+    designsListEl.innerHTML = '';
+    designs.forEach((design) => {
+      const row = document.createElement('div');
+      row.className = 'design-item';
+      row.dataset.designId = design.id;
+
+      const left = document.createElement('div');
+      left.className = 'design-item-left';
+      const badge = getDesignModeBadge(design);
+      const includesLinks = design?.includes?.links !== false;
+      const includesWidgets = design?.includes?.widgets !== false;
+      const includesLabel = [
+        includesLinks ? 'Links' : null,
+        includesWidgets ? 'Widgets' : null,
+      ].filter(Boolean).join(' + ') || 'Settings only';
+      const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
+      left.innerHTML = `
+        <div class="design-preview" aria-hidden="true">
+          <img src="${previewUrl}" alt="">
+        </div>
+        <div class="design-item-text">
+          <div class="design-item-top">
+            <div class="design-item-name">${String(design.name || 'Untitled')}</div>
+            <span class="design-badge ${badge.className}">${badge.text}</span>
+          </div>
+          <div class="design-item-meta">${formatUpdated(design.updatedAt)} • ${includesLabel}</div>
+        </div>
+      `;
+
+      const actions = document.createElement('div');
+      actions.className = 'design-item-actions';
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'settings-btn';
+      applyBtn.innerHTML = '<i class="uil uil-check"></i> Apply';
+
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.className = 'settings-btn';
+      renameBtn.innerHTML = '<i class="uil uil-edit"></i>';
+      renameBtn.title = 'Rename';
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'settings-btn danger-btn';
+      deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
+      deleteBtn.title = 'Delete';
+
+      actions.appendChild(applyBtn);
+      actions.appendChild(renameBtn);
+      actions.appendChild(deleteBtn);
+
+      row.appendChild(left);
+      row.appendChild(actions);
+      designsListEl.appendChild(row);
+
+      applyBtn.addEventListener('click', () => {
+        const currentMode = normalizeDashboardMode(currentSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode);
+        const nextMode = normalizeDashboardMode(design?.data?.settings?.dashboardMode || currentMode);
+        const needsReload = nextMode !== currentMode;
+        const includesLinks = design?.includes?.links !== false;
+        const includesWidgets = design?.includes?.widgets !== false;
+
+        const targetLabel = nextMode === 'classic' ? 'Basic (Classic)' : 'Advanced (Widgets)';
+        const targetStorageLabel = nextMode === 'classic' ? 'your Basic dashboard' : 'your Advanced dashboard';
+        const otherStorageLabel = nextMode === 'classic' ? 'Advanced dashboard' : 'Basic dashboard';
+
+        const confirmParts = [
+          `Apply design "${design.name}"?`,
+          `This is a ${targetLabel} design and will overwrite ${targetStorageLabel}.`,
+          `Your ${otherStorageLabel} will not be changed.`,
+          includesLinks ? 'Apps/Websites for this mode will be replaced.' : null,
+          (nextMode !== 'classic' && includesWidgets) ? 'Widgets/layout for this mode will be replaced.' : null,
+          needsReload ? `This will switch to ${nextMode === 'classic' ? 'Classic' : 'Widget'} Mode and reload.` : null,
+        ].filter(Boolean);
+        if (!confirm(confirmParts.join('\n'))) return;
+
+        const globalExisting = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+        const classicExistingSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
+        const widgetsExistingSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
+        const classicExistingApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
+        const classicExistingSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
+        const widgetsExistingApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
+        const widgetsExistingSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+        const existingWidgetSettings = safeParseJson(localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
+        const existingWidgetLayout = safeParseJson(localStorage.getItem(ONE_BUTTON_LAYOUT_KEY) || 'null', {});
+
+        const designSettings = (design?.data?.settings && typeof design.data.settings === 'object') ? design.data.settings : {};
+        const globalNext = { ...globalExisting };
+        const designModeSettings = {};
+        Object.entries(designSettings).forEach(([key, value]) => {
+          if (GLOBAL_SETTING_KEYS.has(key)) globalNext[key] = value;
+          else designModeSettings[key] = value;
+        });
+        globalNext.dashboardMode = nextMode;
+
+        const modesNext = {
+          classic: {
+            settings: classicExistingSettings,
+            apps: classicExistingApps,
+            sites: classicExistingSites,
+          },
+          widgets: {
+            settings: widgetsExistingSettings,
+            apps: widgetsExistingApps,
+            sites: widgetsExistingSites,
+            widgetSettings: existingWidgetSettings,
+            widgetLayout: existingWidgetLayout,
+          },
+        };
+
+        if (nextMode === 'classic') {
+          modesNext.classic.settings = { ...classicExistingSettings, ...designModeSettings };
+          if (includesLinks) {
+            modesNext.classic.apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
+            modesNext.classic.sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
+          }
+          // Never apply widget layout/settings from a Basic design.
+        } else {
+          modesNext.widgets.settings = { ...widgetsExistingSettings, ...designModeSettings };
+          if (includesLinks) {
+            modesNext.widgets.apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
+            modesNext.widgets.sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
+          }
+          if (includesWidgets) {
+            modesNext.widgets.widgetSettings = (design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object') ? design.data.widgetSettings : {};
+            modesNext.widgets.widgetLayout = (design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object') ? design.data.widgetLayout : {};
+          }
+        }
+
+        applySettingsData({ version: 2, globalSettings: globalNext, modes: modesNext });
+        if (needsReload) location.reload();
+      });
+
+      renameBtn.addEventListener('click', () => {
+        const nextName = prompt('Rename design:', String(design.name || ''));
+        if (nextName == null) return;
+        const trimmed = String(nextName).trim();
+        if (!trimmed) return;
+        const list = loadDashboardDesigns();
+        const idx = list.findIndex((d) => d.id === design.id);
+        if (idx < 0) return;
+        list[idx] = { ...list[idx], name: trimmed, updatedAt: new Date().toISOString() };
+        saveDashboardDesigns(list);
+        renderDesignsUI();
+      });
+
+      deleteBtn.addEventListener('click', () => {
+        if (!confirm(`Delete design "${design.name}"?`)) return;
+        const list = loadDashboardDesigns().filter((d) => d.id !== design.id);
+        saveDashboardDesigns(list);
+        renderDesignsUI();
+      });
+    });
+  }
+
+  function downloadJson(filename, payload) {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
+    const downloadAnchorNode = document.createElement('a');
+    downloadAnchorNode.setAttribute("href", dataStr);
+    downloadAnchorNode.setAttribute("download", filename);
+    document.body.appendChild(downloadAnchorNode);
+    downloadAnchorNode.click();
+    downloadAnchorNode.remove();
+  }
+
+  function exportDesignsOnly(designs) {
+    const list = Array.isArray(designs) ? designs : loadDashboardDesigns();
+    const payload = {
+      version: 1,
+      designs: sanitizeDashboardDesignList(list),
+      timestamp: Date.now(),
+    };
+    downloadJson("dashboard_designs.json", payload);
+  }
+
+  function ensureDesignExportModal() {
+    if (document.getElementById('design-export-modal')) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'design-export-modal';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2100;';
+
+    modal.innerHTML = `
+      <div style="width:min(760px, 94vw); max-height:min(78vh, 640px); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden; display:flex; flex-direction:column;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 16px 12px; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px; color:#fff;">Export Designs</div>
+            <div style="opacity:0.7; font-size:0.85rem; margin-top:4px; color:#fff;">Choose which designs to export.</div>
+          </div>
+          <button type="button" id="design-export-close" class="settings-icon-btn" aria-label="Close export dialog"><i class="uil uil-times"></i></button>
+        </div>
+
+        <div style="padding:14px 16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <button type="button" id="design-export-select-all" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;"><i class="uil uil-check-square" aria-hidden="true"></i> Select all</button>
+            <button type="button" id="design-export-select-none" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;"><i class="uil uil-square" aria-hidden="true"></i> Select none</button>
+          </div>
+          <div style="opacity:0.7; font-size:0.85rem; color:#fff;"><span id="design-export-count">0</span> selected</div>
+        </div>
+
+        <div id="design-export-list" style="padding:12px 16px; overflow:auto; display:grid; gap:10px;"></div>
+
+        <div style="padding:14px 16px; display:flex; gap:10px; justify-content:flex-end; border-top:1px solid rgba(255,255,255,0.08);">
+          <button type="button" id="design-export-cancel" class="settings-btn">Cancel</button>
+          <button type="button" id="design-export-go" class="settings-btn"><i class="uil uil-export" aria-hidden="true"></i> Export selected</button>
+        </div>
+      </div>
+    `;
+
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) {
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  function openDesignExportModal() {
+    ensureDesignExportModal();
+    const modal = document.getElementById('design-export-modal');
+    if (!(modal instanceof HTMLElement)) return;
+
+    const listEl = modal.querySelector('#design-export-list');
+    const countEl = modal.querySelector('#design-export-count');
+    if (!(listEl instanceof HTMLElement) || !(countEl instanceof HTMLElement)) return;
+
+    const designs = loadDashboardDesigns()
+      .slice()
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+    listEl.innerHTML = '';
+    if (designs.length === 0) {
+      listEl.innerHTML = '<div style="padding:10px 12px; border-radius:12px; border:1px dashed rgba(255,255,255,0.18); color:rgba(255,255,255,0.70); background:rgba(255,255,255,0.04);">No designs to export yet.</div>';
+    } else {
+      designs.forEach((design) => {
+        const row = document.createElement('label');
+        row.style.cssText = 'display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:14px; border:1px solid rgba(255,255,255,0.10); background:rgba(255,255,255,0.03); cursor:pointer;';
+
+        const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
+        row.innerHTML = `
+          <input type="checkbox" data-design-export-check="${escapeSvgText(design.id)}" checked style="width:18px; height:18px; accent-color: var(--brand-color);">
+          <div style="width:96px; height:54px; border-radius:12px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); background:rgba(0,0,0,0.25); flex:0 0 auto;">
+            <img src="${previewUrl}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;">
+          </div>
+          <div style="min-width:0; display:flex; flex-direction:column; gap:4px;">
+            <div style="font-weight:800; color:#fff; font-size:0.98rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${String(design.name || 'Untitled')}</div>
+            <div style="opacity:0.65; color:#fff; font-size:0.82rem;">${getDesignModeBadge(design).text} design</div>
+          </div>
+        `;
+        listEl.appendChild(row);
+      });
+    }
+
+    const updateCount = () => {
+      const checks = Array.from(modal.querySelectorAll('input[type=\"checkbox\"][data-design-export-check]'));
+      const selected = checks.filter((c) => c instanceof HTMLInputElement && c.checked).length;
+      countEl.textContent = String(selected);
+    };
+
+    modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
+      el.addEventListener('change', updateCount);
+    });
+
+    const close = () => {
+      modal.style.display = 'none';
+      modal.setAttribute('aria-hidden', 'true');
+    };
+
+    const closeBtn = modal.querySelector('#design-export-close');
+    const cancelBtn = modal.querySelector('#design-export-cancel');
+    const goBtn = modal.querySelector('#design-export-go');
+    const allBtn = modal.querySelector('#design-export-select-all');
+    const noneBtn = modal.querySelector('#design-export-select-none');
+
+    if (closeBtn instanceof HTMLButtonElement) closeBtn.onclick = close;
+    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.onclick = close;
+
+    if (allBtn instanceof HTMLButtonElement) {
+      allBtn.onclick = () => {
+        modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
+          if (el instanceof HTMLInputElement) el.checked = true;
+        });
+        updateCount();
+      };
+    }
+    if (noneBtn instanceof HTMLButtonElement) {
+      noneBtn.onclick = () => {
+        modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
+          if (el instanceof HTMLInputElement) el.checked = false;
+        });
+        updateCount();
+      };
+    }
+
+    if (goBtn instanceof HTMLButtonElement) {
+      goBtn.onclick = () => {
+        const selectedIds = new Set(
+          Array.from(modal.querySelectorAll('input[type="checkbox"][data-design-export-check]'))
+            .filter((el) => el instanceof HTMLInputElement && el.checked)
+            .map((el) => String(el.dataset.designExportCheck || '').trim())
+            .filter(Boolean)
+        );
+
+        const selectedDesigns = designs.filter((d) => selectedIds.has(String(d.id)));
+        if (selectedDesigns.length === 0) {
+          alert('Select at least one design to export.');
+          return;
+        }
+        exportDesignsOnly(selectedDesigns);
+        close();
+      };
+    }
+
+    updateCount();
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  function importDesignsOnly(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const imported = JSON.parse(e.target.result);
+        const incoming = Array.isArray(imported) ? imported : (Array.isArray(imported?.designs) ? imported.designs : null);
+        if (!Array.isArray(incoming)) {
+          alert('Invalid designs file.');
+          return;
+        }
+
+        const existing = loadDashboardDesigns();
+        const byId = new Map(existing.map((d) => [String(d.id), d]));
+        const sanitizedIncoming = sanitizeDashboardDesignList(incoming);
+        sanitizedIncoming.forEach((d) => {
+          byId.set(String(d.id), d);
+        });
+        const merged = Array.from(byId.values())
+          .slice()
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+          .slice(0, 25);
+
+        saveDashboardDesigns(merged);
+        if (settingsPanel?.classList?.contains('open')) {
+          renderDesignsUI();
+        }
+        alert(`Imported ${sanitizedIncoming.length} design(s).`);
+      } catch (err) {
+        alert('Invalid designs file.');
+      } finally {
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function updateSettingsBatch(patch, { save = true } = {}) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return;
+
+    const entries = Object.entries(patch);
+    entries.forEach(([key, value]) => {
+      currentSettings[key] = value;
+    });
+
+    entries.forEach(([key, value]) => applySetting(key, value));
+
+    const affectsBackgroundCycle =
+      Object.prototype.hasOwnProperty.call(patch, 'bgMode') ||
+      Object.prototype.hasOwnProperty.call(patch, 'bgInterval') ||
+      Object.prototype.hasOwnProperty.call(patch, 'background') ||
+      Object.prototype.hasOwnProperty.call(patch, 'customBackgrounds');
+
+    if (affectsBackgroundCycle) startBackgroundCycle();
+    if (patch.bgMode === 'shuffle' || patch.background === 'shuffle') setRandomBackgroundImage();
+
+    if (save) saveAllSettings();
+  }
+
+  function initSettingsSearchUI() {
+    if (!(settingsPanel instanceof HTMLElement)) return;
+    if (!(settingsSearchInput instanceof HTMLInputElement)) return;
+    if (settingsSearchInput.dataset.bound === 'true') return;
+
+    const searchWrapper = settingsSearchInput.closest('.settings-search');
+
+    const applyQuery = (query) => {
+      const q = String(query || '').trim().toLowerCase();
+      const sections = Array.from(settingsPanel.querySelectorAll('.settings-section'));
+
+      let visibleCount = 0;
+      sections.forEach((section) => {
+        const haystack = String(section.textContent || '').toLowerCase();
+        const match = !q || haystack.includes(q);
+        section.classList.toggle('settings-section-hidden', !match);
+        if (match) visibleCount += 1;
+      });
+
+      const navItems = Array.from(settingsPanel.querySelectorAll('.settings-nav-item[data-settings-target]'));
+      navItems.forEach((btn) => {
+        const target = String(btn.dataset.settingsTarget || '').trim();
+        const section = target ? document.getElementById(target) : null;
+        const isDisplayed = section instanceof HTMLElement
+          && section.offsetParent !== null
+          && section.getClientRects().length > 0;
+        const hidden = !isDisplayed || (section ? section.classList.contains('settings-section-hidden') : false);
+        btn.hidden = hidden === true;
+      });
+
+      if (searchWrapper instanceof HTMLElement) {
+        searchWrapper.dataset.hasQuery = q ? 'true' : 'false';
+      }
+      if (settingsSearchEmpty instanceof HTMLElement) {
+        settingsSearchEmpty.hidden = !q || visibleCount > 0;
+      }
+    };
+
+    const clear = ({ focus = true } = {}) => {
+      settingsSearchInput.value = '';
+      applyQuery('');
+      if (focus) settingsSearchInput.focus();
+    };
+
+    settingsSearchInput.addEventListener('input', (e) => applyQuery(e.target.value));
+    if (settingsSearchClearBtn instanceof HTMLButtonElement) {
+      settingsSearchClearBtn.addEventListener('click', () => clear({ focus: true }));
+    }
+
+    // Initialize state
+    applyQuery(settingsSearchInput.value);
+
+    settingsSearchApplyQuery = applyQuery;
+    settingsSearchClearQuery = clear;
+    settingsSearchInput.dataset.bound = 'true';
+  }
+
+  function initSettingsNavUI() {
+    if (!(settingsNav instanceof HTMLElement)) return;
+    if (settingsNav.dataset.bound === 'true') return;
+    if (!(settingsPanelContent instanceof HTMLElement)) return;
+
+    const navItems = Array.from(settingsNav.querySelectorAll('.settings-nav-item[data-settings-target]'));
+    const navTargetIds = new Set(navItems.map((btn) => String(btn.dataset.settingsTarget || '').trim()).filter(Boolean));
+    const headerEl = settingsPanelContent.querySelector('.settings-panel-header');
+
+    const setActive = (activeId) => {
+      navItems.forEach((btn) => {
+        btn.classList.toggle('is-active', String(btn.dataset.settingsTarget || '') === activeId);
+      });
+    };
+
+    const scrollToSection = (sectionId) => {
+      const section = document.getElementById(sectionId);
+      if (!(section instanceof HTMLElement)) return;
+
+      // Account for the sticky header so the section title doesn't end up hidden underneath it.
+      const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
+      const sectionRect = section.getBoundingClientRect();
+      const containerRect = settingsPanelContent.getBoundingClientRect();
+      const absoluteTop = sectionRect.top - containerRect.top + settingsPanelContent.scrollTop;
+      const targetTop = Math.max(0, absoluteTop - headerHeight - 14);
+
+      settingsPanelContent.scrollTo({ top: targetTop, behavior: 'smooth' });
+      setActive(sectionId);
+    };
+
+    navItems.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sectionId = String(btn.dataset.settingsTarget || '').trim();
+        if (!sectionId) return;
+        scrollToSection(sectionId);
+      });
+    });
+
+    let ticking = false;
+    const updateActiveFromScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const visibleSections = Array.from(settingsPanel.querySelectorAll('.settings-section')).filter(
+          (el) => el instanceof HTMLElement
+            && navTargetIds.has(String(el.id || '').trim())
+            && !el.classList.contains('settings-section-hidden')
+            && el.offsetParent !== null
+            && el.getClientRects().length > 0
+        );
+        if (visibleSections.length === 0) return;
+
+        // Pick the last section whose top is above the container's scroll marker.
+        const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
+        const containerRect = settingsPanelContent.getBoundingClientRect();
+        const scrollTop = settingsPanelContent.scrollTop;
+        const marker = scrollTop + headerHeight + 28;
+
+        let current = visibleSections[0];
+        visibleSections.forEach((section) => {
+          const rect = section.getBoundingClientRect();
+          const absoluteTop = rect.top - containerRect.top + scrollTop;
+          if (absoluteTop <= marker) current = section;
+        });
+        if (current?.id) setActive(current.id);
+      });
+    };
+
+    settingsPanelContent.addEventListener('scroll', updateActiveFromScroll, { passive: true });
+    window.addEventListener('resize', updateActiveFromScroll, { passive: true });
+
+    settingsNav.dataset.bound = 'true';
+    updateActiveFromScroll();
+  }
 
   function setupSettings() {
     if (dashboardModeSelect && dashboardModeSelect.dataset.bound !== 'true') {
@@ -7040,47 +10224,261 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Add the special shuffle card
-    if (!backgroundOptionsContainer) return;
-    const shuffleCard = document.createElement('div');
-    shuffleCard.className = 'background-option shuffle-card';
-    shuffleCard.dataset.bg = 'shuffle';
-    shuffleCard.title = 'Shuffle Background on Refresh';
-    shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
-    shuffleCard.addEventListener('click', () => {
-      updateSetting('bgMode', 'shuffle');
-      updateSetting('background', 'shuffle');
-      setRandomBackgroundImage();
-    });
-    backgroundOptionsContainer.prepend(shuffleCard);
+    if (backgroundOptionsContainer) {
+      const shuffleCard = document.createElement('div');
+      shuffleCard.className = 'background-option shuffle-card';
+      shuffleCard.dataset.bg = 'shuffle';
+      shuffleCard.title = 'Shuffle Background on Refresh';
+      shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
+      shuffleCard.addEventListener('click', () => {
+        updateSetting('bgMode', 'shuffle');
+        updateSetting('background', 'shuffle');
+        setRandomBackgroundImage();
+      });
+      backgroundOptionsContainer.prepend(shuffleCard);
+    }
+
+    initSettingsSearchUI();
+    initSettingsNavUI();
+
+    if (exportDesignsBtn instanceof HTMLButtonElement && exportDesignsBtn.dataset.bound !== 'true') {
+      exportDesignsBtn.addEventListener('click', openDesignExportModal);
+      exportDesignsBtn.dataset.bound = 'true';
+    }
+    if (importDesignsInput instanceof HTMLInputElement && importDesignsInput.dataset.bound !== 'true') {
+      importDesignsInput.addEventListener('change', importDesignsOnly);
+      importDesignsInput.dataset.bound = 'true';
+    }
+
+    if (designSaveBtn instanceof HTMLButtonElement && designSaveBtn.dataset.bound !== 'true') {
+      designSaveBtn.addEventListener('click', () => {
+        const name = String(designNameInput?.value || '').trim();
+        if (!name) {
+          alert('Please enter a design name.');
+          return;
+        }
+
+        const includeLinks = designIncludeLinksToggle ? (designIncludeLinksToggle.checked === true) : true;
+        const includeWidgets = designIncludeWidgetsToggle ? (designIncludeWidgetsToggle.checked === true) : true;
+        const snapshot = buildDesignSnapshot({ includeLinks, includeWidgets });
+        snapshot.name = name;
+        snapshot.preview = buildDesignPreviewDataUrl(snapshot);
+
+        const list = loadDashboardDesigns();
+        const existingIdx = list.findIndex((d) => String(d.name || '').trim().toLowerCase() === name.toLowerCase());
+        if (existingIdx >= 0) {
+          const ok = confirm(`Overwrite existing design "${list[existingIdx].name}"?`);
+          if (!ok) return;
+          snapshot.id = list[existingIdx].id;
+          snapshot.createdAt = list[existingIdx].createdAt || snapshot.createdAt;
+          snapshot.updatedAt = new Date().toISOString();
+          list[existingIdx] = snapshot;
+        } else {
+          list.push(snapshot);
+        }
+
+        // Keep the list bounded.
+        const max = 25;
+        const trimmed = list
+          .slice()
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+          .slice(0, max);
+        const saveResult = saveDashboardDesigns(trimmed);
+        if (!saveResult?.ok) {
+          alert(
+            saveResult?.degraded
+              ? 'Saved, but had to remove preview images to fit storage.'
+              : 'Could not save this design (storage limit reached). Try turning off “Include apps & websites” and/or “Include widgets & layout”, or remove large custom backgrounds.'
+          );
+        }
+
+        if (designNameInput instanceof HTMLInputElement) designNameInput.value = '';
+        renderDesignsUI();
+      });
+      designSaveBtn.dataset.bound = 'true';
+    }
 
     // Event Listeners
     settingsIcon.addEventListener('click', () => {
       renderLinkManagementUI();
-      settingsPanel.scrollTop = 0;
+      renderDesignsUI();
+      if (settingsPanelContent) settingsPanelContent.scrollTop = 0;
       OneButtonEditor.closeWidgetSettingsPanel();
       settingsPanel.classList.add('open');
+      settingsPanel.setAttribute('aria-hidden', 'false');
+      if (typeof settingsSearchApplyQuery === 'function') settingsSearchApplyQuery(settingsSearchInput?.value || '');
+      if (settingsSearchInput instanceof HTMLInputElement) settingsSearchInput.focus();
     });
 
     const closeSettings = () => {
       settingsPanel.classList.remove('open');
+      settingsPanel.setAttribute('aria-hidden', 'true');
+
+      if (typeof settingsSearchClearQuery === 'function') settingsSearchClearQuery({ focus: false });
+
       const expandBtn = document.getElementById('bg-expand-btn');
       if (expandBtn && expandBtn.innerHTML.includes('Show Less')) {
         expandBtn.click();
       }
     };
 
+    const ensureClassicAppsEditBanner = () => {
+      let banner = document.getElementById('classic-apps-edit-banner');
+      if (banner instanceof HTMLElement) return banner;
+
+      banner = document.createElement('div');
+      banner.id = 'classic-apps-edit-banner';
+      banner.style.cssText = [
+        'position:fixed',
+        'right:18px',
+        'top:18px',
+        'z-index:1600',
+        'display:none',
+        'align-items:center',
+        'gap:10px',
+        'padding:10px 12px',
+        'border-radius:14px',
+        'border:1px solid rgba(255,255,255,0.12)',
+        'background:rgba(20,20,20,0.70)',
+        'backdrop-filter: blur(14px)',
+        'box-shadow:0 18px 60px rgba(0,0,0,0.45)',
+        'color:#fff',
+      ].join(';') + ';';
+
+      banner.innerHTML = `
+        <div style="display:flex; flex-direction:column; line-height:1.1; min-width:0;">
+          <div style="font-weight:800; letter-spacing:0.2px; font-size:0.95rem;">Edit apps</div>
+          <div style="opacity:0.75; font-size:0.78rem;">Drag to reorder • Press Esc to exit</div>
+        </div>
+        <button type="button" id="classic-apps-edit-banner-done" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;">
+          <i class="uil uil-check" aria-hidden="true"></i> Done
+        </button>
+      `;
+
+      document.body.appendChild(banner);
+      return banner;
+    };
+
+    const setClassicAppsEditMode = (next) => {
+      classicAppsEditMode = next === true;
+      classicSitesEditMode = classicAppsEditMode === true;
+      document.body.classList.toggle('classic-apps-edit', classicAppsEditMode === true);
+      document.body.classList.toggle('classic-sites-edit', classicSitesEditMode === true);
+      if (classicAppsEditMode !== true) clearClassicAppsDragState();
+      generateApps();
+      generateSites();
+
+      if (classicAppsEditModeBtn instanceof HTMLButtonElement) {
+        classicAppsEditModeBtn.innerHTML = classicAppsEditMode
+          ? '<i class="uil uil-check" aria-hidden="true"></i> Exit Edit Mode'
+          : '<i class="uil uil-edit" aria-hidden="true"></i> Enter Edit Mode';
+        classicAppsEditModeBtn.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
+      }
+
+      const sitesEditToggle = document.getElementById('sites-edit-toggle');
+      if (sitesEditToggle instanceof HTMLButtonElement) {
+        sitesEditToggle.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
+        const label = sitesEditToggle.querySelector('span');
+        if (label) label.textContent = classicAppsEditMode ? 'done' : 'edit';
+      }
+
+      const banner = ensureClassicAppsEditBanner();
+      if (banner instanceof HTMLElement) banner.style.display = classicAppsEditMode ? 'flex' : 'none';
+    };
+
     settingsPanel.addEventListener('click', (e) => {
       if (e.target === settingsPanel) closeSettings();
     });
     settingsCloseBtn.addEventListener('click', closeSettings);
+    if (settingsCloseBtnTop instanceof HTMLButtonElement) settingsCloseBtnTop.addEventListener('click', closeSettings);
+
+    if (settingsPanel && settingsPanel.dataset.escapeBound !== 'true') {
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        if (classicAppsEditMode === true && !settingsPanel.classList.contains('open')) {
+          event.preventDefault();
+          setClassicAppsEditMode(false);
+          return;
+        }
+        if (!settingsPanel.classList.contains('open')) return;
+        closeSettings();
+      });
+      settingsPanel.dataset.escapeBound = 'true';
+    }
     bgDimSlider.addEventListener('input', (e) => updateSetting('bgDim', e.target.value));
     if (bgDimSlider) bgDimSlider.style.accentColor = 'var(--brand-color)';
     iconSizeSlider.addEventListener('input', (e) => updateSetting('iconSize', e.target.value));
     if (websiteIconToggle) websiteIconToggle.addEventListener('change', (e) => updateSetting('useWebsiteIcons', e.target.checked));
-    openaiApiKeyInput.addEventListener('change', (e) => updateSetting('geminiApiKey', e.target.value.trim()));
+
+    if (searchEngineSelect instanceof HTMLSelectElement && searchEngineSelect.dataset.bound !== 'true') {
+      searchEngineSelect.addEventListener('change', () => updateSetting('searchEngine', normalizeSearchEngineKey(searchEngineSelect.value)));
+      searchEngineSelect.dataset.bound = 'true';
+    }
+
+    if (searchEngineSelectorToggle instanceof HTMLInputElement && searchEngineSelectorToggle.dataset.bound !== 'true') {
+      searchEngineSelectorToggle.addEventListener('change', () => updateSetting('showSearchEngineSelector', searchEngineSelectorToggle.checked === true));
+      searchEngineSelectorToggle.dataset.bound = 'true';
+    }
+
+    if (openaiApiKeyInput) {
+      openaiApiKeyInput.addEventListener('change', (e) => updateSetting('geminiApiKey', e.target.value.trim()));
+    }
+
+    if (geminiKeyVisibilityBtn instanceof HTMLButtonElement && geminiKeyVisibilityBtn.dataset.bound !== 'true') {
+      geminiKeyVisibilityBtn.addEventListener('click', () => {
+        if (!(openaiApiKeyInput instanceof HTMLInputElement)) return;
+        const isHidden = openaiApiKeyInput.type === 'password';
+        openaiApiKeyInput.type = isHidden ? 'text' : 'password';
+
+        const icon = geminiKeyVisibilityBtn.querySelector('i');
+        if (icon instanceof HTMLElement) {
+          icon.className = isHidden ? 'uil uil-eye-slash' : 'uil uil-eye';
+        }
+        geminiKeyVisibilityBtn.setAttribute('aria-label', isHidden ? 'Hide API key' : 'Show API key');
+      });
+      geminiKeyVisibilityBtn.dataset.bound = 'true';
+    }
     exportSettingsBtn.addEventListener('click', exportSettings);
-    deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
+    if (deleteAllChatsBtn instanceof HTMLButtonElement) {
+      deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
+    }
     importSettingsInput.addEventListener('change', importSettings);
+
+    // Classic sites edit toggle (basic mode)
+    const sitesEditToggle = document.getElementById('sites-edit-toggle');
+    if (sitesEditToggle instanceof HTMLButtonElement && sitesEditToggle.dataset.bound !== 'true') {
+      sitesEditToggle.addEventListener('click', () => {
+        if (ONE_BUTTON_MODE) return;
+        setClassicAppsEditMode(classicAppsEditMode !== true);
+      });
+
+      // Ensure it resets when switching modes.
+      sitesEditToggle.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
+      const label = sitesEditToggle.querySelector('span');
+      if (label) label.textContent = classicAppsEditMode ? 'done' : 'edit';
+      sitesEditToggle.dataset.bound = 'true';
+    }
+
+    // Classic apps edit mode entry (basic mode)
+    if (classicAppsEditModeBtn instanceof HTMLButtonElement && classicAppsEditModeBtn.dataset.bound !== 'true') {
+      classicAppsEditModeBtn.addEventListener('click', () => {
+        if (ONE_BUTTON_MODE) return;
+        const next = classicAppsEditMode !== true;
+        if (next) closeSettings();
+        setClassicAppsEditMode(next);
+      });
+      classicAppsEditModeBtn.dataset.bound = 'true';
+    }
+
+    const banner = ensureClassicAppsEditBanner();
+    const doneBtn = banner?.querySelector?.('#classic-apps-edit-banner-done');
+    if (doneBtn instanceof HTMLButtonElement && doneBtn.dataset.bound !== 'true') {
+      doneBtn.addEventListener('click', () => setClassicAppsEditMode(false));
+      doneBtn.dataset.bound = 'true';
+    }
+
+    // Sync initial state on load (and after mode switches/reloads).
+    setClassicAppsEditMode(classicAppsEditMode === true);
 
     // Inject Cloud Sync UI
     if (exportSettingsBtn && exportSettingsBtn.parentNode) {
@@ -7137,7 +10535,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Inject Time Format Toggle
+    // Inject Time Format Toggle + Interface Controls
     if (iconSizeSlider && iconSizeSlider.parentElement) {
       const originalSliderParent = iconSizeSlider.parentElement;
       
@@ -7147,6 +10545,7 @@ document.addEventListener('DOMContentLoaded', () => {
       timeFormatWrapper.innerHTML = `
         <div>
             <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Time Format</label>
+            <div style="opacity:0.65; font-size:0.8rem; margin-bottom:10px;">Controls how time is displayed across the dashboard.</div>
             <div style="display:flex; background:rgba(255,255,255,0.1); border-radius:6px; padding:4px;">
                 <button id="tf-12" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">12h</button>
                 <button id="tf-24" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">24h</button>
@@ -7154,14 +10553,14 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `;
 
-      // 2. Row 1: Sliders (Icon Size | Grid Cols | Grid Size)
+      // 2. Row 1: Controls (Icon Size | Grid Size)
       const slidersRow = document.createElement('div');
       slidersRow.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
 
       // Icon Size
       const sliderGroup = document.createElement('div');
       sliderGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      sliderGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Icon Size</label>';
+      sliderGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Icon Size</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Tile icon size.</div>';
       iconSizeSlider.style.width = '100%';
       iconSizeSlider.style.accentColor = 'var(--brand-color)';
       sliderGroup.appendChild(iconSizeSlider);
@@ -7172,31 +10571,10 @@ document.addEventListener('DOMContentLoaded', () => {
       sep1.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
       slidersRow.appendChild(sep1);
 
-      // Grid Columns
-      const gridGroup = document.createElement('div');
-      gridGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      gridGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Grid Cols</label>';
-      const gridSlider = document.createElement('input');
-      gridSlider.type = 'range';
-      gridSlider.min = '2';
-      gridSlider.max = '10';
-      gridSlider.step = '1';
-      gridSlider.value = currentSettings.gridColumns || 4;
-      gridSlider.style.width = '100%';
-      gridSlider.style.accentColor = 'var(--brand-color)';
-      gridSlider.addEventListener('input', (e) => updateSetting('gridColumns', e.target.value));
-      gridGroup.appendChild(gridSlider);
-      slidersRow.appendChild(gridGroup);
-
-      // Separator
-      const sepGrid = document.createElement('div');
-      sepGrid.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      slidersRow.appendChild(sepGrid);
-
       // Grid Size
       const gridSizeGroup = document.createElement('div');
       gridSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 10px; opacity: 0.9; font-weight: 500;">Grid Size</label>';
+      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Grid Size</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Advanced mode move step.</div>';
       const gridSizeSelect = document.createElement('select');
       gridSizeSelect.id = 'grid-size-select';
       gridSizeSelect.className = 'settings-input';
@@ -7216,30 +10594,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const togglesRow = document.createElement('div');
       togglesRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 10px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
 
-      // Delete Chats
-      if (deleteAllChatsBtn) {
-        const deleteGroup = document.createElement('div');
-        deleteGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-        deleteGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Chats</label>';
-        deleteAllChatsBtn.innerHTML = '<i class="uil uil-trash-alt"></i> Clear';
-        deleteAllChatsBtn.style.cssText = 'background: rgba(255, 59, 48, 0.1); color: #ff453a; border: 1px solid rgba(255, 59, 48, 0.2); padding: 6px 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 600; transition: all 0.2s;';
-        deleteAllChatsBtn.title = 'Delete All Chats';
-        deleteAllChatsBtn.onmouseover = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.2)';
-        deleteAllChatsBtn.onmouseout = () => deleteAllChatsBtn.style.background = 'rgba(255, 59, 48, 0.1)';
-        deleteGroup.appendChild(deleteAllChatsBtn);
-        togglesRow.appendChild(deleteGroup);
-        
-        // Separator 2
-        const sep2 = document.createElement('div');
-        sep2.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-        togglesRow.appendChild(sep2);
-      }
-
       // Center Apps Toggle
       const centerAppsGroup = document.createElement('div');
       centerAppsGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
       centerAppsGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Center Apps</label>
+        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Center Apps</label>
+        <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Classic layout centering.</div>
         <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
             <input type="checkbox" id="center-apps-toggle" style="opacity: 0; width: 0; height: 0;">
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
@@ -7256,7 +10616,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const clockGroup = document.createElement('div');
       clockGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
       clockGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Color Clock</label>
+        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Color Clock</label>
+        <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Use accent color.</div>
         <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
             <input type="checkbox" id="clock-color-toggle" style="opacity: 0; width: 0; height: 0;">
             <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
@@ -7284,7 +10645,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const footerGroup = document.createElement('div');
       footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
       footerGroup.innerHTML = `
-    <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Hide Info</label>
+    <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Hide Info</label>
+    <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Footer section.</div>
     <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
         <input type="checkbox" id="hide-footer-toggle" style="opacity: 0; width: 0; height: 0;">
         <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
@@ -7471,11 +10833,50 @@ document.addEventListener('DOMContentLoaded', () => {
     saveAllSettings();
   }
 
+  function cssColorToRgbTriplet(color) {
+    const raw = String(color || '').trim();
+    if (!raw) return null;
+
+    const hexMatch = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (hexMatch) {
+      let hex = hexMatch[1].toLowerCase();
+      if (hex.length === 3) {
+        hex = hex.split('').map((ch) => ch + ch).join('');
+      }
+      const r = Number.parseInt(hex.slice(0, 2), 16);
+      const g = Number.parseInt(hex.slice(2, 4), 16);
+      const b = Number.parseInt(hex.slice(4, 6), 16);
+      if ([r, g, b].some((n) => !Number.isFinite(n))) return null;
+      return `${r},${g},${b}`;
+    }
+
+    const rgbMatch = raw.match(/^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/i);
+    if (rgbMatch) {
+      const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
+      const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
+      const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
+      if ([r, g, b].some((n) => !Number.isFinite(n))) return null;
+      return `${Math.round(r)},${Math.round(g)},${Math.round(b)}`;
+    }
+
+    return null;
+  }
+
+  function cssColorToRgba(color, alpha = 1) {
+    const triplet = cssColorToRgbTriplet(color) || '94,129,255';
+    const a = Math.max(0, Math.min(1, Number(alpha)));
+    return `rgba(${triplet},${a})`;
+  }
+
   function applySetting(key, value) {
     const root = document.documentElement;
     switch (key) {
       case 'brandColor':
         root.style.setProperty('--brand-color', value);
+        {
+          const triplet = cssColorToRgbTriplet(value);
+          if (triplet) root.style.setProperty('--brand-rgb', triplet);
+        }
         let colorMatch = false;
         document.querySelectorAll('.color-option').forEach(el => {
           if (el.dataset.color) {
@@ -7520,6 +10921,24 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'aiModel':
         if (aiModelSelect) aiModelSelect.value = value;
+        break;
+      case 'searchEngine':
+        {
+          const normalized = normalizeSearchEngineKey(value);
+          if (searchEngineSelect instanceof HTMLSelectElement) {
+            searchEngineSelect.value = normalized;
+          }
+          document.querySelectorAll('.search-wrapper').forEach((wrapper) => refreshSearchEngineUiForWrapper(wrapper));
+        }
+        break;
+      case 'showSearchEngineSelector':
+        {
+          const enabled = value !== false && value !== 'false';
+          if (searchEngineSelectorToggle instanceof HTMLInputElement) {
+            searchEngineSelectorToggle.checked = enabled;
+          }
+          document.querySelectorAll('.search-wrapper').forEach((wrapper) => refreshSearchEngineUiForWrapper(wrapper));
+        }
         break;
       case 'timeFormat':
         updateTime();
@@ -7635,8 +11054,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function loadAllSettings() {
-    const saved = JSON.parse(localStorage.getItem('dashboard_settings')) || {};
-    currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...saved };
+    const mode = getModeToken();
+    const globalSaved = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+    const modeSaved = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS[mode]);
+
+    currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...modeSaved, ...globalSaved };
 
     // Validate dashboard mode
     currentSettings.dashboardMode = normalizeDashboardMode(currentSettings.dashboardMode);
@@ -7693,18 +11115,51 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function saveAllSettings() {
-    localStorage.setItem('dashboard_settings', JSON.stringify(currentSettings));
+    const mode = getModeToken();
+    const globalToSave = {};
+    const modeToSave = {};
+    Object.entries(currentSettings).forEach(([key, value]) => {
+      if (GLOBAL_SETTING_KEYS.has(key)) globalToSave[key] = value;
+      else modeToSave[key] = value;
+    });
+
+    localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalToSave));
+    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS[mode], JSON.stringify(modeToSave));
     CloudManager.scheduleSave();
   }
 
   function exportSettings() {
+    const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+    const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
+    const widgetsSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
+    const classicApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
+    const classicSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
+    const widgetsApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
+    const widgetsSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+    const widgetSettings = safeParseJson(localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
+    const widgetLayout = safeParseJson(localStorage.getItem(ONE_BUTTON_LAYOUT_KEY) || 'null', {});
+    const designs = loadDashboardDesigns();
+
     const settingsToExport = {
-      settings: currentSettings,
-      apps: APPS,
-      sites: SITES,
+      version: 2,
+      globalSettings,
+      modes: {
+        classic: {
+          settings: classicSettings,
+          apps: classicApps,
+          sites: classicSites,
+        },
+        widgets: {
+          settings: widgetsSettings,
+          apps: widgetsApps,
+          sites: widgetsSites,
+          widgetSettings,
+          widgetLayout,
+        },
+      },
       chatHistory: AI_Chat.chatHistories,
-      widgetSettings: OneButtonEditor.widgetSettingsById,
-      widgetLayout: OneButtonEditor.layoutById
+      designs,
+      timestamp: Date.now(),
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(settingsToExport, null, 2));
     const downloadAnchorNode = document.createElement('a');
@@ -7717,6 +11172,86 @@ document.addEventListener('DOMContentLoaded', () => {
   
   function applySettingsData(imported) {
     if (!imported) return;
+
+    // v2: separated classic/widgets storage + global settings.
+    if (imported.version === 2 || imported.globalSettings || imported.modes) {
+      const currentModeToken = getModeToken();
+      const globalNext = imported.globalSettings && typeof imported.globalSettings === 'object' ? imported.globalSettings : null;
+      const desiredMode = normalizeDashboardMode(
+        (globalNext?.dashboardMode ?? loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS)?.dashboardMode ?? CONFIG.DEFAULT_SETTINGS.dashboardMode)
+      );
+      const desiredModeToken = desiredMode === 'classic' ? 'classic' : 'widgets';
+
+      if (globalNext) {
+        localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalNext));
+      }
+
+      const classic = imported.modes?.classic;
+      if (classic && typeof classic === 'object') {
+        if (classic.settings && typeof classic.settings === 'object') {
+          localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.classic, JSON.stringify(classic.settings));
+        }
+        if (Array.isArray(classic.apps)) {
+          localStorage.setItem(STORAGE_KEYS.MODE_APPS.classic, JSON.stringify(classic.apps));
+        }
+        if (Array.isArray(classic.sites)) {
+          localStorage.setItem(STORAGE_KEYS.MODE_SITES.classic, JSON.stringify(classic.sites));
+        }
+      }
+
+      const widgets = imported.modes?.widgets;
+      if (widgets && typeof widgets === 'object') {
+        if (widgets.settings && typeof widgets.settings === 'object') {
+          localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify(widgets.settings));
+        }
+        if (Array.isArray(widgets.apps)) {
+          localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(widgets.apps));
+        }
+        if (Array.isArray(widgets.sites)) {
+          localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify(widgets.sites));
+        }
+        if (widgets.widgetSettings && typeof widgets.widgetSettings === 'object') {
+          localStorage.setItem(ONE_BUTTON_WIDGET_SETTINGS_KEY, JSON.stringify(widgets.widgetSettings));
+        }
+        if (widgets.widgetLayout && typeof widgets.widgetLayout === 'object') {
+          localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(widgets.widgetLayout));
+        }
+      }
+
+      if (imported.chatHistory) {
+        AI_Chat.chatHistories = imported.chatHistory;
+        AI_Chat.saveHistories();
+        AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
+        if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
+      }
+
+      if (Array.isArray(imported.designs)) {
+        saveDashboardDesigns(imported.designs);
+        if (settingsPanel?.classList?.contains('open')) {
+          renderDesignsUI();
+        }
+      }
+
+      if (desiredModeToken !== currentModeToken) {
+        location.reload();
+        return;
+      }
+
+      // Re-load current mode data from storage into memory/UI.
+      loadLinks();
+      loadAllSettings();
+      if (ONE_BUTTON_MODE) {
+        OneButtonEditor.loadLayout();
+        OneButtonEditor.loadWidgetSettings();
+        OneButtonEditor.ensureSavedUtilityWidgets();
+      }
+      rerenderAllLinks();
+      OneButtonEditor.refresh();
+      updateTime();
+      if (weatherDataCache) renderWeatherSummaryFromCache();
+      return;
+    }
+
     if (imported.settings) {
       Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
         if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
@@ -7823,6 +11358,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return fallback ? [fallback] : [];
   }
 
+  function isClassicWeatherWidget(widgetEl) {
+    return !ONE_BUTTON_MODE
+      && widgetEl instanceof HTMLElement
+      && widgetEl.id === 'weather-widget'
+      && !widgetEl.classList.contains('one-button-weather-widget');
+  }
+
   function getWeatherInfoElement(widgetEl) {
     return widgetEl?.querySelector('.weather-info, #weather-info') || null;
   }
@@ -7832,6 +11374,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getWeatherWidgetSettings(widgetId = ONE_BUTTON_WEATHER_WIDGET_ID) {
+    // Classic weather (top-right pill) must not share Advanced widget settings/storage.
+    if (!ONE_BUTTON_MODE) {
+      return {
+        view: 'summary',
+        temperatureUnit: 'c',
+        autoDetailBySize: false,
+        detailLevel: 'compact',
+      };
+    }
     return OneButtonEditor.getWidgetSettings(widgetId, 'weather');
   }
 
@@ -7914,6 +11465,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentWeather) return;
     const infoEl = getWeatherInfoElement(widgetEl);
     if (!(infoEl instanceof HTMLElement)) return;
+
+    // Classic mode weather pill: always temp + icon, no layout/settings coupling.
+    if (isClassicWeatherWidget(widgetEl)) {
+      const { temperature, weathercode, is_day } = currentWeather;
+      const { icon, description, color } = getWeatherDetails(weathercode, is_day);
+      setWeatherDetailClasses(widgetEl, 'compact');
+      infoEl.innerHTML = `
+        <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+        <div class="weather-text">
+          <div class="weather-temp">${formatWeatherTemperature(temperature, 'classic-weather')}</div>
+          <div class="weather-desc">${description}</div>
+        </div>
+      `;
+      return;
+    }
 
     const widgetId = String(widgetEl?.dataset?.id || '').trim() || ONE_BUTTON_WEATHER_WIDGET_ID;
     const layout = widgetId ? OneButtonEditor.layoutById[widgetId] : null;
@@ -8006,9 +11572,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!Array.isArray(codes) || !Array.isArray(highs) || !Array.isArray(lows)) {
         // fallback to summary
       } else {
-        const dayCount = Math.min(area >= 8 ? 5 : 4, codes.length, highs.length, lows.length);
+        const maxByArea = area >= 10 ? 5 : (area >= 7 ? 4 : 3);
+        const maxByHeight = h <= 3 ? 3 : (h <= 4 ? 4 : 5);
+        const maxByWidth = w <= 2 ? 3 : (w <= 3 ? 4 : 5);
+        const dayCount = Math.min(maxByArea, maxByHeight, maxByWidth, 5, codes.length, highs.length, lows.length);
         const now = new Date();
         const dayLabelOpts = { weekday: 'short' };
+        const tightHeader = h <= 3 || area <= 6;
 
         const dayRows = Array.from({ length: dayCount }).map((_, index) => {
           const date = Array.isArray(sunrise) && sunrise[index] ? new Date(sunrise[index]) : now;
@@ -8027,7 +11597,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="weather-forecast-name">${name}</div>
               </div>
               <div class="weather-forecast-temps">
-                ${rain ? `<span style="opacity:0.7;">${rain}</span>` : ''}
+                ${(!tightHeader && rain) ? `<span style="opacity:0.7;">${rain}</span>` : ''}
                 <span class="weather-forecast-hi">${hi}</span>
                 <span class="weather-forecast-lo">${lo}</span>
               </div>
@@ -8044,7 +11614,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
               <div class="weather-forecast-now-copy">
                 <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
-                <div class="weather-desc">${description}</div>
+                ${tightHeader ? '' : `<div class="weather-desc">${description}</div>`}
               </div>
             </div>
           </div>
@@ -8056,50 +11626,14 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    const detailLevel = getWeatherDetailLevel(widgetEl, settings);
-    setWeatherDetailClasses(widgetEl, detailLevel);
     const { temperature, weathercode, is_day } = currentWeather;
     const { icon, description, color } = getWeatherDetails(weathercode, is_day);
-    const hourlySnapshot = getCurrentWeatherHourlySnapshot();
 
-    if (detailLevel === 'compact') {
-      infoEl.innerHTML = `
-        <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
-        <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
-      `;
-      return;
-    }
-
-    if (detailLevel === 'detailed') {
-      const humidity = Number.isFinite(Number(hourlySnapshot?.humidity)) ? `${Math.round(Number(hourlySnapshot.humidity))}%` : '-';
-      const feelsLike = Number.isFinite(Number(hourlySnapshot?.feelsLike)) ? formatWeatherTemperature(Number(hourlySnapshot.feelsLike), widgetId) : '-';
-      const rainChance = Number.isFinite(Number(hourlySnapshot?.rainChance)) ? `${Math.round(Number(hourlySnapshot.rainChance))}%` : '-';
-      const uvIndex = Number.isFinite(Number(hourlySnapshot?.uvIndex)) ? `${Number(hourlySnapshot.uvIndex).toFixed(1)}` : '-';
-
-      infoEl.innerHTML = `
-        <div class="weather-main-row">
-          <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
-          <div class="weather-main-copy">
-            <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
-            <div class="weather-desc">${description}</div>
-          </div>
-        </div>
-        <div class="weather-extra-row">
-          <span>Feels ${feelsLike}</span>
-          <span>Humidity ${humidity}</span>
-          <span>Rain ${rainChance}</span>
-          <span>UV ${uvIndex}</span>
-        </div>
-      `;
-      return;
-    }
-
+    // Basic weather widget: temperature + symbol only.
+    setWeatherDetailClasses(widgetEl, 'compact');
     infoEl.innerHTML = `
+      <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
       <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
-      <div class="weather-main-copy">
-        <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
-        <div class="weather-desc">${description}</div>
-      </div>
     `;
   }
 
@@ -8122,7 +11656,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         widgetEl.style.background = 'rgba(0, 0, 0, 0.4)';
         widgetEl.style.backdropFilter = 'blur(4px)';
-        widgetEl.style.padding = '5px 12px';
+        widgetEl.style.padding = '6px 12px';
         widgetEl.style.borderRadius = '10px';
         widgetEl.style.border = '1px solid rgba(255,255,255,0.1)';
       }
@@ -8837,10 +12371,14 @@ document.addEventListener('DOMContentLoaded', () => {
     isGenerating: false,
     abortController: null,
     typingTimer: null,
+    typingDoneResolver: null,
+    autoScrollLocked: false,
 
     init() {
       if (!aiChatForm) return; // Don't initialize if widget is disabled
       const alreadyBound = aiChatWidget?.dataset.aiBound === 'true';
+
+      this.bindAutoScrollLock();
 
       if (!alreadyBound) {
         // Auto-resize textarea
@@ -8895,6 +12433,23 @@ document.addEventListener('DOMContentLoaded', () => {
         this.startNewChat();
       }
     },
+    bindAutoScrollLock() {
+      if (!(aiChatMessages instanceof HTMLElement)) return;
+      if (aiChatMessages.dataset.scrollLockBound === 'true') return;
+
+      this.autoScrollLocked = false;
+
+      aiChatMessages.addEventListener('scroll', () => {
+        this.autoScrollLocked = !isScrollNearBottom(aiChatMessages, 2);
+      }, { passive: true });
+
+      aiChatMessages.dataset.scrollLockBound = 'true';
+    },
+    scrollToBottom({ forceUnlock = false } = {}) {
+      if (!(aiChatMessages instanceof HTMLElement)) return;
+      if (forceUnlock) this.autoScrollLocked = false;
+      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+    },
     stopGeneration() {
       if (this.abortController) {
         this.abortController.abort();
@@ -8904,6 +12459,10 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimeout(this.typingTimer);
         this.typingTimer = null;
       }
+      if (typeof this.typingDoneResolver === 'function') {
+        try { this.typingDoneResolver(); } catch (e) { /* ignore */ }
+      }
+      this.typingDoneResolver = null;
       this.isGenerating = false;
       this.updateSubmitButtonState(false);
       if (aiChatMessages) {
@@ -9083,6 +12642,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const emptyState = aiChatMessages.querySelector('.ai-empty-state');
       if (emptyState) emptyState.remove();
 
+      const wasAtBottom = !this.autoScrollLocked && isScrollNearBottom(aiChatMessages, 2);
+
       const messageEl = document.createElement('div');
       messageEl.className = `chat-message ${role}`;
       messageEl.style.position = 'relative';
@@ -9120,19 +12681,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
       aiChatMessages.appendChild(messageEl);
       this.updateMessage(contentEl, content);
-      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+      if (wasAtBottom) this.scrollToBottom();
       
       return contentEl;
     },
     updateMessage(messageEl, content, options = {}) {
       const isStreaming = options?.isStreaming === true;
+      const progressiveMarkdown = options?.progressiveMarkdown === true;
+      const markdownThrottleMs = Number(options?.markdownThrottleMs || 0);
+      const forceMarkdown = options?.forceMarkdown === true;
       const rawText = String(content ?? '');
 
       // Store raw content for copy-message button
       messageEl.dataset.rawContent = rawText;
 
-      const canUseMarkdown = !isStreaming && typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined';
-      if (canUseMarkdown) {
+      const hasMarked = typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined';
+      const wantsMarked = hasMarked && (!isStreaming || progressiveMarkdown);
+      let allowMarkedNow = wantsMarked;
+
+      if (wantsMarked && isStreaming && markdownThrottleMs > 0 && !forceMarkdown) {
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        const last = Number(messageEl.dataset.lastMarkedRenderAt || 0);
+        if (Number.isFinite(last) && now - last < markdownThrottleMs) {
+          allowMarkedNow = false;
+        } else {
+          messageEl.dataset.lastMarkedRenderAt = String(now);
+        }
+      }
+
+      if (allowMarkedNow) {
         let markdownText = rawText;
         const fenceCount = (markdownText.match(/```/g) || []).length;
         if (fenceCount % 2 === 1) markdownText += '\n```';
@@ -9149,48 +12726,50 @@ document.addEventListener('DOMContentLoaded', () => {
           ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
         });
 
-        messageEl.querySelectorAll('a').forEach((link) => {
-          if (!(link instanceof HTMLAnchorElement)) return;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-        });
-
-        messageEl.querySelectorAll('pre').forEach((pre) => {
-          if (!(pre instanceof HTMLElement)) return;
-          if (pre.querySelector('.copy-code-btn')) return;
-          const codeEl = pre.querySelector('code');
-          if (!codeEl) return;
-
-          const copyBtn = document.createElement('button');
-          copyBtn.type = 'button';
-          copyBtn.className = 'copy-code-btn';
-          copyBtn.title = 'Copy code';
-          copyBtn.setAttribute('aria-label', 'Copy code');
-          copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
-
-          copyBtn.addEventListener('click', async () => {
-            const codeText = String(codeEl.textContent || '');
-            if (!codeText) return;
-            try {
-              await navigator.clipboard.writeText(codeText);
-              const original = copyBtn.innerHTML;
-              copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-              setTimeout(() => { copyBtn.innerHTML = original; }, 1200);
-            } catch (e) {
-              // ignore clipboard errors
-            }
+        if (!isStreaming) {
+          messageEl.querySelectorAll('a').forEach((link) => {
+            if (!(link instanceof HTMLAnchorElement)) return;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
           });
 
-          pre.insertBefore(copyBtn, pre.firstChild);
-        });
+          messageEl.querySelectorAll('pre').forEach((pre) => {
+            if (!(pre instanceof HTMLElement)) return;
+            if (pre.querySelector('.copy-code-btn')) return;
+            const codeEl = pre.querySelector('code');
+            if (!codeEl) return;
 
-        messageEl.querySelectorAll('pre code').forEach((block) => {
-          try {
-            if (typeof hljs !== 'undefined') hljs.highlightElement(block);
-          } catch (e) {
-            console.warn('Syntax highlighting error:', e);
-          }
-        });
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'copy-code-btn';
+            copyBtn.title = 'Copy code';
+            copyBtn.setAttribute('aria-label', 'Copy code');
+            copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
+
+            copyBtn.addEventListener('click', async () => {
+              const codeText = String(codeEl.textContent || '');
+              if (!codeText) return;
+              try {
+                await navigator.clipboard.writeText(codeText);
+                const original = copyBtn.innerHTML;
+                copyBtn.innerHTML = '<i class="uil uil-check"></i>';
+                setTimeout(() => { copyBtn.innerHTML = original; }, 1200);
+              } catch (e) {
+                // ignore clipboard errors
+              }
+            });
+
+            pre.insertBefore(copyBtn, pre.firstChild);
+          });
+
+          messageEl.querySelectorAll('pre code').forEach((block) => {
+            try {
+              if (typeof hljs !== 'undefined') hljs.highlightElement(block);
+            } catch (e) {
+              console.warn('Syntax highlighting error:', e);
+            }
+          });
+        }
 
         return;
       }
@@ -9290,13 +12869,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         this.addMessage('user', userInput);
         currentChat.messages.push({ role: 'user', parts: [{ text: userInput }] });
+        this.scrollToBottom({ forceUnlock: true });
 
-        // Show typing indicator
+        // Show "thinking" indicator while waiting for the API response
         typingIndicator = document.createElement('div');
         typingIndicator.className = 'typing-indicator';
-        typingIndicator.textContent = 'Assistant is typing...';
+        typingIndicator.setAttribute('role', 'status');
+        typingIndicator.setAttribute('aria-live', 'polite');
+        typingIndicator.innerHTML = `<span class="typing-indicator__label">AI is thinking</span><span class="typing-indicator__dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
         aiChatMessages.appendChild(typingIndicator);
-        aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
+        this.scrollToBottom({ forceUnlock: true });
 
         // Gemini uses a different role structure and doesn't have a 'system' role in the main chat.
         // We filter it out and will add it as a system instruction if needed.
@@ -9333,41 +12915,78 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = await response.json();
         const assistantReply = data.candidates[0].content.parts[0].text;
 
+        if (typingIndicator && aiChatMessages.contains(typingIndicator)) {
+          aiChatMessages.removeChild(typingIndicator);
+          typingIndicator = null;
+        }
+
         // Create message element for typing effect
         const contentEl = this.addMessage('assistant', '');
+        this.scrollToBottom({ forceUnlock: true });
 
-        // Simulate typing
+        // Simulate typing with progressive markdown rendering
         let i = 0;
-        const typeWriter = () => {
-          if (!this.isGenerating) return;
-          if (i < assistantReply.length) {
-            const chunk = assistantReply.slice(0, i + 3); // Type 3 chars at a time
-            i += 3;
-            this.updateMessage(contentEl, chunk, { isStreaming: true });
-            aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
-            this.typingTimer = setTimeout(typeWriter, 10);
-          } else {
-            this.updateMessage(contentEl, assistantReply, { isStreaming: false });
-            this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
-            this.saveHistories();
-            this.isGenerating = false;
-            this.updateSubmitButtonState(false);
-          }
-        };
-        typeWriter();
+        const stepChars = 10;
+        const stepDelayMs = 18;
+
+        await new Promise((resolve) => {
+          this.typingDoneResolver = resolve;
+
+          const typeWriter = () => {
+            if (!this.isGenerating) {
+              this.typingDoneResolver = null;
+              resolve();
+              return;
+            }
+
+            if (i < assistantReply.length) {
+              i = Math.min(assistantReply.length, i + stepChars);
+              const chunk = assistantReply.slice(0, i);
+              const isDone = i >= assistantReply.length;
+              const shouldStickToBottom = !this.autoScrollLocked;
+              this.updateMessage(contentEl, chunk, {
+                isStreaming: true,
+                progressiveMarkdown: true,
+                markdownThrottleMs: 90,
+                forceMarkdown: isDone,
+              });
+              if (shouldStickToBottom) this.scrollToBottom();
+              if (isDone) {
+                this.typingDoneResolver = null;
+                resolve();
+                return;
+              }
+              this.typingTimer = setTimeout(typeWriter, stepDelayMs);
+              return;
+            }
+
+            this.typingDoneResolver = null;
+            resolve();
+          };
+
+          typeWriter();
+        });
+
+        if (!this.isGenerating) return;
+
+        // Final render (adds code-copy buttons, link targets, highlighting, etc.)
+        this.updateMessage(contentEl, assistantReply, { isStreaming: false });
+        this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
+        this.saveHistories();
+        this.isGenerating = false;
+        this.updateSubmitButtonState(false);
 
       } catch (error) {
+        if (typingIndicator && aiChatMessages?.contains(typingIndicator)) {
+          aiChatMessages.removeChild(typingIndicator);
+          typingIndicator = null;
+        }
         if (error.name !== 'AbortError') {
           this.addMessage('error', `Error: ${error.message}`);
           console.error('AI Chat Error:', error);
         }
         this.isGenerating = false;
         this.updateSubmitButtonState(false);
-      } finally {
-        // This will always run, ensuring the indicator is removed.
-        if (typingIndicator && aiChatMessages.contains(typingIndicator)) {
-          aiChatMessages.removeChild(typingIndicator);
-        }
       }
     }
   };
@@ -9513,6 +13132,9 @@ document.addEventListener('DOMContentLoaded', () => {
   updateTime();
   // Settings must be loaded before rendering the layout that depends on them
   loadAllSettings();
+  if (searchInput instanceof HTMLInputElement) {
+    ensureSearchEngineSelectorUi(searchWrapper, searchInput, { hideAutocompleteOnOpen: true });
+  }
   renderDashboardLayout();
   if (ONE_BUTTON_MODE) OneButtonEditor.init();
   getLocation();
@@ -9521,4 +13143,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Focus the search bar on load (disabled in one-button mode)
   if (!ONE_BUTTON_MODE && searchInput) searchInput.focus();
+  } catch (e) {
+    try {
+      const details = e?.stack || e?.message || String(e || 'Unknown error');
+      if (typeof window.__dashboardShowErrorOverlay === 'function') window.__dashboardShowErrorOverlay(details);
+    } catch (overlayError) {
+      // ignore
+    }
+    throw e;
+  }
 });
