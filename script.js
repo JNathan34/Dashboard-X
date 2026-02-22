@@ -119,6 +119,12 @@ const STORAGE_KEYS = Object.freeze({
   },
 });
 
+const LOCAL_META_KEYS = Object.freeze({
+  LAST_MODIFIED: 'dashboard_local_last_modified',
+  CLOUD_PUSH_ON_START: 'dashboard_cloud_push_on_start',
+  WIDGETS_BOOT_FAILED: 'dashboard_widgets_boot_failed',
+});
+
 // =================================================================================
 // RUNTIME ERROR OVERLAY (helps when the dashboard goes blank)
 // =================================================================================
@@ -673,6 +679,26 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   migrateSeparatedStorageIfNeeded();
+
+  const parseDashboardModeOverride = (value) => {
+    const token = String(value || '').trim().toLowerCase();
+    if (!token) return null;
+    if (token === 'classic' || token === 'basic' || token === 'old') return 'classic';
+    if (token === 'widgets' || token === 'advanced' || token === 'widget') return 'widgets';
+    return null;
+  };
+
+  const modeOverride = parseDashboardModeOverride(new URLSearchParams(window.location.search).get('mode'));
+  if (modeOverride) {
+    try {
+      const globalExisting = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+      globalExisting.dashboardMode = modeOverride;
+      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalExisting));
+      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
+    } catch (e) {
+      // ignore
+    }
+  }
 
   const persistedGlobalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
   let ONE_BUTTON_MODE = normalizeDashboardMode(persistedGlobalSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode) !== 'classic';
@@ -7640,7 +7666,26 @@ document.addEventListener('DOMContentLoaded', () => {
         if (this.accessToken) {
             gapi.client.setToken({ access_token: this.accessToken });
             await this.fetchUserInfo();
-            this.syncFromCloud();
+            const shouldPushLocal = localStorage.getItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START) === '1';
+            if (shouldPushLocal) {
+              localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
+              try {
+                const response = await gapi.client.drive.files.list({
+                  q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
+                  spaces: 'appDataFolder',
+                  fields: 'files(id, name)'
+                });
+                const files = response.result.files;
+                if (files && files.length > 0) {
+                  this.saveFileId = files[0].id;
+                }
+              } catch (e) {
+                // ignore; saveToCloud will create a file if needed
+              }
+              await this.saveToCloud();
+            } else {
+              await this.syncFromCloud();
+            }
         }
       });
       document.head.appendChild(scriptApi);
@@ -7680,7 +7725,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
-          this.fetchUserInfo().then(() => this.syncFromCloud());
+          this.fetchUserInfo().then(async () => {
+            const shouldPushLocal = localStorage.getItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START) === '1';
+            if (shouldPushLocal) {
+              localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
+              try {
+                const response = await gapi.client.drive.files.list({
+                  q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
+                  spaces: 'appDataFolder',
+                  fields: 'files(id, name)'
+                });
+                const files = response.result.files;
+                if (files && files.length > 0) {
+                  this.saveFileId = files[0].id;
+                }
+              } catch (e) {
+                // ignore; saveToCloud will create a file if needed
+              }
+              await this.saveToCloud();
+            } else {
+              await this.syncFromCloud();
+            }
+          });
           CalendarManager.init(); // Refresh calendar with new token
         },
       });
@@ -7839,6 +7905,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async saveToCloud() {
       try {
+        const timestamp = Date.now();
+        localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(timestamp));
         const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
         const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
         const widgetsSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
@@ -7869,7 +7937,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           chatHistory: AI_Chat.chatHistories,
           designs,
-          timestamp: Date.now(),
+          timestamp,
         };
         
         const fileContent = JSON.stringify(data);
@@ -7911,8 +7979,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    async syncFromCloud() {
+    async syncFromCloud(options = {}) {
       this.log('Checking Cloud...');
+      const force = !!options.force;
       
       if (this.syncBtnEl) {
         const icon = this.syncBtnEl.querySelector('i');
@@ -7939,10 +8008,22 @@ document.addEventListener('DOMContentLoaded', () => {
           let data = fileRes.result;
           // Handle case where result is a string (sometimes happens with alt=media)
           if (typeof data === 'string') { try { data = JSON.parse(data); } catch(e){} }
-          
+
+          const remoteTsRaw = data && typeof data === 'object' ? data.timestamp : null;
+          const remoteTs = Number(remoteTsRaw);
+          const localTs = Number(localStorage.getItem(LOCAL_META_KEYS.LAST_MODIFIED) || 0);
+          const remoteHasTs = Number.isFinite(remoteTs) && remoteTs > 0;
+          const localHasTs = Number.isFinite(localTs) && localTs > 0;
+
+          if (!force && remoteHasTs && localHasTs && localTs > remoteTs) {
+            this.isRestoring = false;
+            this.log('Local changes are newer; skipped cloud overwrite');
+            return;
+          }
+
           applySettingsData(data);
           this.isRestoring = false;
-          this.log('Synced successfully');
+          this.log(force ? 'Synced (forced)' : 'Synced successfully');
         } else {
           this.log('No cloud save found');
         }
@@ -10142,6 +10223,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         currentSettings.dashboardMode = nextMode;
         saveAllSettings();
+        try { localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1'); } catch (e) {}
         location.reload();
       });
       dashboardModeSelect.dataset.bound = 'true';
@@ -10521,7 +10603,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
       if (CloudManager.syncBtnEl) {
-        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.syncFromCloud());
+        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.syncFromCloud({ force: true }));
         CloudManager.syncBtnEl.addEventListener('mouseenter', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.2)');
         CloudManager.syncBtnEl.addEventListener('mouseleave', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.1)');
       }
@@ -11125,6 +11207,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalToSave));
     localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS[mode], JSON.stringify(modeToSave));
+    localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
     CloudManager.scheduleSave();
   }
 
@@ -11232,6 +11315,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
+      const importedTimestamp = Number(imported?.timestamp);
+      const appliedTimestamp = (Number.isFinite(importedTimestamp) && importedTimestamp > 0) ? importedTimestamp : Date.now();
+      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(appliedTimestamp));
+
       if (desiredModeToken !== currentModeToken) {
         location.reload();
         return;
@@ -11251,6 +11338,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (weatherDataCache) renderWeatherSummaryFromCache();
       return;
     }
+
+    const importedTimestamp = Number(imported?.timestamp);
+    const appliedTimestamp = (Number.isFinite(importedTimestamp) && importedTimestamp > 0) ? importedTimestamp : Date.now();
+    localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(appliedTimestamp));
 
     if (imported.settings) {
       Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
@@ -13127,6 +13218,26 @@ document.addEventListener('DOMContentLoaded', () => {
   // Expose CalendarManager to window for onclick handlers
   window.CalendarManager = CalendarManager;
 
+  const fallbackToClassicAfterWidgetsBootFailure = (error) => {
+    try {
+      if (sessionStorage.getItem(LOCAL_META_KEYS.WIDGETS_BOOT_FAILED) === '1') {
+        throw error;
+      }
+      sessionStorage.setItem(LOCAL_META_KEYS.WIDGETS_BOOT_FAILED, '1');
+
+      const globalNext = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+      globalNext.dashboardMode = 'classic';
+      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalNext));
+      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
+      localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1');
+
+      alert('Advanced (Widgets) mode failed to load. Switching back to Basic (Classic) mode.');
+      location.reload();
+    } catch (e) {
+      throw error;
+    }
+  };
+
   // --- Initializations ---
   loadLinks();
   updateTime();
@@ -13136,7 +13247,13 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureSearchEngineSelectorUi(searchWrapper, searchInput, { hideAutocompleteOnOpen: true });
   }
   renderDashboardLayout();
-  if (ONE_BUTTON_MODE) OneButtonEditor.init();
+  if (ONE_BUTTON_MODE) {
+    try {
+      OneButtonEditor.init();
+    } catch (e) {
+      fallbackToClassicAfterWidgetsBootFailure(e);
+    }
+  }
   getLocation();
   setupSettings();
   CloudManager.init();
