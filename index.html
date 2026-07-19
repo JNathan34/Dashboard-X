@@ -222,19 +222,24 @@
           </div>
 
           <div class="settings-section" id="settings-background-playlist-section">
-            <h3>Custom Background Playlist</h3>
-            <p class="settings-subtitle">Add your own images to cycle through. You can paste image URLs or upload files.</p>
-            <div class="add-new-form" style="margin-top:0; border-top:none; padding-top:0;">
-                <div style="display:flex; gap:10px; margin-bottom:10px;">
-                    <input type="text" id="new-bg-url" placeholder="Image URL" class="settings-input" style="flex:1;">
-                    <button id="add-bg-url-btn" class="settings-btn" style="width:auto;" title="Add URL"><i class="uil uil-plus"></i></button>
-                    <button id="upload-bg-btn" class="settings-btn" style="width:auto;" title="Upload Images"><i class="uil uil-upload"></i></button>
-                    <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
-                </div>
+            <h3>Your Backgrounds</h3>
+            <p class="settings-subtitle">Upload a picture, then use it as one still background or rotate through several.</p>
+            <div class="background-mode-picker" role="group" aria-label="Custom background behaviour">
+              <button type="button" class="background-mode-card" data-bg-mode="static"><i class="uil uil-image" aria-hidden="true"></i><span><strong>Still picture</strong><small>Keep one picture on screen</small></span></button>
+              <button type="button" class="background-mode-card" data-bg-mode="cycle"><i class="uil uil-images" aria-hidden="true"></i><span><strong>Slideshow</strong><small>Rotate through your pictures</small></span></button>
             </div>
-            <div id="custom-bg-list" class="options-grid background-grid" style="margin-top:10px; max-height: 240px; overflow-y: auto; padding-right: 5px;">
-                <!-- Custom items injected here -->
+            <div id="background-interval-row" class="background-interval-row">
+              <label for="bg-interval-select">Change picture</label>
+              <select id="bg-interval-select" class="settings-input"><option value="refresh">When the dashboard opens</option><option value="60000">Every minute</option><option value="300000">Every 5 minutes</option><option value="900000">Every 15 minutes</option><option value="3600000">Every hour</option></select>
             </div>
+            <button id="upload-bg-btn" type="button" class="settings-btn background-upload-btn"><i class="uil uil-upload" aria-hidden="true"></i><span>Choose pictures from this device</span></button>
+            <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
+            <details class="background-url-details">
+              <summary>Add a picture from a web address</summary>
+              <div class="background-url-row"><input type="url" id="new-bg-url" placeholder="https://example.com/picture.jpg" class="settings-input"><button id="add-bg-url-btn" type="button" class="settings-btn">Add picture</button></div>
+            </details>
+            <div id="custom-bg-status" class="background-list-status" aria-live="polite"></div>
+            <div id="custom-bg-list" class="options-grid background-grid custom-background-grid"><!-- Custom items injected here --></div>
           </div>
 
           <div class="settings-section" id="settings-interface-section">

@@ -561,6 +561,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const customBgList = document.getElementById('custom-bg-list');
   const bgModeSelect = document.getElementById('bg-mode-select');
   const bgIntervalSelect = document.getElementById('bg-interval-select');
+  const bgModeButtons = Array.from(document.querySelectorAll('.background-mode-card[data-bg-mode]'));
+  const bgIntervalRow = document.getElementById('background-interval-row');
+  const customBgStatus = document.getElementById('custom-bg-status');
   const searchEngineSelect = document.getElementById('search-engine-select');
   const searchEngineSelectorToggle = document.getElementById('search-engine-selector-toggle');
   const searchCalendarLauncherToggle = document.getElementById('search-calendar-launcher-toggle');
@@ -7835,7 +7838,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }, { capture: true });
 
       widgetEl.addEventListener('click', (event) => {
-        if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, summary')) return;
+        const interactiveTarget = event.target instanceof Element
+          ? event.target.closest('a, button, input, textarea, select, summary')
+          : null;
+        // App shortcuts are anchors themselves. In edit mode the tile must be
+        // allowed to consume the click (and suppress navigation) after a drag,
+        // while controls or links nested inside other widgets remain usable.
+        if (interactiveTarget && interactiveTarget !== widgetEl) return;
         if (this.isEditMode || this.draggedDuringGesture) {
           event.preventDefault();
           event.stopPropagation();
@@ -7846,7 +7855,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (this.deleteMode) return;
         if (!this.isEditMode || this.interaction) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
-        if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, summary, [contenteditable="true"]')) return;
+        const interactiveTarget = event.target instanceof Element
+          ? event.target.closest('a, button, input, textarea, select, summary, [contenteditable="true"]')
+          : null;
+        // A shortcut widget is an anchor at its root, so excluding every
+        // pointer event inside an anchor made original shortcuts impossible to
+        // drag. Only exclude interactive descendants, not the widget itself.
+        if (interactiveTarget && interactiveTarget !== widgetEl) return;
         if (event.target instanceof Element && event.target.closest('.single-resize-handle')) return;
         if (event.target instanceof Element && event.target.closest('.single-settings-handle')) return;
         // Allow scrolling inside weather list views while in edit mode.
@@ -11436,6 +11451,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 newBgUrlInput.value = '';
             }
         });
+        newBgUrlInput?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') addBgUrlBtn.click();
+        });
     }
     if (uploadBgBtn && bgFileInput) {
         uploadBgBtn.addEventListener('click', () => bgFileInput.click());
@@ -11482,14 +11500,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function addCustomBackground(url) {
       if (!currentSettings.customBackgrounds) currentSettings.customBackgrounds = [];
+      const isFirstPicture = currentSettings.customBackgrounds.length === 0;
       currentSettings.customBackgrounds.push(url);
       updateSetting('customBackgrounds', currentSettings.customBackgrounds);
+      if (isFirstPicture) {
+          updateSetting('bgMode', 'static');
+          updateSetting('background', url);
+      }
       renderCustomBackgrounds();
   }
 
   function removeCustomBackground(index) {
       currentSettings.customBackgrounds.splice(index, 1);
       updateSetting('customBackgrounds', currentSettings.customBackgrounds);
+      if (currentSettings.customBackgrounds.length === 0 && currentSettings.bgMode === 'cycle') {
+          updateSetting('bgMode', 'static');
+          startBackgroundCycle();
+      }
       renderCustomBackgrounds();
   }
 
@@ -11498,6 +11525,18 @@ document.addEventListener('DOMContentLoaded', () => {
       customBgList.innerHTML = '';
 
       const list = currentSettings.customBackgrounds || [];
+      const isCycle = currentSettings.bgMode === 'cycle';
+      bgModeButtons.forEach((button) => {
+          const mode = button.dataset.bgMode;
+          button.classList.toggle('active', mode === currentSettings.bgMode || (mode === 'static' && !isCycle));
+          button.disabled = mode === 'cycle' && list.length === 0;
+      });
+      bgIntervalRow?.classList.toggle('visible', isCycle);
+      if (customBgStatus) {
+          customBgStatus.textContent = list.length
+              ? `${list.length} picture${list.length === 1 ? '' : 's'} added${isCycle ? ' · Slideshow is on' : ' · Select one below to use it'}`
+              : 'No pictures added yet. Choose one or more pictures above to get started.';
+      }
       
       list.forEach((bg, index) => {
           const thumb = document.createElement('div');
@@ -11507,10 +11546,15 @@ document.addEventListener('DOMContentLoaded', () => {
               if (e.target.closest('.custom-bg-delete')) return;
               updateSetting('bgMode', 'static');
               updateSetting('background', bg);
+              startBackgroundCycle();
+              renderCustomBackgrounds();
           });
 
           const delBtn = document.createElement('button');
           delBtn.className = 'custom-bg-delete';
+          delBtn.type = 'button';
+          delBtn.title = 'Remove picture';
+          delBtn.setAttribute('aria-label', 'Remove picture');
           delBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
           delBtn.addEventListener('click', () => removeCustomBackground(index));
           
@@ -12401,6 +12445,16 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
       return;
     }
+
+    bgModeButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            const mode = button.dataset.bgMode;
+            if (mode === 'cycle' && !(currentSettings.customBackgrounds || []).length) return;
+            updateSetting('bgMode', mode);
+            startBackgroundCycle();
+            renderCustomBackgrounds();
+        });
+    });
 
     // Basic weather widget: temperature + symbol only.
     setWeatherDetailClasses(widgetEl, 'compact');

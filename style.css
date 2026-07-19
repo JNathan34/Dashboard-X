@@ -1973,6 +1973,26 @@ body.ai-chat-fullscreen {
 .custom-bg-item {
   position: relative;
 }
+.background-mode-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:16px 0; }
+.background-mode-card { display:flex; align-items:center; gap:12px; padding:14px; border:1px solid rgba(255,255,255,.14); border-radius:14px; background:rgba(255,255,255,.055); color:var(--white); text-align:left; cursor:pointer; }
+.background-mode-card > i { font-size:1.55rem; color:var(--brand-color); }
+.background-mode-card span { display:flex; flex-direction:column; gap:3px; }
+.background-mode-card small { color:var(--sub); line-height:1.3; }
+.background-mode-card.active { border-color:var(--brand-color); background:rgba(var(--brand-rgb),.14); box-shadow:inset 0 0 0 1px var(--brand-color); }
+.background-mode-card:disabled { opacity:.45; cursor:not-allowed; }
+.background-interval-row { display:none; align-items:center; justify-content:space-between; gap:14px; margin:0 0 14px; }
+.background-interval-row.visible { display:flex; }
+.background-interval-row label { font-weight:600; }
+.background-interval-row .settings-input { width:min(310px,60%); }
+.background-upload-btn { width:100%; display:flex; align-items:center; justify-content:center; gap:8px; padding:13px; }
+.background-url-details { margin-top:12px; color:var(--sub); }
+.background-url-details summary { cursor:pointer; font-size:.88rem; }
+.background-url-row { display:flex; gap:10px; margin-top:10px; }
+.background-url-row .settings-input { flex:1; }
+.background-list-status { margin:18px 0 10px; color:var(--sub); font-size:.88rem; }
+.custom-background-grid { max-height:300px; overflow-y:auto; padding-right:5px; }
+.custom-bg-item::after { content:'Use this picture'; position:absolute; left:7px; bottom:7px; padding:5px 7px; border-radius:7px; background:rgba(0,0,0,.72); color:#fff; font-size:.7rem; pointer-events:none; }
+.custom-bg-item.active::after { content:'Currently selected'; }
 .custom-bg-delete {
   position: absolute;
   top: 5px;
@@ -1992,6 +2012,11 @@ body.ai-chat-fullscreen {
 }
 .custom-bg-item:hover .custom-bg-delete {
   opacity: 1;
+}
+@media (max-width:620px) {
+  .background-mode-picker { grid-template-columns:1fr; }
+  .background-interval-row, .background-url-row { align-items:stretch; flex-direction:column; }
+  .background-interval-row .settings-input { width:100%; }
 }
 
 /* Link Management in Settings */
