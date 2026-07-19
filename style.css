@@ -2084,6 +2084,49 @@ body.ai-chat-fullscreen {
   border-top: 1px solid rgba(255,255,255,0.08);
 }
 
+.cloud-manual-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cloud-manual-actions .cloud-action-btn {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 58px;
+  text-align: left;
+}
+
+.cloud-manual-actions .cloud-action-btn > i {
+  flex: 0 0 auto;
+  font-size: 1.35rem;
+  color: var(--brand-color);
+}
+
+.cloud-manual-actions .cloud-action-btn > span {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-manual-actions .cloud-action-btn strong {
+  font-size: 0.9rem;
+}
+
+.cloud-manual-actions .cloud-action-btn small {
+  color: rgba(255,255,255,0.58);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .cloud-manual-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 .classic-search-launchers[hidden],
 .classic-search-launchers button[hidden] {
   display: none !important;
@@ -2652,6 +2695,16 @@ body.one-button-mode #info-section {
   width: min(800px, calc(100vw - 40px));
   margin: 0 !important;
   transform: translateX(-50%);
+}
+
+/* Prevent saved positions flashing before the first responsive layout pass. */
+body.dashboard-layout-pending :is(#apps, #info-section, #user-profile-pic, .single-button-controls, #settings-icon) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+body:not(.dashboard-layout-pending) :is(#apps, #info-section, #user-profile-pic, .single-button-controls, #settings-icon) {
+  transition: opacity 0.16s ease;
 }
 
 #info-section[hidden] {

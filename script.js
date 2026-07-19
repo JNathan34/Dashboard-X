@@ -8194,6 +8194,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnEl: null,
     userCardEl: null,
     syncBtnEl: null,
+    uploadBtnEl: null,
 
     init() {
       // Always render the initial UI state for the cloud features.
@@ -8233,28 +8234,10 @@ document.addEventListener('DOMContentLoaded', () => {
       scriptApi.onload = () => gapi.load('client', async () => {
         await this.initGapiClient();
         if (this.accessToken) {
-            gapi.client.setToken({ access_token: this.accessToken });
-            await this.fetchUserInfo();
-            const shouldPushLocal = localStorage.getItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START) === '1';
-            if (shouldPushLocal) {
-              localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
-              try {
-                const response = await gapi.client.drive.files.list({
-                  q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
-                  spaces: 'appDataFolder',
-                  fields: 'files(id, name)'
-                });
-                const files = response.result.files;
-                if (files && files.length > 0) {
-                  this.saveFileId = files[0].id;
-                }
-              } catch (e) {
-                // ignore; saveToCloud will create a file if needed
-              }
-              await this.saveToCloud();
-            } else {
-              await this.syncFromCloud();
-            }
+          gapi.client.setToken({ access_token: this.accessToken });
+          await this.fetchUserInfo();
+          localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
+          this.log('Connected — choose Upload or Sync');
         }
       });
       document.head.appendChild(scriptApi);
@@ -8294,27 +8277,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
-          this.fetchUserInfo().then(async () => {
-            const shouldPushLocal = localStorage.getItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START) === '1';
-            if (shouldPushLocal) {
-              localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
-              try {
-                const response = await gapi.client.drive.files.list({
-                  q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
-                  spaces: 'appDataFolder',
-                  fields: 'files(id, name)'
-                });
-                const files = response.result.files;
-                if (files && files.length > 0) {
-                  this.saveFileId = files[0].id;
-                }
-              } catch (e) {
-                // ignore; saveToCloud will create a file if needed
-              }
-              await this.saveToCloud();
-            } else {
-              await this.syncFromCloud();
-            }
+          this.fetchUserInfo().then(() => {
+            localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
+            this.log('Connected — choose Upload or Sync');
           });
           CalendarManager.init(); // Refresh calendar with new token
         },
@@ -8406,6 +8371,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.syncBtnEl) {
         this.syncBtnEl.style.display = isSignedIn ? 'flex' : 'none';
       }
+      if (this.uploadBtnEl) {
+        this.uploadBtnEl.style.display = isSignedIn ? 'flex' : 'none';
+      }
 
       if (this.btnEl) {
         if (isSignedIn) {
@@ -8467,13 +8435,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
     scheduleSave() {
       if (!this.accessToken || this.isRestoring) return;
-      this.log('Syncing changes...');
       clearTimeout(this.saveTimeout);
-      this.saveTimeout = setTimeout(() => this.saveToCloud(), 2000); // Debounce 2s
+      this.log('Local changes ready to upload');
+    },
+
+    async uploadNow() {
+      if (!this.accessToken) return alert('Sign in with Google first.');
+      if (!confirm('Upload this browser\'s dashboard to Google Drive?\n\nThis replaces the dashboard currently stored in the cloud.')) return;
+      await this.saveToCloud();
+    },
+
+    async downloadNow() {
+      if (!this.accessToken) return alert('Sign in with Google first.');
+      if (!confirm('Download the dashboard from Google Drive?\n\nThis replaces the dashboard currently saved in this browser. Export a backup first if needed.')) return;
+      await this.syncFromCloud({ force: true });
     },
 
     async saveToCloud() {
       try {
+        if (!this.saveFileId && gapi?.client?.drive) {
+          const existingResponse = await gapi.client.drive.files.list({
+            q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
+            spaces: 'appDataFolder',
+            fields: 'files(id, name)',
+          });
+          const existingFiles = existingResponse?.result?.files;
+          if (Array.isArray(existingFiles) && existingFiles.length > 0) {
+            this.saveFileId = existingFiles[0].id;
+          }
+        }
         const timestamp = Date.now();
         localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(timestamp));
         const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
@@ -8537,7 +8527,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!response.ok) throw { result: val };
 
         if (!this.saveFileId && val.id) this.saveFileId = val.id;
-        this.log('Saved to Cloud');
+        this.log('Upload complete');
       } catch (e) {
         console.error('Cloud Save Error:', e);
         let msg = 'Save Failed';
@@ -11147,13 +11137,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div id="cloud-status-text" style="font-size: 0.8rem; opacity: 0.6;">Sync settings across devices</div>
             </div>
           </div>
-          <button id="cloud-sync-btn" style="display:none; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.1); color: #fff; width: 36px; height: 36px; border-radius: 10px; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;" title="Sync Now">
-            <i class="uil uil-sync"></i>
-          </button>
         </div>
         
         <div id="cloud-user-card" style="display:none; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; align-items: center; gap: 12px; border: 1px solid rgba(255,255,255,0.05);">
             <!-- Injected via JS -->
+        </div>
+
+        <div class="cloud-manual-actions">
+          <button id="cloud-upload-btn" class="settings-btn cloud-action-btn" type="button" style="display:none;">
+            <i class="uil uil-cloud-upload" aria-hidden="true"></i>
+            <span><strong>Upload</strong><small>Send this dashboard to Drive</small></span>
+          </button>
+          <button id="cloud-sync-btn" class="settings-btn cloud-action-btn" type="button" style="display:none;">
+            <i class="uil uil-cloud-download" aria-hidden="true"></i>
+            <span><strong>Sync</strong><small>Download the dashboard from Drive</small></span>
+          </button>
         </div>
         
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
@@ -11170,12 +11168,14 @@ document.addEventListener('DOMContentLoaded', () => {
       CloudManager.userCardEl = document.getElementById('cloud-user-card');
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
       CloudManager.syncBtnEl = document.getElementById('cloud-sync-btn');
+      CloudManager.uploadBtnEl = document.getElementById('cloud-upload-btn');
       
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
       if (CloudManager.syncBtnEl) {
-        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.syncFromCloud({ force: true }));
-        CloudManager.syncBtnEl.addEventListener('mouseenter', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.2)');
-        CloudManager.syncBtnEl.addEventListener('mouseleave', () => CloudManager.syncBtnEl.style.background = 'rgba(255,255,255,0.1)');
+        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.downloadNow());
+      }
+      if (CloudManager.uploadBtnEl) {
+        CloudManager.uploadBtnEl.addEventListener('click', () => CloudManager.uploadNow());
       }
       
       // Add hover effect
@@ -13851,9 +13851,17 @@ document.addEventListener('DOMContentLoaded', () => {
   if (ONE_BUTTON_MODE) {
     try {
       OneButtonEditor.init();
+      // OneButtonEditor performs its final positioning in an animation frame.
+      // Reveal only after that frame has painted so stale saved coordinates
+      // never flash before the responsive preset is applied.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.classList.remove('dashboard-layout-pending');
+      }));
     } catch (e) {
       fallbackToClassicAfterWidgetsBootFailure(e);
     }
+  } else {
+    document.body.classList.remove('dashboard-layout-pending');
   }
   getLocation();
   setupSettings();
