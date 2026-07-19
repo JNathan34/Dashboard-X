@@ -5,6 +5,14 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="A personal dashboard with quick links to favorite apps and websites.">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="preload" href="script.js" as="script">
   
   <link rel="shortcut icon" href="fav.png"/>
   <!-- Modern Font -->
@@ -22,10 +30,7 @@
   <script>
     (() => {
       try {
-        const saved = JSON.parse(localStorage.getItem('dashboard_settings_global') || localStorage.getItem('dashboard_settings') || '{}') || {};
-        const mode = String(saved.dashboardMode || 'classic').trim().toLowerCase();
-        const isClassic = mode === 'classic' || mode === 'old';
-        document.body.classList.toggle('one-button-mode', !isClassic);
+        document.body.classList.add('one-button-mode');
       } catch (e) {
         // Classic is the default.
       }
@@ -101,9 +106,9 @@
   </section>
 
   <!-- SETTINGS -->
-  <div id="settings-icon">
-    <i class="uil uil-cog"></i>
-  </div>
+  <button id="settings-icon" type="button" aria-label="Open settings" title="Open settings">
+    <i class="uil uil-cog" aria-hidden="true"></i>
+  </button>
   <button id="single-button-add-btn" type="button">Add</button>
   <button id="single-button-delete-btn" type="button" aria-pressed="false">Delete</button>
   <button id="single-button-edit-btn" type="button" aria-pressed="false">Edit</button>
@@ -157,18 +162,15 @@
 
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Settings sections">
-          <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section">Designs</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-layout-section">Layout</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section">Accent</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-background-section">Background</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section">Playlist</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-interface-section">Interface</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-search-section">Search</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-icon-source-section">Icons</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section">Apps</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-sites-section">Websites</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section">AI</button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section">Backup</button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section"><i class="uil uil-layers" aria-hidden="true"></i><span>Designs</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section"><i class="uil uil-palette" aria-hidden="true"></i><span>Accent</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-section"><i class="uil uil-image" aria-hidden="true"></i><span>Background</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section"><i class="uil uil-images" aria-hidden="true"></i><span>Playlist</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-interface-section"><i class="uil uil-sliders-v-alt" aria-hidden="true"></i><span>Interface</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-search-section"><i class="uil uil-search" aria-hidden="true"></i><span>Search</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section"><i class="uil uil-apps" aria-hidden="true"></i><span>Shortcuts</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section"><i class="uil uil-robot" aria-hidden="true"></i><span>AI</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section"><i class="uil uil-cloud-download" aria-hidden="true"></i><span>Backup</span></button>
         </nav>
 
         <div class="settings-sections">
@@ -186,7 +188,7 @@
             <div class="settings-designs-toggles">
               <label class="settings-inline-toggle">
                 <input type="checkbox" id="design-include-links" checked>
-                Include apps & websites
+                Include shortcuts
               </label>
               <label class="settings-inline-toggle">
                 <input type="checkbox" id="design-include-widgets" checked>
@@ -195,15 +197,6 @@
             </div>
             <div id="designs-list" class="settings-designs-list"></div>
             <p class="settings-subtitle">Designs are saved locally in your browser. Use Export/Import Designs to move them between devices.</p>
-          </div>
-
-          <div class="settings-section" id="settings-layout-section">
-            <h3>Dashboard Layout</h3>
-            <select id="dashboard-mode-select" class="settings-input">
-              <option value="classic">Classic Mode</option>
-              <option value="widgets">Widget Mode</option>
-            </select>
-            <p class="settings-subtitle">Switching layout reloads the page.</p>
           </div>
 
           <div class="settings-section" id="settings-accent-section">
@@ -247,7 +240,7 @@
              <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
              <h3>App Icon Size</h3>
              <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
-             <p class="settings-subtitle">Changes the icon size on app tiles (Classic mode) and app shortcuts (Advanced mode).</p>
+             <p class="settings-subtitle">Changes the icon size on dashboard shortcuts.</p>
           </div>
 
           <div class="settings-section" id="settings-search-section">
@@ -271,58 +264,39 @@
                 <p class="settings-subtitle" style="margin-top:8px;">Shows an icon on the left side of the search bar to switch engines.</p>
               </div>
             </div>
-          </div>
-
-          <div class="settings-section" id="settings-icon-source-section">
-            <h3>App Icon Source</h3>
-            <label style="display:flex; align-items:center; gap:10px; font-size:0.95rem;">
-              <input type="checkbox" id="website-icon-toggle">
-              Use website icon
-            </label>
-            <p class="settings-subtitle">When enabled, app tiles use each website&apos;s icon instead of the custom icon class.</p>
+            <div class="settings-search-launcher-options">
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Calendar Button</label>
+                <label class="settings-inline-toggle">
+                  <input type="checkbox" id="search-calendar-launcher-toggle" checked>
+                  Show beside the search bar
+                </label>
+              </div>
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">AI Button</label>
+                <label class="settings-inline-toggle">
+                  <input type="checkbox" id="search-ai-launcher-toggle" checked>
+                  Show beside the search bar
+                </label>
+              </div>
+            </div>
+            <p class="settings-subtitle" style="margin-top:10px;">When both buttons are hidden, the search bar automatically uses the full centered width.</p>
           </div>
 
           <div class="settings-section" id="settings-apps-section">
-            <h3>Manage Apps</h3>
-            <div class="settings-inline-row">
-              <button id="classic-apps-edit-mode-btn" class="settings-btn" type="button">
-                <i class="uil uil-edit" aria-hidden="true"></i> Enter Edit Mode
-              </button>
-              <p class="settings-subtitle">Classic mode: rearrange apps on the dashboard grid and edit name/URL/icon from each tile.</p>
-            </div>
-            <div id="apps-management-list">
-              <!-- App management UI will be injected here -->
-            </div>
-            <div class="add-new-form">
-              <input type="text" id="new-app-name" placeholder="Name (e.g., YouTube)" class="settings-input">
-              <input type="text" id="new-app-url" placeholder="URL (e.g., https://youtube.com)" class="settings-input">
-              <input type="text" id="new-app-icon" placeholder="Icon class, image URL, or favicon" class="settings-input">
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button id="new-app-icon-upload-btn" class="settings-btn" type="button">Upload Icon File</button>
-                <button id="new-app-icon-website-btn" class="settings-btn" type="button" title="Use website icon">Use Website Icon</button>
-                <input type="file" id="new-app-icon-file" accept="image/*,.svg" style="display:none;">
-              </div>
-              <button id="add-new-app-btn" class="settings-btn">Add App</button>
-            </div>
-            <p class="settings-subtitle" style="margin-top: 10px;">Use Unicons classes (e.g. <code>uil-youtube</code>) or image links/files (SVG, PNG, JPG, WEBP). To use the website icon, click "Use Website Icon" or set the icon to <code>favicon</code>. Find class icons at <a href="https://iconscout.com/unicons/free-line-icons" target="_blank" style="color: var(--brand-color);">Unicons</a>.</p>
-          </div>
-
-          <div class="settings-section" id="settings-sites-section">
-            <h3>Manage Websites</h3>
-            <div id="sites-management-list">
-              <!-- Site management UI will be injected here -->
-            </div>
-            <div class="add-new-form">
-              <input type="text" id="new-site-name" placeholder="Name (e.g., my-project.dev)" class="settings-input">
-              <input type="text" id="new-site-url" placeholder="URL (e.g., https://my-project.dev)" class="settings-input">
-              <button id="add-new-site-btn" class="settings-btn">Add Site</button>
-            </div>
+            <h3>Shortcut Icons</h3>
+            <label class="settings-inline-toggle">
+              <input type="checkbox" id="website-icon-toggle">
+              Prefer website icons
+            </label>
+            <p class="settings-subtitle">Uses each website&apos;s icon when available. Individual shortcuts can still use a custom icon.</p>
+            <p class="settings-subtitle" style="margin-top:12px;">Add, edit, move, or delete individual shortcuts directly from the dashboard controls.</p>
           </div>
 
           <div class="settings-section" id="settings-ai-section">
             <h3>Google Gemini API Key</h3>
             <div class="settings-password">
-              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy...">
+              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false">
               <button id="gemini-key-visibility-btn" class="settings-password-toggle" type="button" aria-label="Show API key" title="Show/Hide">
                 <i class="uil uil-eye" aria-hidden="true"></i>
               </button>
@@ -333,28 +307,22 @@
           <div class="settings-section" id="settings-backup-section">
             <h3>Backup & Restore</h3>
             <div class="button-group">
-              <button id="export-settings-btn" class="settings-btn"><i class="uil uil-export"></i> Export All Data</button>
+              <button id="export-settings-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export All Data</button>
               <label for="import-settings-input" class="settings-btn"><i class="uil uil-import"></i> Import All Data</label>
               <input type="file" id="import-settings-input" accept=".json" style="display: none;">
             </div>
-            <p class="settings-subtitle">Exports/imports everything: Classic + Advanced dashboards, widgets/layout, designs, and chat history.</p>
+            <p class="settings-subtitle">Exports or imports your shortcuts, widgets, layout, designs, settings, and local chat history.</p>
+            <div class="settings-danger-zone">
+              <div>
+                <div class="settings-danger-title">Reset Dashboard</div>
+                <p>Restore the default shortcuts, widgets, appearance, designs, and local chat history.</p>
+              </div>
+              <button id="reset-dashboard-btn" class="settings-btn danger-btn" type="button">
+                <i class="uil uil-redo" aria-hidden="true"></i> Reset Dashboard
+              </button>
+            </div>
           </div>
 
-          <div class="settings-section" id="settings-about-section">
-            <h3>About</h3>
-            <div class="settings-about-title">Dashboard X</div>
-            <div class="settings-about-sub">Created by Jacob Nathan.</div>
-            <ul class="settings-about-list">
-              <li><strong>Basic (Classic) Mode:</strong> app grid with edit mode (move, add, edit).</li>
-              <li><strong>Advanced (Widgets) Mode:</strong> draggable widgets (weather, search, clocks, AI chat, notes, more).</li>
-              <li><strong>Dashboard Designs:</strong> save, preview, apply, import/export.</li>
-              <li><strong>Backup & Restore:</strong> export/import all your data.</li>
-              <li><strong>Search:</strong> engine selector + customizable search bar.</li>
-            </ul>
-            <p class="settings-subtitle" style="margin-top: 12px;">Tip: Use Settings → Designs to save different layouts and switch between them.</p>
-          </div>
-
-      <button id="settings-close-btn">Close</button>
         </div>
       </div>
     </div>
@@ -366,16 +334,25 @@
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/brands.css">
 
   <!-- SortableJS for Draggable Grid -->
-  <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 
   <!-- Syntax Highlighting Script -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 
   <!-- Markdown Rendering (for AI chat formatting) -->
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
 
   <!-- Script must be at the end of the body -->
   <script src="script.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {
+          // Caching is an enhancement; the dashboard still works without it.
+        });
+      }, { once: true });
+    }
+  </script>
 </body>
 </html>

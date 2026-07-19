@@ -74,14 +74,14 @@ const CONFIG = {
     useWebsiteIcons: false,
     geminiApiKey: '',
     aiModel: 'gemini-3-flash-preview',
-    dashboardMode: 'classic', // widgets (new) or classic (old)
+    dashboardMode: 'widgets', // Unified dashboard; legacy mode data remains supported for migration/import.
     // Layout is now simpler, AI chat is nested within Apps
     layout: [],
     timeFormat: '12',
     clockColor: false,
     centerApps: true,
     gridColumns: 4,
-    gridSize: 1,
+    gridSize: 0.5,
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh', // refresh, or ms value
@@ -92,6 +92,8 @@ const CONFIG = {
     iconLabelSize: 0.72,
     searchEngine: 'google', // google | bing | duckduckgo
     showSearchEngineSelector: true,
+    showCalendarSearchLauncher: true,
+    showAiSearchLauncher: true,
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -124,6 +126,13 @@ const LOCAL_META_KEYS = Object.freeze({
   CLOUD_PUSH_ON_START: 'dashboard_cloud_push_on_start',
   WIDGETS_BOOT_FAILED: 'dashboard_widgets_boot_failed',
 });
+
+const escapeHtml = (value) => String(value ?? '')
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+  .replaceAll("'", '&#039;');
 
 // =================================================================================
 // RUNTIME ERROR OVERLAY (helps when the dashboard goes blank)
@@ -521,7 +530,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const settingsIcon = document.getElementById('settings-icon');
   const settingsPanel = document.getElementById('settings-panel');
-  const settingsCloseBtn = document.getElementById('settings-close-btn');
   const settingsPanelContent = settingsPanel?.querySelector?.('.settings-panel-content') || null;
   const settingsCloseBtnTop = document.getElementById('settings-close-btn-top');
   const settingsSearchInput = document.getElementById('settings-search-input');
@@ -553,9 +561,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const customBgList = document.getElementById('custom-bg-list');
   const bgModeSelect = document.getElementById('bg-mode-select');
   const bgIntervalSelect = document.getElementById('bg-interval-select');
-  const dashboardModeSelect = document.getElementById('dashboard-mode-select');
   const searchEngineSelect = document.getElementById('search-engine-select');
   const searchEngineSelectorToggle = document.getElementById('search-engine-selector-toggle');
+  const searchCalendarLauncherToggle = document.getElementById('search-calendar-launcher-toggle');
+  const searchAiLauncherToggle = document.getElementById('search-ai-launcher-toggle');
   const classicAppsEditModeBtn = document.getElementById('classic-apps-edit-mode-btn');
 
   const bgDimSlider = document.getElementById('bg-dim-slider');
@@ -564,6 +573,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const openaiApiKeyInput = document.getElementById('openai-api-key');
   const geminiKeyVisibilityBtn = document.getElementById('gemini-key-visibility-btn');
   const exportSettingsBtn = document.getElementById('export-settings-btn');
+  const resetDashboardBtn = document.getElementById('reset-dashboard-btn');
   const deleteAllChatsBtn = document.getElementById('delete-all-chats-btn');
   const importSettingsInput = document.getElementById('import-settings-input');
 
@@ -613,6 +623,182 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const loadStoredSettings = (key) => safeParseJson(localStorage.getItem(key) || 'null', {});
+
+  const convertSitesToWidgetApps = (rawApps, rawSites) => {
+    const apps = Array.isArray(rawApps)
+      ? rawApps.filter((item) => item && typeof item === 'object').map((item) => ({ ...item }))
+      : [];
+    const sites = Array.isArray(rawSites) ? rawSites : [];
+    const usedIds = new Set(apps.map((app) => String(app.id || '').trim()).filter(Boolean));
+    const usedUrls = new Set(apps.map((app) => normalizeDashboardUrl(app.url)).filter(Boolean));
+
+    sites.forEach((site, index) => {
+      if (!site || typeof site !== 'object') return;
+      const url = normalizeDashboardUrl(site.url);
+      if (!url || usedUrls.has(url)) return;
+
+      const name = String(site.name || '').trim() || `Website ${index + 1}`;
+      const slug = `${name}-${url}`.toLowerCase()
+        .replace(/https?:\/\//g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 34) || `website-${index + 1}`;
+      let id = `app-site-${slug}`;
+      let suffix = 2;
+      while (usedIds.has(id)) {
+        id = `app-site-${slug}-${suffix}`;
+        suffix += 1;
+      }
+
+      usedIds.add(id);
+      usedUrls.add(url);
+      apps.push({ id, name, url, icon: 'favicon' });
+    });
+
+    return apps;
+  };
+
+  function syncSearchLauncherVisibility() {
+    const showCalendar = currentSettings.showCalendarSearchLauncher !== false
+      && currentSettings.showCalendarSearchLauncher !== 'false';
+    const showAi = currentSettings.showAiSearchLauncher !== false
+      && currentSettings.showAiSearchLauncher !== 'false';
+    document.querySelectorAll('.classic-search-launchers').forEach((launchers) => {
+      const calendarBtn = launchers.querySelector('.classic-calendar-launcher');
+      const aiBtn = launchers.querySelector('.classic-ai-launcher');
+      if (calendarBtn instanceof HTMLElement) calendarBtn.hidden = !showCalendar;
+      if (aiBtn instanceof HTMLElement) aiBtn.hidden = !showAi;
+      launchers.hidden = !showCalendar && !showAi;
+    });
+    if (searchCalendarLauncherToggle instanceof HTMLInputElement) searchCalendarLauncherToggle.checked = showCalendar;
+    if (searchAiLauncherToggle instanceof HTMLInputElement) searchAiLauncherToggle.checked = showAi;
+  }
+
+  const buildClassicDashboardWidgetLayout = (apps) => {
+    const stride = 89;
+    const viewportWidth = Math.max(360, Number(window.innerWidth) || 1280);
+    const layout = {};
+    const unitsForPixels = (pixels) => Math.max(1, (Math.max(77, pixels) + 12) / stride);
+    const place = (id, x, y, widthPx, heightPx) => {
+      layout[id] = {
+        x: Math.max(0, x),
+        y: Math.max(0, y),
+        w: Number(unitsForPixels(widthPx).toFixed(4)),
+        h: Number(unitsForPixels(heightPx).toFixed(4)),
+      };
+    };
+
+    const isCompact = viewportWidth < 900;
+    const clockWidth = Math.min(620, viewportWidth * 0.82);
+    place('widget-time', (viewportWidth - clockWidth) / 2, isCompact ? 0 : 20, clockWidth, 110);
+
+    const searchWidth = isCompact
+      ? Math.max(300, viewportWidth * 0.78)
+      : Math.min(1240, Math.max(300, viewportWidth * 0.72));
+    place('widget-search', (viewportWidth - searchWidth) / 2, isCompact ? 198 : 128, searchWidth, 77);
+
+    const weatherWidth = Math.min(180, Math.max(150, viewportWidth * 0.24));
+    const weatherX = isCompact ? (viewportWidth - weatherWidth) / 2 : Math.max(12, viewportWidth - weatherWidth - 20);
+    // Keep a full grid unit between the compact weather and search widgets.
+    // Their layout boxes are 77px tall even though the classic weather pill
+    // is visually shorter, so an overlap here causes collision resolution to
+    // move the weather widget away from its intended position.
+    place('widget-weather', weatherX, isCompact ? 120 : 20, weatherWidth, 77);
+
+    const appGap = 20;
+    const compactColumns = viewportWidth >= 620 ? 3 : 2;
+    const compactAvailableWidth = Math.max(280, viewportWidth - 80);
+    const compactCardWidth = Math.min(
+      205,
+      (compactAvailableWidth - ((compactColumns - 1) * appGap)) / compactColumns
+    );
+    const appWidthPx = isCompact ? Math.max(132, compactCardWidth) : 184;
+    const appHeightPx = isCompact ? 140 : 140;
+    const appsPerRow = isCompact
+      ? compactColumns
+      : Math.max(1, Math.min(5, Math.floor((viewportWidth - 40 + appGap) / (appWidthPx + appGap))));
+    const rowWidth = (appsPerRow * appWidthPx) + ((appsPerRow - 1) * appGap);
+    const firstX = Math.max(20, (viewportWidth - rowWidth) / 2);
+    const firstY = isCompact ? 309 : 239;
+
+    (Array.isArray(apps) ? apps : []).forEach((app, index) => {
+      const id = String(app?.id || '').trim();
+      if (!id) return;
+      place(
+        id,
+        firstX + ((index % appsPerRow) * (appWidthPx + appGap)),
+        firstY + (Math.floor(index / appsPerRow) * (appHeightPx + appGap)),
+        appWidthPx,
+        appHeightPx
+      );
+    });
+
+    return layout;
+  };
+
+  const applyClassicWidgetAppearancePreset = (rawSettings, apps) => {
+    const settings = rawSettings && typeof rawSettings === 'object' ? { ...rawSettings } : {};
+    settings['widget-time'] = {
+      ...(settings['widget-time'] || {}),
+      fontSize: 5,
+      showSeconds: true,
+      showDate: true,
+      dateFormat: 'long',
+      classicStyle: true,
+      showBorder: false,
+      transparency: 1,
+      removed: false,
+    };
+    settings['widget-search'] = {
+      ...(settings['widget-search'] || {}),
+      classicStyle: true,
+      showBorder: false,
+      transparency: 1,
+      removed: false,
+    };
+    settings['widget-weather'] = {
+      ...(settings['widget-weather'] || {}),
+      classicStyle: true,
+      view: 'summary',
+      autoDetailBySize: false,
+      detailLevel: 'normal',
+      fontScale: 1,
+      showBorder: true,
+      transparency: 0.65,
+      removed: false,
+    };
+    (Array.isArray(apps) ? apps : []).forEach((app) => {
+      const id = String(app?.id || '').trim();
+      if (!id) return;
+      settings[id] = {
+        ...(settings[id] || {}),
+        classicStyle: true,
+        iconScale: 0.82,
+        labelBubble: 'off',
+        labelSizeMode: 'custom',
+        labelSize: 1.05,
+        showBorder: true,
+        transparency: 0.65,
+      };
+    });
+    return settings;
+  };
+
+  const restoreClassicDashboardAsWidgets = (classicSettings, widgetSettings, classicApps, classicSites) => {
+    const unifiedApps = convertSitesToWidgetApps(classicApps, classicSites);
+    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...widgetSettings, ...classicSettings }));
+    localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(unifiedApps));
+    localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify(classicSites));
+    localStorage.setItem('dashboard_single_button_layout', JSON.stringify(buildClassicDashboardWidgetLayout(unifiedApps)));
+
+    const savedWidgetSettings = applyClassicWidgetAppearancePreset(
+      safeParseJson(localStorage.getItem('dashboard_single_widget_settings') || 'null', {}),
+      unifiedApps
+    );
+    localStorage.setItem('dashboard_single_widget_settings', JSON.stringify(savedWidgetSettings));
+    localStorage.setItem('dashboard_classic_responsive_layout', '1');
+    return unifiedApps;
+  };
 
   const migrateSeparatedStorageIfNeeded = () => {
     const hasGlobal = !!localStorage.getItem(STORAGE_KEYS.GLOBAL_SETTINGS);
@@ -678,30 +864,79 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${scheme}://${raw}`;
   };
 
-  migrateSeparatedStorageIfNeeded();
+  const migrateToUnifiedDashboard = () => {
+    const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+    const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
+    const widgetSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
+    const classicApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
+    const classicSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
+    const widgetApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
+    const widgetSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+    const storedMode = String(globalSettings.dashboardMode || '').trim();
+    const previousMode = storedMode
+      ? normalizeDashboardMode(storedMode)
+      : ((classicApps.length > 0 || classicSites.length > 0) && widgetApps.length === 0 && widgetSites.length === 0
+        ? 'classic'
+        : 'widgets');
 
-  const parseDashboardModeOverride = (value) => {
-    const token = String(value || '').trim().toLowerCase();
-    if (!token) return null;
-    if (token === 'classic' || token === 'basic' || token === 'old') return 'classic';
-    if (token === 'widgets' || token === 'advanced' || token === 'widget') return 'widgets';
-    return null;
+    const needsV1Repair = !!localStorage.getItem('dashboard_unified_migration_v1')
+      && !localStorage.getItem('dashboard_unified_migration_v2')
+      && widgetApps.length === 0
+      && (classicApps.length > 0 || classicSites.length > 0);
+    const classicUnifiedForComparison = convertSitesToWidgetApps(classicApps, classicSites);
+    const widgetUrlSet = new Set(widgetApps.map((app) => normalizeDashboardUrl(app?.url)).filter(Boolean));
+    const sameShortcutSet = classicUnifiedForComparison.length === widgetApps.length
+      && classicUnifiedForComparison.every((app) => widgetUrlSet.has(normalizeDashboardUrl(app?.url)));
+    const needsClassicAppearanceRepair = !!localStorage.getItem('dashboard_unified_migration_v1')
+      && !localStorage.getItem('dashboard_unified_migration_v3')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+    const needsClassicFineTune = !!localStorage.getItem('dashboard_unified_migration_v3')
+      && !localStorage.getItem('dashboard_unified_migration_v4')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+    const needsClassicPixelTune = !!localStorage.getItem('dashboard_unified_migration_v4')
+      && !localStorage.getItem('dashboard_unified_migration_v5')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+    const needsClassicGridRepair = !!localStorage.getItem('dashboard_unified_migration_v5')
+      && !localStorage.getItem('dashboard_unified_migration_v6')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+    const needsResponsiveClassicRepair = !!localStorage.getItem('dashboard_unified_migration_v6')
+      && !localStorage.getItem('dashboard_unified_migration_v7')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+    const needsCompactClassicRepair = !!localStorage.getItem('dashboard_unified_migration_v7')
+      && !localStorage.getItem('dashboard_unified_migration_v8')
+      && sameShortcutSet
+      && classicUnifiedForComparison.length > 0;
+
+    if (previousMode === 'classic' || needsV1Repair || needsClassicAppearanceRepair || needsClassicFineTune || needsClassicPixelTune || needsClassicGridRepair || needsResponsiveClassicRepair || needsCompactClassicRepair) {
+      restoreClassicDashboardAsWidgets(classicSettings, widgetSettings, classicApps, classicSites);
+    } else {
+      const unifiedApps = convertSitesToWidgetApps(widgetApps, widgetSites);
+      localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(unifiedApps));
+    }
+
+    globalSettings.dashboardMode = 'widgets';
+    localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalSettings));
+    localStorage.setItem('dashboard_unified_migration_v1', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v2', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v3', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v4', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v5', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v6', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v7', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v8', String(Date.now()));
   };
 
-  const modeOverride = parseDashboardModeOverride(new URLSearchParams(window.location.search).get('mode'));
-  if (modeOverride) {
-    try {
-      const globalExisting = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
-      globalExisting.dashboardMode = modeOverride;
-      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalExisting));
-      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
-    } catch (e) {
-      // ignore
-    }
-  }
+  migrateSeparatedStorageIfNeeded();
+
+  migrateToUnifiedDashboard();
 
   const persistedGlobalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
-  let ONE_BUTTON_MODE = normalizeDashboardMode(persistedGlobalSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode) !== 'classic';
+  let ONE_BUTTON_MODE = true;
   const SNAP_UNIT_PX = 77;
   const SNAP_GAP_PX = 12;
   const SNAP_STRIDE_PX = SNAP_UNIT_PX + SNAP_GAP_PX;
@@ -756,7 +991,7 @@ document.addEventListener('DOMContentLoaded', () => {
     widgetSettingsById: {},
     activeSettingsWidgetId: null,
     initialized: false,
-    snapScale: 1,
+    snapScale: 0.5,
     snapUnitPx: SNAP_UNIT_PX,
     snapGapPx: SNAP_GAP_PX,
     snapStridePx: SNAP_STRIDE_PX,
@@ -772,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     normalizeGridScale(value) {
       const numeric = Number(value);
-      if (!Number.isFinite(numeric)) return 1;
+      if (!Number.isFinite(numeric)) return 0.5;
       if (numeric <= 0) return 0;
       if (numeric <= 0.1) return 0.1;
       if (numeric <= 0.2) return 0.2;
@@ -800,7 +1035,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     init() {
       if (!ONE_BUTTON_MODE) return;
-      this.setGridScale(currentSettings.gridSize ?? 1);
+      this.setGridScale(currentSettings.gridSize ?? 0.5);
 
       this.toggleBtn = document.getElementById('single-button-edit-btn');
       if (this.toggleBtn && this.toggleBtn.dataset.bound !== 'true') {
@@ -831,6 +1066,7 @@ document.addEventListener('DOMContentLoaded', () => {
       this.bindWidgetSettingsEvents();
       this.loadLayout();
       this.loadWidgetSettings();
+      this.applyClassicResponsiveLayout({ persist: true });
 
       if (this.isWidgetRemoved(ONE_BUTTON_SEARCH_WIDGET_ID)) {
         const legacySearchEl = document.getElementById('search');
@@ -845,13 +1081,28 @@ document.addEventListener('DOMContentLoaded', () => {
         this.ensureSearchWidget();
       }
       this.ensureSavedUtilityWidgets();
+      if (localStorage.getItem('dashboard_classic_responsive_layout') === '1') {
+        this.ensureTimeWidget(ONE_BUTTON_TIME_WIDGET_ID);
+        this.ensureWeatherWidget(ONE_BUTTON_WEATHER_WIDGET_ID);
+      }
       this.refresh();
       this.initialized = true;
 
       if (!this.resizeBound) {
-        window.addEventListener('resize', () => this.refresh({ persistLayout: false }));
+        window.addEventListener('resize', () => {
+          if (this.applyClassicResponsiveLayout({ persist: false })) this.refresh();
+          else this.refresh({ persistLayout: false });
+        });
         this.resizeBound = true;
       }
+    },
+
+    applyClassicResponsiveLayout(options = {}) {
+      if (localStorage.getItem('dashboard_classic_responsive_layout') !== '1') return false;
+      const preset = buildClassicDashboardWidgetLayout(APPS);
+      this.layoutById = { ...this.layoutById, ...preset };
+      if (options.persist === true) this.saveLayout();
+      return true;
     },
 
     getContainer() {
@@ -2406,6 +2657,53 @@ document.addEventListener('DOMContentLoaded', () => {
       searchWidget.dataset.widgetType = 'search';
       searchWidget.dataset.id = widgetId;
 
+      if (widgetId === ONE_BUTTON_SEARCH_WIDGET_ID && !searchWidget.querySelector('.classic-search-launchers')) {
+        const launchers = document.createElement('div');
+        launchers.className = 'classic-search-launchers';
+        launchers.innerHTML = `
+          <button type="button" class="view-toggle-btn classic-calendar-launcher" aria-label="Toggle calendar" aria-pressed="false" title="Calendar"><i class="uil uil-calendar-alt" aria-hidden="true"></i></button>
+          <button type="button" class="view-toggle-btn classic-ai-launcher" aria-label="Toggle AI assistant" aria-pressed="false" title="AI Assistant"><i class="uil uil-robot" aria-hidden="true"></i></button>
+        `;
+        const wrapper = searchWidget.querySelector('.search-wrapper');
+        searchWidget.insertBefore(launchers, wrapper || searchWidget.firstChild);
+
+        launchers.querySelector('.classic-calendar-launcher')?.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const button = event.currentTarget;
+          const existingWidget = this.getCalendarWidget();
+          if (existingWidget instanceof HTMLElement && !existingWidget.classList.contains('launcher-collapsed')) {
+            existingWidget.classList.add('launcher-collapsed');
+            if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'false');
+            return;
+          }
+          const id = existingWidget?.dataset?.id || this.buildUtilityWidgetId('calendar');
+          const widgetEl = id ? this.ensureCalendarWidget(id) : null;
+          widgetEl?.classList.remove('launcher-collapsed');
+          if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
+          this.refresh();
+        });
+        launchers.querySelector('.classic-ai-launcher')?.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const button = event.currentTarget;
+          const existingWidget = this.getWidgetsByType('ai')[0];
+          if (existingWidget instanceof HTMLElement && !existingWidget.classList.contains('launcher-collapsed')) {
+            existingWidget.classList.remove('fullscreen');
+            existingWidget.classList.add('launcher-collapsed');
+            document.body.classList.remove('ai-chat-fullscreen');
+            if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'false');
+            return;
+          }
+          const id = existingWidget?.dataset?.id || this.buildUtilityWidgetId('ai');
+          const widgetEl = id ? this.ensureAiChatWidget(id) : null;
+          widgetEl?.classList.remove('launcher-collapsed');
+          if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
+          this.refresh();
+        });
+      }
+      syncSearchLauncherVisibility();
+
       if (!searchWidget.querySelector('.single-resize-handle')) {
         searchWidget.appendChild(this.buildResizeHandle('Resize search bar'));
       }
@@ -2548,7 +2846,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     buildAiModelOptionsMarkup(selectedModel = '') {
       const selected = String(selectedModel || '').trim();
-      const globalModel = String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-2.0-flash').trim();
+      const globalModel = String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-3-flash-preview').trim();
       const globalLabel = CONFIG.AI_MODELS[globalModel] || globalModel || 'Global model';
       const modelOptions = Object.entries(CONFIG.AI_MODELS)
         .map(([value, label]) => `<option value="${value}"${selected === value ? ' selected' : ''}>${label}</option>`)
@@ -2562,18 +2860,18 @@ document.addEventListener('DOMContentLoaded', () => {
     buildAiWidgetMarkup() {
       return `
         <div class="one-button-ai-header">
-          <div class="one-button-ai-title">AI Chat</div>
+          <div class="one-button-ai-title"><i class="uil uil-robot" aria-hidden="true"></i><span>AI Chat</span></div>
           <div class="one-button-ai-toolbar">
             <select class="one-button-ai-model-select settings-input" aria-label="Select AI model">
               ${this.buildAiModelOptionsMarkup('')}
             </select>
-            <button type="button" class="one-button-ai-history-btn" title="Chat history">
+            <button type="button" class="one-button-ai-history-btn" title="Chat history" aria-label="Open chat history">
               <i class="uil uil-history"></i>
             </button>
-            <button type="button" class="one-button-ai-new-btn" title="New chat">
+            <button type="button" class="one-button-ai-new-btn" title="New chat" aria-label="Start a new chat">
               <i class="uil uil-plus"></i>
             </button>
-            <button type="button" class="one-button-ai-clear-btn" title="Clear current chat">
+            <button type="button" class="one-button-ai-clear-btn" title="Clear current chat" aria-label="Clear current chat">
               <i class="uil uil-trash-alt"></i>
             </button>
             <button type="button" class="one-button-ai-fullscreen-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
@@ -2639,8 +2937,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       return DOMPurify.sanitize(dirtyHtml, {
-        ADD_ATTR: ['target', 'rel', 'class', 'align'],
-        ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
+        ADD_ATTR: ['target', 'rel', 'class', 'align', 'start', 'reversed', 'checked', 'disabled', 'open'],
+        ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del', 'details', 'summary', 'kbd', 'mark', 'sub', 'sup'],
       });
     },
 
@@ -2716,6 +3014,72 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
           // ignore highlight errors
         }
+
+        // Keep code copyable as plain text while making any complete web URLs
+        // inside syntax-highlighted spans directly clickable.
+        const textNodes = [];
+        const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
+        let currentNode = walker.nextNode();
+        while (currentNode) {
+          if (!currentNode.parentElement?.closest('a')) textNodes.push(currentNode);
+          currentNode = walker.nextNode();
+        }
+        textNodes.forEach((textNode) => {
+          const source = String(textNode.nodeValue || '');
+          const urlPattern = /https?:\/\/[^\s<>"'`\]\)]+/gi;
+          if (!urlPattern.test(source)) return;
+          urlPattern.lastIndex = 0;
+          const fragment = document.createDocumentFragment();
+          let cursor = 0;
+          let match;
+          while ((match = urlPattern.exec(source)) !== null) {
+            if (match.index > cursor) fragment.append(document.createTextNode(source.slice(cursor, match.index)));
+            const link = document.createElement('a');
+            link.className = 'one-button-ai-code-link';
+            link.href = match[0];
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = match[0];
+            fragment.append(link);
+            cursor = match.index + match[0].length;
+          }
+          if (cursor < source.length) fragment.append(document.createTextNode(source.slice(cursor)));
+          textNode.parentNode?.replaceChild(fragment, textNode);
+        });
+      });
+
+      containerEl.querySelectorAll('table').forEach((tableEl) => {
+        if (!(tableEl instanceof HTMLTableElement) || tableEl.closest('.one-button-ai-table-block')) return;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'one-button-ai-table-block';
+        const toolbar = document.createElement('div');
+        toolbar.className = 'one-button-ai-table-toolbar';
+        const label = document.createElement('span');
+        label.textContent = 'Table';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'one-button-ai-copy-table-btn';
+        copyBtn.textContent = 'Copy';
+        copyBtn.setAttribute('aria-label', 'Copy table');
+        toolbar.append(label, copyBtn);
+        tableEl.parentNode?.insertBefore(wrapper, tableEl);
+        wrapper.append(toolbar, tableEl);
+      });
+
+      containerEl.querySelectorAll('img').forEach((imageEl) => {
+        if (!(imageEl instanceof HTMLImageElement) || imageEl.closest('.one-button-ai-image-block')) return;
+        imageEl.loading = 'lazy';
+        imageEl.decoding = 'async';
+        const wrapper = document.createElement('figure');
+        wrapper.className = 'one-button-ai-image-block';
+        const toolbar = document.createElement('div');
+        toolbar.className = 'one-button-ai-image-toolbar';
+        toolbar.innerHTML = `
+          <button type="button" class="one-button-ai-image-download" aria-label="Download image" title="Download image"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
+          <button type="button" class="one-button-ai-image-fullscreen" aria-label="View image full screen" title="Full screen"><i class="uil uil-expand-arrows-alt" aria-hidden="true"></i><span>Full screen</span></button>
+        `;
+        imageEl.parentNode?.insertBefore(wrapper, imageEl);
+        wrapper.append(imageEl, toolbar);
       });
 
       containerEl.querySelectorAll('.one-button-ai-copy-code-btn').forEach((copyBtn) => {
@@ -2735,6 +3099,166 @@ document.addEventListener('DOMContentLoaded', () => {
           } catch (error) {
             // ignore clipboard errors
           }
+        });
+      });
+
+      containerEl.querySelectorAll('.one-button-ai-copy-table-btn').forEach((copyBtn) => {
+        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
+        copyBtn.dataset.bound = 'true';
+        copyBtn.addEventListener('click', async (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const tableEl = copyBtn.closest('.one-button-ai-table-block')?.querySelector('table');
+          if (!(tableEl instanceof HTMLTableElement)) return;
+          const tableText = Array.from(tableEl.rows).map((row) =>
+            Array.from(row.cells).map((cell) => String(cell.textContent || '').trim().replace(/\s+/g, ' ')).join('\t')
+          ).join('\n');
+          if (!tableText) return;
+          try {
+            await navigator.clipboard.writeText(tableText);
+            copyBtn.textContent = 'Copied';
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+          } catch (error) {
+            copyBtn.textContent = 'Could not copy';
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+          }
+        });
+      });
+
+      containerEl.querySelectorAll('.one-button-ai-image-download').forEach((downloadBtn) => {
+        if (!(downloadBtn instanceof HTMLButtonElement) || downloadBtn.dataset.bound === 'true') return;
+        downloadBtn.dataset.bound = 'true';
+        downloadBtn.addEventListener('click', async (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const imageEl = downloadBtn.closest('.one-button-ai-image-block')?.querySelector('img');
+          const source = imageEl instanceof HTMLImageElement ? String(imageEl.currentSrc || imageEl.src || '') : '';
+          if (!source) return;
+          let filename = 'ai-image.jpg';
+          try {
+            const pathname = new URL(source, location.href).pathname;
+            const candidate = decodeURIComponent(pathname.split('/').filter(Boolean).pop() || '');
+            if (candidate && /\.[a-z0-9]{2,5}$/i.test(candidate)) filename = candidate;
+          } catch (error) {
+            // Keep the safe default filename.
+          }
+          try {
+            const response = await fetch(source);
+            if (!response.ok) throw new Error('Image download failed');
+            const blobUrl = URL.createObjectURL(await response.blob());
+            const anchor = document.createElement('a');
+            anchor.href = blobUrl;
+            anchor.download = filename;
+            anchor.click();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+          } catch (error) {
+            const anchor = document.createElement('a');
+            anchor.href = source;
+            anchor.download = filename;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.click();
+          }
+        });
+      });
+
+      containerEl.querySelectorAll('.one-button-ai-image-fullscreen').forEach((fullscreenBtn) => {
+        if (!(fullscreenBtn instanceof HTMLButtonElement) || fullscreenBtn.dataset.bound === 'true') return;
+        fullscreenBtn.dataset.bound = 'true';
+        fullscreenBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const wrapper = fullscreenBtn.closest('.one-button-ai-image-block');
+          if (!(wrapper instanceof HTMLElement)) return;
+          const imageEl = wrapper.querySelector('img');
+          const source = imageEl instanceof HTMLImageElement ? String(imageEl.currentSrc || imageEl.src || '') : '';
+          if (!source) return;
+
+          document.querySelector('.one-button-ai-image-lightbox')?.remove();
+          const lightbox = document.createElement('div');
+          lightbox.className = 'one-button-ai-image-lightbox';
+          lightbox.setAttribute('role', 'dialog');
+          lightbox.setAttribute('aria-modal', 'true');
+          lightbox.setAttribute('aria-label', 'Image preview');
+          lightbox.innerHTML = `
+            <div class="one-button-ai-image-lightbox-actions">
+              <button type="button" class="one-button-ai-lightbox-download"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
+              <button type="button" class="one-button-ai-lightbox-zoom-out" aria-label="Zoom out" title="Zoom out"><i class="uil uil-minus" aria-hidden="true"></i></button>
+              <button type="button" class="one-button-ai-lightbox-zoom-reset" aria-label="Reset zoom" title="Reset zoom"><span>100%</span></button>
+              <button type="button" class="one-button-ai-lightbox-zoom-in" aria-label="Zoom in" title="Zoom in"><i class="uil uil-plus" aria-hidden="true"></i></button>
+              <button type="button" class="one-button-ai-lightbox-close"><i class="uil uil-times" aria-hidden="true"></i><span>Close</span></button>
+            </div>
+            <div class="one-button-ai-image-lightbox-viewport"><img alt="${this.escapeAiHtml(imageEl.alt || 'AI response image')}"></div>
+          `;
+          const previewImage = lightbox.querySelector('img');
+          if (previewImage instanceof HTMLImageElement) previewImage.src = source;
+          const viewport = lightbox.querySelector('.one-button-ai-image-lightbox-viewport');
+          const zoomLabel = lightbox.querySelector('.one-button-ai-lightbox-zoom-reset span');
+          let zoom = 1;
+          let panX = 0;
+          let panY = 0;
+          let dragStart = null;
+          const applyImageTransform = () => {
+            if (!(previewImage instanceof HTMLImageElement)) return;
+            previewImage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+            previewImage.classList.toggle('is-zoomed', zoom > 1);
+            if (zoomLabel instanceof HTMLElement) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+          };
+          const setZoom = (nextZoom) => {
+            zoom = Math.max(1, Math.min(6, Number(nextZoom) || 1));
+            if (zoom === 1) {
+              panX = 0;
+              panY = 0;
+            }
+            applyImageTransform();
+          };
+          lightbox.querySelector('.one-button-ai-lightbox-zoom-in')?.addEventListener('click', () => setZoom(zoom + 0.5));
+          lightbox.querySelector('.one-button-ai-lightbox-zoom-out')?.addEventListener('click', () => setZoom(zoom - 0.5));
+          lightbox.querySelector('.one-button-ai-lightbox-zoom-reset')?.addEventListener('click', () => setZoom(1));
+          viewport?.addEventListener('wheel', (wheelEvent) => {
+            wheelEvent.preventDefault();
+            setZoom(zoom + (wheelEvent.deltaY < 0 ? 0.25 : -0.25));
+          }, { passive: false });
+          previewImage?.addEventListener('dblclick', () => setZoom(zoom > 1 ? 1 : 2));
+          previewImage?.addEventListener('pointerdown', (pointerEvent) => {
+            if (zoom <= 1 || !(previewImage instanceof HTMLImageElement)) return;
+            dragStart = { x: pointerEvent.clientX, y: pointerEvent.clientY, panX, panY };
+            previewImage.setPointerCapture?.(pointerEvent.pointerId);
+            previewImage.classList.add('is-panning');
+            pointerEvent.preventDefault();
+          });
+          previewImage?.addEventListener('pointermove', (pointerEvent) => {
+            if (!dragStart) return;
+            panX = dragStart.panX + (pointerEvent.clientX - dragStart.x);
+            panY = dragStart.panY + (pointerEvent.clientY - dragStart.y);
+            applyImageTransform();
+          });
+          const endImagePan = () => {
+            dragStart = null;
+            previewImage?.classList.remove('is-panning');
+          };
+          previewImage?.addEventListener('pointerup', endImagePan);
+          previewImage?.addEventListener('pointercancel', endImagePan);
+          const handleLightboxKey = (keyEvent) => {
+            if (keyEvent.key === 'Escape') closeLightbox();
+          };
+          const closeLightbox = () => {
+            lightbox.remove();
+            document.body.classList.remove('ai-image-lightbox-open');
+            window.removeEventListener('keydown', handleLightboxKey);
+          };
+          lightbox.querySelector('.one-button-ai-lightbox-close')?.addEventListener('click', closeLightbox);
+          lightbox.querySelector('.one-button-ai-lightbox-download')?.addEventListener('click', () => {
+            const originalDownload = wrapper.querySelector('.one-button-ai-image-download');
+            if (originalDownload instanceof HTMLButtonElement) originalDownload.click();
+          });
+          lightbox.addEventListener('click', (lightboxEvent) => {
+            if (lightboxEvent.target === lightbox || lightboxEvent.target === viewport) closeLightbox();
+          });
+          window.addEventListener('keydown', handleLightboxKey);
+          document.body.appendChild(lightbox);
+          document.body.classList.add('ai-image-lightbox-open');
+          lightbox.querySelector('.one-button-ai-lightbox-close')?.focus();
         });
       });
     },
@@ -2848,7 +3372,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const settings = this.getWidgetSettings(widgetId, 'ai');
       const selected = String(settings.model || '').trim();
       if (selected && CONFIG.AI_MODELS[selected]) return selected;
-      return String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-2.0-flash').trim();
+      return String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-3-flash-preview').trim();
     },
 
     buildNotesTitlePreview(note) {
@@ -3224,7 +3748,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (activeMessages.length === 0) {
         const emptyEl = document.createElement('div');
         emptyEl.className = 'one-button-ai-empty';
-        emptyEl.textContent = 'Ask anything to start a chat.';
+        emptyEl.innerHTML = `
+          <span class="one-button-ai-empty-icon"><i class="uil uil-robot" aria-hidden="true"></i></span>
+          <strong>How can I help?</strong>
+          <span>Ask a question, plan something, or work through an idea.</span>
+        `;
         messagesEl.appendChild(emptyEl);
         return;
       }
@@ -3291,8 +3819,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let typingRow = null;
       let typingBubble = null;
+      let autoFollowTyping = messagesEl instanceof HTMLElement && isScrollNearBottom(messagesEl, 24);
+      const disableTypingAutoFollow = () => {
+        autoFollowTyping = false;
+      };
       if (messagesEl instanceof HTMLElement) {
-        const shouldStickToBottom = isScrollNearBottom(messagesEl, 2);
+        messagesEl.addEventListener('wheel', disableTypingAutoFollow, { passive: true });
+        messagesEl.addEventListener('touchstart', disableTypingAutoFollow, { passive: true });
+        messagesEl.addEventListener('pointerdown', disableTypingAutoFollow, { passive: true });
+      }
+      if (messagesEl instanceof HTMLElement) {
         typingRow = document.createElement('article');
         typingRow.className = 'one-button-ai-msg is-assistant is-typing';
         typingBubble = document.createElement('div');
@@ -3300,7 +3836,7 @@ document.addEventListener('DOMContentLoaded', () => {
         typingBubble.innerHTML = `<span class="one-button-ai-thinking"><span class="one-button-ai-thinking-label">AI is thinking</span><span class="one-button-ai-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>`;
         typingRow.appendChild(typingBubble);
         messagesEl.appendChild(typingRow);
-        if (shouldStickToBottom) {
+        if (autoFollowTyping) {
           messagesEl.scrollTop = messagesEl.scrollHeight;
         }
       }
@@ -3352,20 +3888,18 @@ document.addEventListener('DOMContentLoaded', () => {
           typingBubble.innerHTML = '';
           let cursor = 0;
           const step = Math.max(1, Math.min(14, Math.ceil(assistantText.length / 120)));
-          const hasPerfNow = typeof performance !== 'undefined' && typeof performance.now === 'function';
-          let lastMarkdownAt = 0;
           while (cursor < assistantText.length && this.aiTypingTokens[widgetId] === typingToken) {
-            const shouldStickToBottom = isScrollNearBottom(messagesEl, 2);
+            const preservedScrollTop = messagesEl.scrollTop;
             cursor = Math.min(assistantText.length, cursor + step);
             const partial = assistantText.slice(0, cursor);
-            const now = hasPerfNow ? performance.now() : Date.now();
-            const shouldUseFullMarkdown = cursor >= assistantText.length || now - lastMarkdownAt >= 90;
-            typingBubble.innerHTML = shouldUseFullMarkdown
-              ? this.renderAiMarkdown(partial)
-              : this.formatAiMessageToHtml(partial);
-            if (shouldUseFullMarkdown) lastMarkdownAt = now;
-            if (shouldStickToBottom) {
+            // Use the same Markdown pipeline for every frame. Alternating
+            // renderers changes line metrics and causes the chat to flicker.
+            typingBubble.innerHTML = this.renderAiMarkdown(partial);
+            if (autoFollowTyping) {
               messagesEl.scrollTop = messagesEl.scrollHeight;
+            } else {
+              // Respect manual scrolling while the response continues below.
+              messagesEl.scrollTop = preservedScrollTop;
             }
             await new Promise((resolve) => setTimeout(resolve, typingSpeed));
           }
@@ -3414,7 +3948,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = false;
         if (modelSelectEl instanceof HTMLSelectElement) modelSelectEl.disabled = false;
         widgetEl.classList.remove('ai-widget-loading');
+        const preserveManualScroll = messagesEl instanceof HTMLElement && !autoFollowTyping;
+        const preservedScrollTop = messagesEl instanceof HTMLElement ? messagesEl.scrollTop : 0;
+        if (messagesEl instanceof HTMLElement) {
+          messagesEl.removeEventListener('wheel', disableTypingAutoFollow);
+          messagesEl.removeEventListener('touchstart', disableTypingAutoFollow);
+          messagesEl.removeEventListener('pointerdown', disableTypingAutoFollow);
+        }
         this.renderAiWidgetHistory(widgetEl);
+        if (preserveManualScroll && messagesEl instanceof HTMLElement) {
+          messagesEl.scrollTop = preservedScrollTop;
+        }
       }
     },
 
@@ -6790,6 +7334,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const widgetType = this.inferWidgetType(widgetEl);
       if (!widgetId || !widgetType) return;
       const settings = this.getWidgetSettings(widgetId, widgetType);
+      widgetEl.classList.toggle('classic-dashboard-style', settings.classicStyle === true);
 
       if (widgetType === 'app') {
         const app = APPS.find((item) => String(item?.id || '').trim() === widgetId)
@@ -7288,6 +7833,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }, { capture: true });
 
       widgetEl.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, summary')) return;
         if (this.isEditMode || this.draggedDuringGesture) {
           event.preventDefault();
           event.stopPropagation();
@@ -7298,6 +7844,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (this.deleteMode) return;
         if (!this.isEditMode || this.interaction) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, summary, [contenteditable="true"]')) return;
         if (event.target instanceof Element && event.target.closest('.single-resize-handle')) return;
         if (event.target instanceof Element && event.target.closest('.single-settings-handle')) return;
         // Allow scrolling inside weather list views while in edit mode.
@@ -7343,6 +7890,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     syncWidgetLayouts(options = {}) {
       const persistLayout = options?.persistLayout !== false;
+      const usesClassicResponsivePreset = localStorage.getItem('dashboard_classic_responsive_layout') === '1';
       const rect = this.getContainerRect();
       const widgets = this.getWidgets();
       if (!rect || widgets.length === 0) {
@@ -7370,7 +7918,10 @@ document.addEventListener('DOMContentLoaded', () => {
         layout = this.sanitizeLayout(layout, rect);
         layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
 
-        const hadCollision = this.hasCollision(id, layout, placedLayouts);
+        // The responsive classic preset is already pixel-spaced as a complete
+        // composition. Running the freeform collision resolver over it can
+        // incorrectly send the compact weather pill beneath the app grid.
+        const hadCollision = !usesClassicResponsivePreset && this.hasCollision(id, layout, placedLayouts);
         if (hadCollision) {
           const resolved = this.resolveCollision(id, layout, rect, placedLayouts) || fallback;
           layout = resolved;
@@ -7404,6 +7955,12 @@ document.addEventListener('DOMContentLoaded', () => {
         this.layoutById = nextLayouts;
         if (hasChanges) this.saveLayout();
       }
+      const appBottom = Object.entries(placedLayouts).reduce((maxBottom, [id, layout]) => {
+        const isApp = APPS.some((app) => String(app?.id || '').trim() === id);
+        if (!isApp) return maxBottom;
+        return Math.max(maxBottom, Number(layout.y) + this.unitsToPixels(layout.h));
+      }, 0);
+      document.documentElement.style.setProperty('--unified-info-top', `${Math.max(493, appBottom + 75)}px`);
       this.syncToggleLabel();
     },
 
@@ -7411,6 +7968,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!ONE_BUTTON_MODE) return;
       requestAnimationFrame(() => {
         this.ensureSearchWidget();
+        if (localStorage.getItem('dashboard_classic_responsive_layout') === '1') {
+          this.applyClassicResponsiveLayout({ persist: false });
+          this.ensureTimeWidget(ONE_BUTTON_TIME_WIDGET_ID);
+          this.ensureWeatherWidget(ONE_BUTTON_WEATHER_WIDGET_ID);
+        }
         this.syncWidgetLayouts(options);
       });
     },
@@ -7556,6 +8118,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       nextLayouts[active.widgetId] = finalLayout;
+      if (this.draggedDuringGesture) {
+        localStorage.removeItem('dashboard_classic_responsive_layout');
+      }
       this.layoutById = nextLayouts;
       this.interaction = null;
       this.refresh();
@@ -7654,8 +8219,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Check for stored token
       const storedToken = localStorage.getItem('google_access_token');
-      if (storedToken) {
+      const storedExpiry = Number(localStorage.getItem('google_token_expiry'));
+      if (storedToken && Number.isFinite(storedExpiry) && storedExpiry > Date.now() + 30_000) {
         this.accessToken = storedToken;
+      } else if (storedToken) {
+        localStorage.removeItem('google_access_token');
+        localStorage.removeItem('google_token_expiry');
       }
 
       // Load Google Scripts dynamically
@@ -7822,10 +8391,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isSignedIn && user) {
             this.userCardEl.style.display = 'flex';
             this.userCardEl.innerHTML = `
-                <img src="${user.picture}" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.1);">
+                <img src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.1);">
                 <div style="overflow: hidden; display: flex; flex-direction: column; justify-content: center;">
-                    <div style="font-weight: 600; font-size: 0.95rem; color: #fff;">${user.name}</div>
-                    <div style="font-size: 0.8rem; opacity: 0.6;">${user.email}</div>
+                    <div style="font-weight: 600; font-size: 0.95rem; color: #fff;">${escapeHtml(user.name)}</div>
+                    <div style="font-size: 0.8rem; opacity: 0.6;">${escapeHtml(user.email)}</div>
                 </div>
             `;
         } else {
@@ -7883,8 +8452,8 @@ document.addEventListener('DOMContentLoaded', () => {
         
         if (isSignedIn && user) {
             picContainer.innerHTML = `
-                <img src="${user.picture}" style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);">
-                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${user.name}</span>
+                <img src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer" style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);">
+                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${escapeHtml(user.name)}</span>
             `;
         } else {
             picContainer.innerHTML = `
@@ -8351,20 +8920,22 @@ document.addEventListener('DOMContentLoaded', () => {
   function getAppIconMarkup(app, useWebsiteIcons) {
     const iconValue = String(app?.icon || '').trim();
     const forceWebsiteIcon = isWebsiteIconValue(iconValue);
-    const classIcon = iconValue && !isImageIconValue(iconValue) && !forceWebsiteIcon ? iconValue : 'uil-apps';
+    const classIcon = escapeHtml(iconValue && !isImageIconValue(iconValue) && !forceWebsiteIcon ? iconValue : 'uil-apps');
+    const safeIconValue = escapeHtml(iconValue);
+    const safeFaviconUrl = escapeHtml(getWebsiteFaviconUrl(app.url));
 
     if (isImageIconValue(iconValue)) {
       return {
-        markup: `<img class="apps-favicon apps-custom-icon" src="${iconValue}" alt="" loading="lazy">`,
+        markup: `<img class="apps-favicon apps-custom-icon" src="${safeIconValue}" alt="" loading="lazy">`,
         fallback: useWebsiteIcons
-          ? `<img class="apps-favicon" src="${getWebsiteFaviconUrl(app.url)}" alt="" loading="lazy">`
+          ? `<img class="apps-favicon" src="${safeFaviconUrl}" alt="" loading="lazy">`
           : `<i class="uil ${classIcon}"></i>`
       };
     }
 
     if (useWebsiteIcons || forceWebsiteIcon) {
       return {
-        markup: `<img class="apps-favicon" src="${getWebsiteFaviconUrl(app.url)}" alt="" loading="lazy">`,
+        markup: `<img class="apps-favicon" src="${safeFaviconUrl}" alt="" loading="lazy">`,
         fallback: `<i class="uil ${classIcon}"></i>`
       };
     }
@@ -8379,13 +8950,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const icon = String(iconValue || '').trim();
     if (isWebsiteIconValue(icon)) {
       const faviconUrl = getWebsiteFaviconUrl(url);
-      if (faviconUrl) return `<img class="widget-picker-preview-icon" src="${faviconUrl}" alt="">`;
+      if (faviconUrl) return `<img class="widget-picker-preview-icon" src="${escapeHtml(faviconUrl)}" alt="">`;
       return `<i class="uil uil-apps"></i>`;
     }
     if (isImageIconValue(icon)) {
-      return `<img class="widget-picker-preview-icon" src="${icon}" alt="">`;
+      return `<img class="widget-picker-preview-icon" src="${escapeHtml(icon)}" alt="">`;
     }
-    return `<i class="uil ${icon || 'uil-apps'}"></i>`;
+    return `<i class="uil ${escapeHtml(icon || 'uil-apps')}"></i>`;
   }
 
   function ensureClassicAppEditModal() {
@@ -8759,7 +9330,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const iconConfig = getAppIconMarkup(app, useWebsiteIcons);
       appLink.innerHTML = `
         <div class="apps-icon">${iconConfig.markup}</div>
-        <div class="apps-text"><span>${app.name}</span></div>
+        <div class="apps-text"><span>${escapeHtml(app.name)}</span></div>
       `;
 
       if (useWebsiteIcons || isImageIconValue(app.icon) || isWebsiteIconValue(app.icon)) {
@@ -9107,8 +9678,8 @@ document.addEventListener('DOMContentLoaded', () => {
         item.className = 'management-item';
         item.innerHTML = `
           <div class="management-item-info">
-            <div class="item-name">${app.name}</div>
-            <div class="item-sub">${app.url} | ${app.icon}</div>
+            <div class="item-name">${escapeHtml(app.name)}</div>
+            <div class="item-sub">${escapeHtml(app.url)} | ${escapeHtml(app.icon)}</div>
           </div>
           <div class="management-item-actions">
             <button onclick="editLink('app', ${index})"><i class="uil uil-pen"></i></button>
@@ -9126,8 +9697,8 @@ document.addEventListener('DOMContentLoaded', () => {
         item.className = 'management-item';
         item.innerHTML = `
           <div class="management-item-info">
-            <div class="item-name">${site.name}</div>
-            <div class="item-sub">${site.url}</div>
+            <div class="item-name">${escapeHtml(site.name)}</div>
+            <div class="item-sub">${escapeHtml(site.url)}</div>
           </div>
           <div class="management-item-actions">
             <button onclick="editLink('site', ${index})"><i class="uil uil-pen"></i></button>
@@ -9189,7 +9760,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderLinkManagementUI();
   }
 
-  addNewAppBtn.addEventListener('click', () => {
+  if (addNewAppBtn && newAppNameInput && newAppUrlInput && newAppIconInput) addNewAppBtn.addEventListener('click', () => {
     const name = newAppNameInput.value.trim();
     const url = normalizeDashboardUrl(newAppUrlInput.value);
     const icon = newAppIconInput.value.trim() || 'uil-apps';
@@ -9234,7 +9805,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  addNewSiteBtn.addEventListener('click', () => {
+  if (addNewSiteBtn && newSiteNameInput && newSiteUrlInput) addNewSiteBtn.addEventListener('click', () => {
     const name = newSiteNameInput.value.trim();
     const url = normalizeDashboardUrl(newSiteUrlInput.value);
     if (name && url) {
@@ -9407,10 +9978,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getDesignModeBadge(design) {
-    const mode = normalizeDesignMode(design?.data?.settings?.dashboardMode);
-    return mode === 'classic'
-      ? { text: 'Basic', className: 'design-badge--basic' }
-      : { text: 'Advanced', className: 'design-badge--advanced' };
+    return { text: 'Dashboard', className: 'design-badge--advanced' };
   }
 
   function escapeSvgText(value) {
@@ -9751,23 +10319,17 @@ document.addEventListener('DOMContentLoaded', () => {
       designsListEl.appendChild(row);
 
       applyBtn.addEventListener('click', () => {
-        const currentMode = normalizeDashboardMode(currentSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode);
-        const nextMode = normalizeDashboardMode(design?.data?.settings?.dashboardMode || currentMode);
-        const needsReload = nextMode !== currentMode;
+        const sourceMode = normalizeDashboardMode(design?.data?.settings?.dashboardMode || 'widgets');
+        const nextMode = 'widgets';
+        const needsReload = false;
         const includesLinks = design?.includes?.links !== false;
         const includesWidgets = design?.includes?.widgets !== false;
 
-        const targetLabel = nextMode === 'classic' ? 'Basic (Classic)' : 'Advanced (Widgets)';
-        const targetStorageLabel = nextMode === 'classic' ? 'your Basic dashboard' : 'your Advanced dashboard';
-        const otherStorageLabel = nextMode === 'classic' ? 'Advanced dashboard' : 'Basic dashboard';
-
         const confirmParts = [
           `Apply design "${design.name}"?`,
-          `This is a ${targetLabel} design and will overwrite ${targetStorageLabel}.`,
-          `Your ${otherStorageLabel} will not be changed.`,
-          includesLinks ? 'Apps/Websites for this mode will be replaced.' : null,
-          (nextMode !== 'classic' && includesWidgets) ? 'Widgets/layout for this mode will be replaced.' : null,
-          needsReload ? `This will switch to ${nextMode === 'classic' ? 'Classic' : 'Widget'} Mode and reload.` : null,
+          includesLinks ? 'Dashboard shortcuts will be replaced.' : null,
+          includesWidgets && sourceMode === 'widgets' ? 'Widget settings and layout will be replaced.' : null,
+          sourceMode === 'classic' ? 'This older Classic design will be converted into editable widgets.' : null,
         ].filter(Boolean);
         if (!confirm(confirmParts.join('\n'))) return;
 
@@ -9805,23 +10367,19 @@ document.addEventListener('DOMContentLoaded', () => {
           },
         };
 
-        if (nextMode === 'classic') {
-          modesNext.classic.settings = { ...classicExistingSettings, ...designModeSettings };
-          if (includesLinks) {
-            modesNext.classic.apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
-            modesNext.classic.sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
-          }
-          // Never apply widget layout/settings from a Basic design.
-        } else {
-          modesNext.widgets.settings = { ...widgetsExistingSettings, ...designModeSettings };
-          if (includesLinks) {
-            modesNext.widgets.apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
-            modesNext.widgets.sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
-          }
-          if (includesWidgets) {
+        modesNext.widgets.settings = { ...widgetsExistingSettings, ...designModeSettings };
+        if (includesLinks) {
+          const designApps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
+          const designSites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
+          modesNext.widgets.apps = convertSitesToWidgetApps(designApps, designSites);
+          modesNext.widgets.sites = designSites;
+        }
+        if (includesWidgets && sourceMode === 'widgets') {
             modesNext.widgets.widgetSettings = (design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object') ? design.data.widgetSettings : {};
             modesNext.widgets.widgetLayout = (design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object') ? design.data.widgetLayout : {};
-          }
+        } else if (sourceMode === 'classic') {
+          modesNext.widgets.widgetSettings = {};
+          modesNext.widgets.widgetLayout = {};
         }
 
         applySettingsData({ version: 2, globalSettings: globalNext, modes: modesNext });
@@ -10141,10 +10699,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const navItems = Array.from(settingsNav.querySelectorAll('.settings-nav-item[data-settings-target]'));
     const navTargetIds = new Set(navItems.map((btn) => String(btn.dataset.settingsTarget || '').trim()).filter(Boolean));
     const headerEl = settingsPanelContent.querySelector('.settings-panel-header');
+    let navSelectionLockUntil = 0;
 
     const setActive = (activeId) => {
       navItems.forEach((btn) => {
-        btn.classList.toggle('is-active', String(btn.dataset.settingsTarget || '') === activeId);
+        const isActive = String(btn.dataset.settingsTarget || '') === activeId;
+        btn.classList.toggle('is-active', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'true');
+        else btn.removeAttribute('aria-current');
       });
     };
 
@@ -10167,6 +10729,10 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.addEventListener('click', () => {
         const sectionId = String(btn.dataset.settingsTarget || '').trim();
         if (!sectionId) return;
+        // Smooth scrolling near the bottom may be clamped before a short
+        // section reaches the marker. Keep the user's chosen item active
+        // until that programmatic scroll has settled.
+        navSelectionLockUntil = Date.now() + 900;
         scrollToSection(sectionId);
       });
     });
@@ -10177,6 +10743,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ticking = true;
       requestAnimationFrame(() => {
         ticking = false;
+        if (Date.now() < navSelectionLockUntil) return;
         const visibleSections = Array.from(settingsPanel.querySelectorAll('.settings-section')).filter(
           (el) => el instanceof HTMLElement
             && navTargetIds.has(String(el.id || '').trim())
@@ -10185,6 +10752,17 @@ document.addEventListener('DOMContentLoaded', () => {
             && el.getClientRects().length > 0
         );
         if (visibleSections.length === 0) return;
+
+        // The final section often cannot scroll far enough for its heading to
+        // cross the normal marker. At the true bottom, explicitly select it.
+        const remainingScroll = settingsPanelContent.scrollHeight
+          - settingsPanelContent.clientHeight
+          - settingsPanelContent.scrollTop;
+        if (remainingScroll <= 3) {
+          const finalSection = visibleSections[visibleSections.length - 1];
+          if (finalSection?.id) setActive(finalSection.id);
+          return;
+        }
 
         // Pick the last section whose top is above the container's scroll marker.
         const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
@@ -10210,25 +10788,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function setupSettings() {
-    if (dashboardModeSelect && dashboardModeSelect.dataset.bound !== 'true') {
-      dashboardModeSelect.addEventListener('change', () => {
-        const currentMode = normalizeDashboardMode(currentSettings.dashboardMode || CONFIG.DEFAULT_SETTINGS.dashboardMode);
-        const nextMode = normalizeDashboardMode(dashboardModeSelect.value);
-        if (nextMode === currentMode) return;
-
-        if (!confirm('Switch dashboard layout? This will reload the page.')) {
-          dashboardModeSelect.value = currentMode;
-          return;
-        }
-
-        currentSettings.dashboardMode = nextMode;
-        saveAllSettings();
-        try { localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1'); } catch (e) {}
-        location.reload();
-      });
-      dashboardModeSelect.dataset.bound = 'true';
-    }
-
     // Populate static options
     CONFIG.COLOR_OPTIONS.forEach(color => {
       if (!colorOptionsContainer) return;
@@ -10471,7 +11030,6 @@ document.addEventListener('DOMContentLoaded', () => {
     settingsPanel.addEventListener('click', (e) => {
       if (e.target === settingsPanel) closeSettings();
     });
-    settingsCloseBtn.addEventListener('click', closeSettings);
     if (settingsCloseBtnTop instanceof HTMLButtonElement) settingsCloseBtnTop.addEventListener('click', closeSettings);
 
     if (settingsPanel && settingsPanel.dataset.escapeBound !== 'true') {
@@ -10521,6 +11079,18 @@ document.addEventListener('DOMContentLoaded', () => {
       geminiKeyVisibilityBtn.dataset.bound = 'true';
     }
     exportSettingsBtn.addEventListener('click', exportSettings);
+    if (resetDashboardBtn instanceof HTMLButtonElement && resetDashboardBtn.dataset.bound !== 'true') {
+      resetDashboardBtn.addEventListener('click', resetUnifiedDashboard);
+      resetDashboardBtn.dataset.bound = 'true';
+    }
+    if (searchCalendarLauncherToggle instanceof HTMLInputElement && searchCalendarLauncherToggle.dataset.bound !== 'true') {
+      searchCalendarLauncherToggle.addEventListener('change', () => updateSetting('showCalendarSearchLauncher', searchCalendarLauncherToggle.checked === true));
+      searchCalendarLauncherToggle.dataset.bound = 'true';
+    }
+    if (searchAiLauncherToggle instanceof HTMLInputElement && searchAiLauncherToggle.dataset.bound !== 'true') {
+      searchAiLauncherToggle.addEventListener('change', () => updateSetting('showAiSearchLauncher', searchAiLauncherToggle.checked === true));
+      searchAiLauncherToggle.dataset.bound = 'true';
+    }
     if (deleteAllChatsBtn instanceof HTMLButtonElement) {
       deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
     }
@@ -10656,7 +11226,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Grid Size
       const gridSizeGroup = document.createElement('div');
       gridSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Grid Size</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Advanced mode move step.</div>';
+      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Grid Step</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Movement and resize precision.</div>';
       const gridSizeSelect = document.createElement('select');
       gridSizeSelect.id = 'grid-size-select';
       gridSizeSelect.className = 'settings-input';
@@ -10667,32 +11237,14 @@ document.addEventListener('DOMContentLoaded', () => {
         <option value="0.1">0.1</option>
         <option value="0">0</option>
       `;
-      gridSizeSelect.value = String(OneButtonEditor.normalizeGridScale(currentSettings.gridSize ?? 1));
+      gridSizeSelect.value = String(OneButtonEditor.normalizeGridScale(currentSettings.gridSize ?? 0.5));
       gridSizeSelect.addEventListener('change', (e) => updateSetting('gridSize', Number(e.target.value)));
       gridSizeGroup.appendChild(gridSizeSelect);
       slidersRow.appendChild(gridSizeGroup);
 
-      // 3. Row 2: Toggles & Actions (Chats | Center Apps | Color Clock)
+      // 3. Row 2: dashboard visibility and clock appearance
       const togglesRow = document.createElement('div');
       togglesRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 10px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
-
-      // Center Apps Toggle
-      const centerAppsGroup = document.createElement('div');
-      centerAppsGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      centerAppsGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Center Apps</label>
-        <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Classic layout centering.</div>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="center-apps-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-      `;
-      togglesRow.appendChild(centerAppsGroup);
-
-      // Separator 3
-      const sep3 = document.createElement('div');
-      sep3.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      togglesRow.appendChild(sep3);
 
       // Color Clock
       const clockGroup = document.createElement('div');
@@ -10706,11 +11258,9 @@ document.addEventListener('DOMContentLoaded', () => {
         </label>
         <style>
         #clock-color-toggle:checked + .slider,
-        #center-apps-toggle:checked + .slider,
         #hide-footer-toggle:checked + .slider,
         #icon-label-bubble-toggle:checked + .slider { background-color: var(--brand-color); }
         #clock-color-toggle:checked + .slider:before,
-        #center-apps-toggle:checked + .slider:before,
         #hide-footer-toggle:checked + .slider:before,
         #icon-label-bubble-toggle:checked + .slider:before { transform: translateX(20px); }
             .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
@@ -10808,8 +11358,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       document.getElementById('tf-12').addEventListener('click', () => updateSetting('timeFormat', '12'));
       document.getElementById('tf-24').addEventListener('click', () => updateSetting('timeFormat', '24'));
-      document.getElementById('center-apps-toggle').addEventListener('change', (e) => updateSetting('centerApps', e.target.checked));
-      
       document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
       document.getElementById('hide-footer-toggle').addEventListener('change', (e) => updateSetting('hideFooter', e.target.checked));
       document.getElementById('icon-label-bubble-toggle').addEventListener('change', (e) => updateSetting('iconLabelBubble', e.target.checked));
@@ -10991,7 +11539,6 @@ document.addEventListener('DOMContentLoaded', () => {
         iconSizeSlider.value = value;
         break;
       case 'dashboardMode':
-        if (dashboardModeSelect) dashboardModeSelect.value = normalizeDashboardMode(value);
         break;
       case 'useWebsiteIcons':
         if (websiteIconToggle) websiteIconToggle.checked = (value === true || value === 'true');
@@ -11021,6 +11568,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           document.querySelectorAll('.search-wrapper').forEach((wrapper) => refreshSearchEngineUiForWrapper(wrapper));
         }
+        break;
+      case 'showCalendarSearchLauncher':
+      case 'showAiSearchLauncher':
+        syncSearchLauncherVisibility();
         break;
       case 'timeFormat':
         updateTime();
@@ -11116,22 +11667,14 @@ document.addEventListener('DOMContentLoaded', () => {
           if (slider instanceof HTMLInputElement) slider.value = String(clamped);
         }
         break;
-  case 'hideFooter':
-    let footer = document.querySelector('footer') || document.getElementById('footer');
-    if (!footer) {
-        const matches = Array.from(document.querySelectorAll('div, section')).filter(el => 
-            el.textContent.includes('Jacob Dashboard') && 
-            el.textContent.includes('Privacy Policy')
-        );
-        if (matches.length > 0) {
-            matches.sort((a, b) => a.textContent.length - b.textContent.length);
-            footer = matches[0];
-        }
-    }
-    if (footer) footer.style.display = (value === true || value === 'true') ? 'none' : '';
-    const footerToggle = document.getElementById('hide-footer-toggle');
-    if (footerToggle) footerToggle.checked = (value === true || value === 'true');
-    break;
+      case 'hideFooter': {
+        const shouldHide = value === true || value === 'true';
+        const infoSection = document.getElementById('info-section');
+        if (infoSection instanceof HTMLElement) infoSection.hidden = shouldHide;
+        const footerToggle = document.getElementById('hide-footer-toggle');
+        if (footerToggle instanceof HTMLInputElement) footerToggle.checked = shouldHide;
+        break;
+      }
     }
   }
 
@@ -11143,7 +11686,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...modeSaved, ...globalSaved };
 
     // Validate dashboard mode
-    currentSettings.dashboardMode = normalizeDashboardMode(currentSettings.dashboardMode);
+    currentSettings.dashboardMode = 'widgets';
 
     // Validate AI Model (reset if invalid/deprecated)
     if (!CONFIG.AI_MODELS[currentSettings.aiModel]) {
@@ -11205,6 +11748,8 @@ document.addEventListener('DOMContentLoaded', () => {
       else modeToSave[key] = value;
     });
 
+    globalToSave.dashboardMode = 'widgets';
+
     localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalToSave));
     localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS[mode], JSON.stringify(modeToSave));
     localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
@@ -11252,6 +11797,35 @@ document.addEventListener('DOMContentLoaded', () => {
     downloadAnchorNode.click();
     downloadAnchorNode.remove();
   }
+
+  function resetUnifiedDashboard() {
+    const confirmed = confirm(
+      'Reset this dashboard to its defaults?\n\nThis removes your current shortcuts, widget layout, designs, appearance settings, and local chat history. Export a backup first if you may want them later.'
+    );
+    if (!confirmed) return;
+
+    const defaultApps = DEFAULTS.APPS.map((app) => ({ ...app }));
+    localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify({ dashboardMode: 'widgets' }));
+    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({}));
+    localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(defaultApps));
+    localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify([]));
+    localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(buildClassicDashboardWidgetLayout(defaultApps)));
+    localStorage.setItem(ONE_BUTTON_WIDGET_SETTINGS_KEY, JSON.stringify(applyClassicWidgetAppearancePreset({}, defaultApps)));
+    localStorage.setItem('dashboard_classic_responsive_layout', '1');
+    localStorage.removeItem(DASHBOARD_DESIGNS_KEY);
+    localStorage.removeItem('dashboard_chat_histories');
+    localStorage.setItem('dashboard_unified_migration_v1', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v2', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v3', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v4', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v5', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v6', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v7', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v8', String(Date.now()));
+    localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
+    localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1');
+    location.reload();
+  }
   
   function applySettingsData(imported) {
     if (!imported) return;
@@ -11260,13 +11834,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (imported.version === 2 || imported.globalSettings || imported.modes) {
       const currentModeToken = getModeToken();
       const globalNext = imported.globalSettings && typeof imported.globalSettings === 'object' ? imported.globalSettings : null;
-      const desiredMode = normalizeDashboardMode(
+      const importedMode = normalizeDashboardMode(
         (globalNext?.dashboardMode ?? loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS)?.dashboardMode ?? CONFIG.DEFAULT_SETTINGS.dashboardMode)
       );
-      const desiredModeToken = desiredMode === 'classic' ? 'classic' : 'widgets';
+      const desiredModeToken = 'widgets';
 
       if (globalNext) {
-        localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalNext));
+        localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify({ ...globalNext, dashboardMode: importedMode }));
       }
 
       const classic = imported.modes?.classic;
@@ -11300,6 +11874,24 @@ document.addEventListener('DOMContentLoaded', () => {
           localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(widgets.widgetLayout));
         }
       }
+
+      // Older exports/cloud saves may still point at Classic. Convert that active dashboard
+      // into widget shortcuts before forcing the unified mode.
+      if (importedMode === 'classic') {
+        const classicSettingsForMigration = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
+        const widgetsSettingsForMigration = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
+        const classicAppsForMigration = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
+        const classicSitesForMigration = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
+        restoreClassicDashboardAsWidgets(
+          classicSettingsForMigration,
+          widgetsSettingsForMigration,
+          classicAppsForMigration,
+          classicSitesForMigration
+        );
+      }
+      const unifiedGlobal = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+      unifiedGlobal.dashboardMode = 'widgets';
+      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(unifiedGlobal));
 
       if (imported.chatHistory) {
         AI_Chat.chatHistories = imported.chatHistory;
@@ -11719,6 +12311,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const { temperature, weathercode, is_day } = currentWeather;
     const { icon, description, color } = getWeatherDetails(weathercode, is_day);
+
+    if (settings.classicStyle === true) {
+      setWeatherDetailClasses(widgetEl, 'normal');
+      infoEl.innerHTML = `
+        <div class="weather-icon"><i class="uil ${icon}" style="color: ${color}"></i></div>
+        <div class="weather-main-copy">
+          <div class="weather-temp">${formatWeatherTemperature(temperature, widgetId)}</div>
+          <div class="weather-desc">${description}</div>
+        </div>
+      `;
+      return;
+    }
 
     // Basic weather widget: temperature + symbol only.
     setWeatherDetailClasses(widgetEl, 'compact');
@@ -13225,13 +13829,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       sessionStorage.setItem(LOCAL_META_KEYS.WIDGETS_BOOT_FAILED, '1');
 
-      const globalNext = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
-      globalNext.dashboardMode = 'classic';
-      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalNext));
-      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
-      localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1');
-
-      alert('Advanced (Widgets) mode failed to load. Switching back to Basic (Classic) mode.');
+      // Preserve shortcuts and settings; only reset the editable canvas state that failed.
+      localStorage.removeItem(ONE_BUTTON_LAYOUT_KEY);
+      localStorage.removeItem(ONE_BUTTON_WIDGET_SETTINGS_KEY);
+      alert('The editable layout could not be loaded, so its positions were reset. Your shortcuts and dashboard settings are still safe.');
       location.reload();
     } catch (e) {
       throw error;
