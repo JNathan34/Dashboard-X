@@ -1,12 +1,12 @@
-const APP_CACHE_VERSION = 'dashboard-x-v45';
+const APP_CACHE_VERSION = 'dashboard-x-v46';
 const APP_CACHE = `${APP_CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${APP_CACHE_VERSION}-runtime`;
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.css?v=45',
-  './script.js?v=45',
+  './style.css?v=46',
+  './script.js?v=46',
   './fav.png',
   './privacy/',
   './privacy/index.html',

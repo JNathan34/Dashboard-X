@@ -1037,7 +1037,8 @@ body:not(.one-button-mode) .site-text span {
 }
 
 #ai-chat-widget.fullscreen,
-body.one-button-mode .one-button-ai-widget.fullscreen {
+body.one-button-mode .one-button-ai-widget.fullscreen,
+body.one-button-mode .one-button-calendar-widget.fullscreen {
   position: fixed !important;
   inset: 25px !important;
   z-index: 2000;

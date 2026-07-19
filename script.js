@@ -2705,14 +2705,21 @@ document.addEventListener('DOMContentLoaded', () => {
           event.stopPropagation();
           const button = event.currentTarget;
           const existingWidget = this.getCalendarWidget();
-          if (existingWidget instanceof HTMLElement && !existingWidget.classList.contains('launcher-collapsed')) {
-            existingWidget.classList.add('launcher-collapsed');
-            if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'false');
-            return;
-          }
           const id = existingWidget?.dataset?.id || this.buildUtilityWidgetId('calendar');
           const widgetEl = id ? this.ensureCalendarWidget(id) : null;
+          if (!(widgetEl instanceof HTMLElement)) return;
+          document.querySelectorAll('#apps .one-button-ai-widget.fullscreen').forEach((aiWidget) => {
+            aiWidget.classList.remove('fullscreen');
+            const icon = aiWidget.querySelector('.one-button-ai-fullscreen-btn i');
+            icon?.classList.remove('uil-compress-arrows');
+            icon?.classList.add('uil-expand-arrows-alt');
+          });
           widgetEl?.classList.remove('launcher-collapsed');
+          widgetEl.classList.add('fullscreen');
+          const calendarFullscreenIcon = widgetEl.querySelector('.calendar-fullscreen-btn i');
+          calendarFullscreenIcon?.classList.remove('uil-expand-arrows-alt');
+          calendarFullscreenIcon?.classList.add('uil-compress-arrows');
+          document.body.classList.add('ai-chat-fullscreen');
           if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
           this.refresh();
         });
@@ -2721,18 +2728,24 @@ document.addEventListener('DOMContentLoaded', () => {
           event.stopPropagation();
           const button = event.currentTarget;
           const existingWidget = this.getWidgetsByType('ai')[0];
-          if (existingWidget instanceof HTMLElement && !existingWidget.classList.contains('launcher-collapsed')) {
-            existingWidget.classList.remove('fullscreen');
-            existingWidget.classList.add('launcher-collapsed');
-            document.body.classList.remove('ai-chat-fullscreen');
-            if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'false');
-            return;
-          }
           const id = existingWidget?.dataset?.id || this.buildUtilityWidgetId('ai');
           const widgetEl = id ? this.ensureAiChatWidget(id) : null;
+          if (!(widgetEl instanceof HTMLElement)) return;
+          document.querySelectorAll('#apps .one-button-calendar-widget.fullscreen').forEach((calendarWidget) => {
+            calendarWidget.classList.remove('fullscreen');
+            const icon = calendarWidget.querySelector('.calendar-fullscreen-btn i');
+            icon?.classList.remove('uil-compress-arrows');
+            icon?.classList.add('uil-expand-arrows-alt');
+          });
           widgetEl?.classList.remove('launcher-collapsed');
+          widgetEl.classList.add('fullscreen');
+          document.body.classList.add('ai-chat-fullscreen');
+          const fullscreenIcon = widgetEl.querySelector('.one-button-ai-fullscreen-btn i');
+          fullscreenIcon?.classList.remove('uil-expand-arrows-alt');
+          fullscreenIcon?.classList.add('uil-compress-arrows');
           if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
           this.refresh();
+          widgetEl.querySelector('.one-button-ai-input')?.focus();
         });
       }
       syncSearchLauncherVisibility();
@@ -4040,7 +4053,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       const syncFullscreenBodyClass = () => {
-        const anyFullscreen = document.querySelector('#apps .one-button-ai-widget.fullscreen');
+        const anyFullscreen = document.querySelector('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen');
         document.body.classList.toggle('ai-chat-fullscreen', !!anyFullscreen);
       };
 
@@ -4151,11 +4164,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!this.aiFullscreenEscapeBound) {
         window.addEventListener('keydown', (event) => {
           if (event.key !== 'Escape') return;
-          const fullscreenEl = document.querySelector('#apps .one-button-ai-widget.fullscreen');
+          const fullscreenEl = document.querySelector('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen');
           if (!(fullscreenEl instanceof HTMLElement)) return;
           fullscreenEl.classList.remove('fullscreen');
           syncFullscreenIcon(fullscreenEl);
           syncFullscreenBodyClass();
+          if (fullscreenEl.classList.contains('one-button-calendar-widget')) {
+            document.querySelectorAll('.classic-calendar-launcher').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+          }
         });
         this.aiFullscreenEscapeBound = true;
       }
@@ -6129,6 +6145,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div class="widget-actions">
             <button class="widget-btn calendar-search-toggle"${toggleId} title="Search Events"><i class="uil uil-search"></i></button>
+            <button type="button" class="widget-btn calendar-fullscreen-btn" title="Toggle full screen" aria-label="Toggle full screen"><i class="uil uil-expand-arrows-alt"></i></button>
           </div>
         </div>
         <div class="calendar-search-container"${searchContainerId} style="display:none; margin-bottom: 10px;">
@@ -6199,6 +6216,29 @@ document.addEventListener('DOMContentLoaded', () => {
       calendarWidgetEl.dataset.widgetType = 'calendar';
       calendarWidgetEl.dataset.id = widgetId;
       calendarWidgetEl.dataset.calendarPrimary = isPrimary ? 'true' : 'false';
+
+      if (!calendarWidgetEl.querySelector('.calendar-fullscreen-btn')) {
+        const actionsEl = calendarWidgetEl.querySelector('.widget-actions');
+        actionsEl?.insertAdjacentHTML('beforeend', '<button type="button" class="widget-btn calendar-fullscreen-btn" title="Toggle full screen" aria-label="Toggle full screen"><i class="uil uil-expand-arrows-alt"></i></button>');
+      }
+      const calendarFullscreenBtn = calendarWidgetEl.querySelector('.calendar-fullscreen-btn');
+      if (calendarFullscreenBtn instanceof HTMLButtonElement && calendarFullscreenBtn.dataset.bound !== 'true') {
+        calendarFullscreenBtn.dataset.bound = 'true';
+        calendarFullscreenBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const willEnable = !calendarWidgetEl.classList.contains('fullscreen');
+          document.querySelectorAll('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen').forEach((otherWidget) => {
+            if (otherWidget !== calendarWidgetEl) otherWidget.classList.remove('fullscreen');
+          });
+          calendarWidgetEl.classList.toggle('fullscreen', willEnable);
+          const icon = calendarFullscreenBtn.querySelector('i');
+          icon?.classList.toggle('uil-compress-arrows', willEnable);
+          icon?.classList.toggle('uil-expand-arrows-alt', !willEnable);
+          document.body.classList.toggle('ai-chat-fullscreen', !!document.querySelector('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen'));
+          document.querySelectorAll('.classic-calendar-launcher').forEach((button) => button.setAttribute('aria-pressed', willEnable ? 'true' : 'false'));
+        });
+      }
 
       if (!calendarWidgetEl.querySelector('.single-resize-handle')) {
         calendarWidgetEl.appendChild(this.buildResizeHandle('Resize calendar widget'));
