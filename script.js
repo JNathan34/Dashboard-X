@@ -8197,6 +8197,32 @@ document.addEventListener('DOMContentLoaded', () => {
     userCardEl: null,
     syncBtnEl: null,
     uploadBtnEl: null,
+    uploadProgressEl: null,
+
+    setUploadState(state = 'idle', message = '') {
+      const button = this.uploadBtnEl;
+      const progress = this.uploadProgressEl;
+      if (!button || !progress) return;
+
+      const icon = button.querySelector('i');
+      const title = button.querySelector('strong');
+      button.classList.toggle('is-busy', state === 'busy');
+      button.classList.toggle('is-success', state === 'success');
+      button.classList.toggle('is-error', state === 'error');
+      button.disabled = state === 'busy';
+      progress.dataset.state = state;
+      progress.hidden = state === 'idle';
+      progress.querySelector('.cloud-upload-progress-label').textContent = message;
+
+      if (icon) icon.className = state === 'busy'
+        ? 'uil uil-spinner-alt spinning'
+        : state === 'success'
+          ? 'uil uil-check-circle'
+          : state === 'error'
+            ? 'uil uil-exclamation-circle'
+            : 'uil uil-cloud-upload';
+      if (title) title.textContent = state === 'busy' ? 'Uploading…' : state === 'success' ? 'Uploaded' : 'Upload';
+    },
 
     init() {
       // Always render the initial UI state for the cloud features.
@@ -8444,7 +8470,10 @@ document.addEventListener('DOMContentLoaded', () => {
     async uploadNow() {
       if (!this.accessToken) return alert('Sign in with Google first.');
       if (!confirm('Upload this browser\'s dashboard to Google Drive?\n\nThis replaces the dashboard currently stored in the cloud.')) return;
-      await this.saveToCloud();
+      this.setUploadState('busy', 'Preparing your dashboard…');
+      const uploaded = await this.saveToCloud();
+      this.setUploadState(uploaded ? 'success' : 'error', uploaded ? 'Upload complete' : 'Upload failed — try again');
+      if (uploaded) window.setTimeout(() => this.setUploadState('idle'), 3500);
     },
 
     async downloadNow() {
@@ -8455,13 +8484,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async saveToCloud() {
       try {
-        if (!this.saveFileId && gapi?.client?.drive) {
-          const existingResponse = await gapi.client.drive.files.list({
+        this.setUploadState('busy', 'Connecting to Google Drive…');
+        if (!this.saveFileId) {
+          const query = new URLSearchParams({
             q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
             spaces: 'appDataFolder',
-            fields: 'files(id, name)',
+            fields: 'files(id,name)',
           });
-          const existingFiles = existingResponse?.result?.files;
+          const lookupController = new AbortController();
+          const lookupTimeout = window.setTimeout(() => lookupController.abort(), 12_000);
+          let lookupResponse;
+          try {
+            lookupResponse = await fetch(`https://www.googleapis.com/drive/v3/files?${query}`, {
+              headers: { Authorization: `Bearer ${this.accessToken}` },
+              signal: lookupController.signal,
+            });
+          } finally {
+            window.clearTimeout(lookupTimeout);
+          }
+          const lookupResult = await lookupResponse.json();
+          if (!lookupResponse.ok) throw { result: lookupResult };
+          const existingFiles = lookupResult.files;
           if (Array.isArray(existingFiles) && existingFiles.length > 0) {
             this.saveFileId = existingFiles[0].id;
           }
@@ -8518,18 +8561,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const method = this.saveFileId ? 'PATCH' : 'POST';
         const url = `https://www.googleapis.com/upload/drive/v3/files/${this.saveFileId || ''}?uploadType=multipart`;
+        this.setUploadState('busy', 'Uploading dashboard…');
 
-        const response = await fetch(url, {
-          method: method,
-          headers: new Headers({ 'Authorization': 'Bearer ' + this.accessToken }),
-          body: form
-        });
+        const controller = new AbortController();
+        const uploadTimeout = window.setTimeout(() => controller.abort(), 30_000);
+
+        let response;
+        try {
+          response = await fetch(url, {
+            method: method,
+            headers: new Headers({ 'Authorization': 'Bearer ' + this.accessToken }),
+            body: form,
+            signal: controller.signal,
+          });
+        } finally {
+          window.clearTimeout(uploadTimeout);
+        }
 
         const val = await response.json();
         if (!response.ok) throw { result: val };
 
         if (!this.saveFileId && val.id) this.saveFileId = val.id;
         this.log('Upload complete');
+        return true;
       } catch (e) {
         console.error('Cloud Save Error:', e);
         let msg = 'Save Failed';
@@ -8537,6 +8591,7 @@ document.addEventListener('DOMContentLoaded', () => {
            msg = e.result.error.message || ('Error ' + e.result.error.code);
         }
         this.log(msg, true);
+        return false;
       }
     },
 
@@ -11155,6 +11210,10 @@ document.addEventListener('DOMContentLoaded', () => {
             <span><strong>Sync</strong><small>Download the dashboard from Drive</small></span>
           </button>
         </div>
+        <div id="cloud-upload-progress" class="cloud-upload-progress" data-state="idle" hidden role="status" aria-live="polite">
+          <div class="cloud-upload-progress-track"><span></span></div>
+          <span class="cloud-upload-progress-label"></span>
+        </div>
         
         <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
             <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> 
@@ -11171,6 +11230,7 @@ document.addEventListener('DOMContentLoaded', () => {
       CloudManager.btnEl = document.getElementById('cloud-auth-btn');
       CloudManager.syncBtnEl = document.getElementById('cloud-sync-btn');
       CloudManager.uploadBtnEl = document.getElementById('cloud-upload-btn');
+      CloudManager.uploadProgressEl = document.getElementById('cloud-upload-progress');
       
       CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
       if (CloudManager.syncBtnEl) {
