@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v39';
+const APP_CACHE_VERSION = 'dashboard-x-v42';
 const APP_CACHE = `${APP_CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${APP_CACHE_VERSION}-runtime`;
 

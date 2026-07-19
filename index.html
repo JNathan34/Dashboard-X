@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="style.css"/>
 
   <!-- Syntax Highlighting -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" media="print" onload="this.media='all'">
 
 </head>
 
@@ -31,8 +31,14 @@
     (() => {
       try {
         document.body.classList.add('one-button-mode', 'dashboard-layout-pending');
+        const globalSettings = JSON.parse(localStorage.getItem('dashboard_settings_global') || '{}');
+        const widgetSettings = JSON.parse(localStorage.getItem('dashboard_settings_widgets') || '{}');
+        const savedBackground = globalSettings.background || widgetSettings.background;
+        if (savedBackground && savedBackground !== 'shuffle') {
+          document.body.style.backgroundImage = `url("${String(savedBackground).replace(/"/g, '\\"')}")`;
+        }
       } catch (e) {
-        // Classic is the default.
+        // Stored appearance is optional; normal startup will apply it again.
       }
     })();
   </script>
@@ -337,11 +343,11 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 
   <!-- Syntax Highlighting Script -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script async src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 
   <!-- Markdown Rendering (for AI chat formatting) -->
-  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
 
   <!-- Script must be at the end of the body -->
   <script src="script.js"></script>

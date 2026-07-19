@@ -786,9 +786,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const restoreClassicDashboardAsWidgets = (classicSettings, widgetSettings, classicApps, classicSites) => {
     const unifiedApps = convertSitesToWidgetApps(classicApps, classicSites);
-    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...widgetSettings, ...classicSettings }));
+    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...widgetSettings, ...classicSettings, centerApps: true }));
     localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(unifiedApps));
-    localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify(classicSites));
+    localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify([]));
     localStorage.setItem('dashboard_single_button_layout', JSON.stringify(buildClassicDashboardWidgetLayout(unifiedApps)));
 
     const savedWidgetSettings = applyClassicWidgetAppearancePreset(
@@ -1085,7 +1085,9 @@ document.addEventListener('DOMContentLoaded', () => {
         this.ensureTimeWidget(ONE_BUTTON_TIME_WIDGET_ID);
         this.ensureWeatherWidget(ONE_BUTTON_WEATHER_WIDGET_ID);
       }
-      this.refresh();
+      // Apply the complete saved/responsive layout synchronously so the first
+      // visible frame is already correct.
+      this.syncWidgetLayouts({ persistLayout: false });
       this.initialized = true;
 
       if (!this.resizeBound) {
@@ -11523,9 +11525,7 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'background':
         // Only apply image if it's a URL, not the 'shuffle' keyword
         if (value && value !== 'shuffle') {
-          const img = new Image();
-          img.src = value;
-          img.onload = () => document.body.style.backgroundImage = `url(${value})`;
+          document.body.style.backgroundImage = `url(${value})`;
         }
         // Highlight active background in presets
         document.querySelectorAll('.background-option').forEach(el => el.classList.toggle('active', el.dataset.bg === value));
@@ -11859,19 +11859,37 @@ document.addEventListener('DOMContentLoaded', () => {
       const widgets = imported.modes?.widgets;
       if (widgets && typeof widgets === 'object') {
         if (widgets.settings && typeof widgets.settings === 'object') {
-          localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify(widgets.settings));
+          // Center Apps belonged to the retired split layout. Unified imports
+          // always use the responsive widget grid instead.
+          localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...widgets.settings, centerApps: true }));
         }
-        if (Array.isArray(widgets.apps)) {
-          localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(widgets.apps));
-        }
-        if (Array.isArray(widgets.sites)) {
-          localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify(widgets.sites));
-        }
-        if (widgets.widgetSettings && typeof widgets.widgetSettings === 'object') {
-          localStorage.setItem(ONE_BUTTON_WIDGET_SETTINGS_KEY, JSON.stringify(widgets.widgetSettings));
-        }
-        if (widgets.widgetLayout && typeof widgets.widgetLayout === 'object') {
-          localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(widgets.widgetLayout));
+
+        const importedWidgetApps = Array.isArray(widgets.apps) ? widgets.apps : [];
+        const importedWidgetSites = Array.isArray(widgets.sites) ? widgets.sites : [];
+        const hasLegacySideWebsites = importedWidgetSites.length > 0
+          || widgets.settings?.centerApps === false
+          || widgets.settings?.centerApps === 'false';
+        const unifiedWidgetApps = convertSitesToWidgetApps(importedWidgetApps, importedWidgetSites);
+        localStorage.setItem(STORAGE_KEYS.MODE_APPS.widgets, JSON.stringify(unifiedWidgetApps));
+        localStorage.setItem(STORAGE_KEYS.MODE_SITES.widgets, JSON.stringify([]));
+
+        if (hasLegacySideWebsites) {
+          // Old Center Apps = off saves kept websites in a separate side rail
+          // with tiny layout entries. Convert every one into a normal shortcut
+          // and rebuild the complete responsive grid.
+          localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(buildClassicDashboardWidgetLayout(unifiedWidgetApps)));
+          localStorage.setItem(
+            ONE_BUTTON_WIDGET_SETTINGS_KEY,
+            JSON.stringify(applyClassicWidgetAppearancePreset(widgets.widgetSettings || {}, unifiedWidgetApps))
+          );
+          localStorage.setItem('dashboard_classic_responsive_layout', '1');
+        } else {
+          if (widgets.widgetSettings && typeof widgets.widgetSettings === 'object') {
+            localStorage.setItem(ONE_BUTTON_WIDGET_SETTINGS_KEY, JSON.stringify(widgets.widgetSettings));
+          }
+          if (widgets.widgetLayout && typeof widgets.widgetLayout === 'object') {
+            localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(widgets.widgetLayout));
+          }
         }
       }
 
@@ -13851,12 +13869,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (ONE_BUTTON_MODE) {
     try {
       OneButtonEditor.init();
-      // OneButtonEditor performs its final positioning in an animation frame.
-      // Reveal only after that frame has painted so stale saved coordinates
-      // never flash before the responsive preset is applied.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        document.body.classList.remove('dashboard-layout-pending');
-      }));
+      document.body.classList.remove('dashboard-layout-pending');
     } catch (e) {
       fallbackToClassicAfterWidgetsBootFailure(e);
     }
