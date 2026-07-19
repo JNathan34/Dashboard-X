@@ -1,12 +1,12 @@
-const APP_CACHE_VERSION = 'dashboard-x-v44';
+const APP_CACHE_VERSION = 'dashboard-x-v45';
 const APP_CACHE = `${APP_CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${APP_CACHE_VERSION}-runtime`;
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.css',
-  './script.js',
+  './style.css?v=45',
+  './script.js?v=45',
   './fav.png',
   './privacy/',
   './privacy/index.html',
@@ -62,17 +62,15 @@ const staleWhileRevalidate = async (request) => {
   return cached || networkResponse;
 };
 
-const cacheFirstPage = async (request) => {
-  const cache = await caches.open(APP_CACHE);
-  const cached = await cache.match(request);
-  const refresh = fetch(request)
-    .then((response) => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(() => cached || cache.match('./index.html'));
-
-  return cached || refresh;
+const networkFirst = async (request, fallbackCacheName = APP_CACHE) => {
+  const cache = await caches.open(fallbackCacheName);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    return (await cache.match(request)) || (await cache.match('./index.html')) || Response.error();
+  }
 };
 
 self.addEventListener('fetch', (event) => {
@@ -83,14 +81,21 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(cacheFirstPage(request));
+    event.respondWith(networkFirst(request));
     return;
   }
 
   const isLocalAppAsset = url.origin === self.location.origin
-    && APP_SHELL.some((path) => url.pathname.endsWith(path.replace(/^\.\//, '')));
+    && APP_SHELL.some((path) => url.pathname === new URL(path, self.location.href).pathname);
 
-  if (isLocalAppAsset || CACHEABLE_DESTINATIONS.has(request.destination)) {
+  if (isLocalAppAsset) {
+    // App shell files must come from the same release. Network-first plus the
+    // versioned URLs prevents new HTML from being paired with stale CSS/JS.
+    event.respondWith(networkFirst(request));
+    return;
+  }
+
+  if (CACHEABLE_DESTINATIONS.has(request.destination)) {
     event.respondWith(staleWhileRevalidate(request));
   }
 });

@@ -12,14 +12,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-  <link rel="preload" href="script.js" as="script">
+  <link rel="preload" href="script.js?v=45" as="script">
   
   <link rel="shortcut icon" href="fav.png"/>
   <!-- Modern Font -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="style.css"/>
+  <link rel="stylesheet" href="style.css?v=45"/>
 
   <!-- Syntax Highlighting -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" media="print" onload="this.media='all'">
@@ -355,11 +355,20 @@
   <script async src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
 
   <!-- Script must be at the end of the body -->
-  <script src="script.js"></script>
+  <script src="script.js?v=45"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v45') === '1') return;
+          refreshing = true;
+          sessionStorage.setItem('dashboard-reloaded-v45', '1');
+          location.reload();
+        });
+        navigator.serviceWorker.register('./sw.js').then((registration) => {
+          registration.update();
+        }).catch(() => {
           // Caching is an enhancement; the dashboard still works without it.
         });
       }, { once: true });
