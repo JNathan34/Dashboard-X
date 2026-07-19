@@ -68,7 +68,7 @@ const CONFIG = {
   },
   DEFAULT_SETTINGS: {
     brandColor: '#5e81ff',
-    background: 'shuffle', // Default to shuffle mode
+    background: "https://images.unsplash.com/photo-1614850523459-c2f4c699c52e?auto=format&fit=crop&w=1920&q=80",
     bgDim: 0.55,
     iconSize: 3,
     useWebsiteIcons: false,
@@ -875,6 +875,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const classicSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
     const widgetApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
     const widgetSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+    const savedWidgetLayout = safeParseJson(localStorage.getItem('dashboard_single_button_layout') || 'null', {});
+    const savedWidgetAppearance = safeParseJson(localStorage.getItem('dashboard_single_widget_settings') || 'null', {});
     const storedMode = String(globalSettings.dashboardMode || '').trim();
     const previousMode = storedMode
       ? normalizeDashboardMode(storedMode)
@@ -914,8 +916,18 @@ document.addEventListener('DOMContentLoaded', () => {
       && !localStorage.getItem('dashboard_unified_migration_v8')
       && sameShortcutSet
       && classicUnifiedForComparison.length > 0;
+    const needsEmptyFirstLoadRepair = !localStorage.getItem('dashboard_unified_migration_v9')
+      && widgetApps.length === 0
+      && widgetSites.length === 0
+      && Object.keys(savedWidgetLayout).every((id) => id === 'widget-search')
+      && Object.keys(savedWidgetAppearance).every((id) => id === 'widget-search')
+      && savedWidgetAppearance?.['widget-search']?.removed !== true;
 
-    if (previousMode === 'classic' || needsV1Repair || needsClassicAppearanceRepair || needsClassicFineTune || needsClassicPixelTune || needsClassicGridRepair || needsResponsiveClassicRepair || needsCompactClassicRepair) {
+    if (!hadPersistedDashboardData || needsEmptyFirstLoadRepair) {
+      // A fresh browser has no intentional empty state. Seed the complete
+      // dashboard before migration can turn missing shortcut storage into [].
+      restoreClassicDashboardAsWidgets({}, {}, DEFAULTS.APPS, []);
+    } else if (previousMode === 'classic' || needsV1Repair || needsClassicAppearanceRepair || needsClassicFineTune || needsClassicPixelTune || needsClassicGridRepair || needsResponsiveClassicRepair || needsCompactClassicRepair) {
       restoreClassicDashboardAsWidgets(classicSettings, widgetSettings, classicApps, classicSites);
     } else {
       const unifiedApps = convertSitesToWidgetApps(widgetApps, widgetSites);
@@ -932,7 +944,23 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem('dashboard_unified_migration_v6', String(Date.now()));
     localStorage.setItem('dashboard_unified_migration_v7', String(Date.now()));
     localStorage.setItem('dashboard_unified_migration_v8', String(Date.now()));
+    localStorage.setItem('dashboard_unified_migration_v9', String(Date.now()));
   };
+
+  const hadPersistedDashboardData = [
+    STORAGE_KEYS.LEGACY_SETTINGS,
+    STORAGE_KEYS.GLOBAL_SETTINGS,
+    STORAGE_KEYS.MODE_SETTINGS.classic,
+    STORAGE_KEYS.MODE_SETTINGS.widgets,
+    STORAGE_KEYS.LEGACY_APPS,
+    STORAGE_KEYS.LEGACY_SITES,
+    STORAGE_KEYS.MODE_APPS.classic,
+    STORAGE_KEYS.MODE_APPS.widgets,
+    STORAGE_KEYS.MODE_SITES.classic,
+    STORAGE_KEYS.MODE_SITES.widgets,
+    'dashboard_single_button_layout',
+    'dashboard_single_widget_settings',
+  ].some((key) => localStorage.getItem(key) !== null);
 
   migrateSeparatedStorageIfNeeded();
 
@@ -8176,6 +8204,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setEditMode(enabled) {
       this.isEditMode = !!enabled;
+      if (this.isEditMode) {
+        // The responsive preset is only a starting layout. Once someone edits
+        // it, their saved positions must become authoritative immediately.
+        localStorage.removeItem('dashboard_classic_responsive_layout');
+      }
       document.body.classList.toggle('one-button-edit', this.isEditMode);
       if (!this.isEditMode) this.closeWidgetSettingsPanel();
       if (!this.isEditMode && this.deleteMode) this.setDeleteMode(false);
@@ -9387,6 +9420,9 @@ document.addEventListener('DOMContentLoaded', () => {
       appLink.title = app.url;
       appLink.target = '_blank';
       appLink.rel = 'noopener';
+      // Native anchor dragging competes with the pointer-driven dashboard
+      // editor, especially when the gesture starts on an icon or label.
+      appLink.draggable = false;
       appLink.dataset.id = app.id;
       appLink.dataset.widgetType = 'app';
       const iconConfig = getAppIconMarkup(app, useWebsiteIcons);
