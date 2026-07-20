@@ -2721,7 +2721,6 @@ document.addEventListener('DOMContentLoaded', () => {
           calendarFullscreenIcon?.classList.add('uil-compress-arrows');
           document.body.classList.add('ai-chat-fullscreen');
           if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
-          this.refresh();
         });
         launchers.querySelector('.classic-ai-launcher')?.addEventListener('click', (event) => {
           event.preventDefault();
@@ -2744,7 +2743,6 @@ document.addEventListener('DOMContentLoaded', () => {
           fullscreenIcon?.classList.remove('uil-expand-arrows-alt');
           fullscreenIcon?.classList.add('uil-compress-arrows');
           if (button instanceof HTMLButtonElement) button.setAttribute('aria-pressed', 'true');
-          this.refresh();
           widgetEl.querySelector('.one-button-ai-input')?.focus();
         });
       }
@@ -8286,6 +8284,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncBtnEl: null,
     uploadBtnEl: null,
     uploadProgressEl: null,
+    tokenExpiryTimer: null,
 
     setUploadState(state = 'idle', message = '') {
       const button = this.uploadBtnEl;
@@ -8339,9 +8338,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const storedExpiry = Number(localStorage.getItem('google_token_expiry'));
       if (storedToken && Number.isFinite(storedExpiry) && storedExpiry > Date.now() + 30_000) {
         this.accessToken = storedToken;
+        this.scheduleAuthorizationExpiry(storedExpiry);
       } else if (storedToken) {
         localStorage.removeItem('google_access_token');
         localStorage.removeItem('google_token_expiry');
+      }
+      if (storedUser && !this.accessToken) {
+        this.markAuthorizationExpired();
       }
 
       // Load Google Scripts dynamically
@@ -8390,6 +8393,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const expiry = Date.now() + (resp.expires_in * 1000);
           localStorage.setItem('google_access_token', resp.access_token);
           localStorage.setItem('google_token_expiry', expiry);
+          this.scheduleAuthorizationExpiry(expiry);
 
           // Set token for gapi calls so syncFromCloud works
           if (gapi.client) gapi.client.setToken(resp);
@@ -8410,15 +8414,49 @@ document.addEventListener('DOMContentLoaded', () => {
         return alert("Google Services are still loading or failed to load. Check the browser console for errors.");
       }
 
-      if (this.accessToken || localStorage.getItem('google_user_info')) {
+      if (this.accessToken) {
         this.signOut();
       } else {
-        // Sign In
-        this.tokenClient.requestAccessToken({});
+        // Reuse the known Google account and existing consent where possible.
+        // Google still requires this request to originate from a user click.
+        let hint = '';
+        try {
+          hint = JSON.parse(localStorage.getItem('google_user_info') || '{}')?.email || '';
+        } catch (error) {
+          hint = '';
+        }
+        this.tokenClient.requestAccessToken({ prompt: '', ...(hint ? { hint } : {}) });
       }
     },
 
+    markAuthorizationExpired() {
+      if (this.statusEl) {
+        this.statusEl.textContent = 'Google access expired — reconnect to use Calendar and Drive';
+        this.statusEl.style.color = '#ffcc80';
+      }
+      if (this.btnEl) {
+        this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> Reconnect Google';
+        this.btnEl.style.background = '#fff';
+        this.btnEl.style.color = '#1f1f1f';
+        this.btnEl.style.border = 'none';
+      }
+    },
+
+    scheduleAuthorizationExpiry(expiry) {
+      window.clearTimeout(this.tokenExpiryTimer);
+      const delay = Math.max(0, Number(expiry) - Date.now() - 30_000);
+      this.tokenExpiryTimer = window.setTimeout(() => {
+        this.accessToken = null;
+        localStorage.removeItem('google_access_token');
+        localStorage.removeItem('google_token_expiry');
+        if (window.gapi?.client) gapi.client.setToken(null);
+        this.markAuthorizationExpired();
+        CalendarManager.renderError('Google access expired. Select Reconnect Google to continue.');
+      }, Math.min(delay, 2_147_000_000));
+    },
+
     signOut() {
+      window.clearTimeout(this.tokenExpiryTimer);
       if (this.accessToken) {
         try { google.accounts.oauth2.revoke(this.accessToken); } catch(e) {}
       }

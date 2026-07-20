@@ -1055,6 +1055,22 @@ body.ai-chat-fullscreen {
   overflow: hidden;
 }
 
+/* Launcher overlays must ignore the widget's saved canvas geometry. */
+body.one-button-mode #apps .one-button-ai-widget.fullscreen,
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen {
+  position: fixed !important;
+  inset: 25px !important;
+  display: flex !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  transform: none !important;
+  z-index: 10000 !important;
+}
+
 #ai-chat-messages {
   flex-grow: 1;
   overflow-y: auto;
