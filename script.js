@@ -1017,6 +1017,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pickerBound: false,
     settingsBound: false,
     aiFullscreenEscapeBound: false,
+    overlayDismissBound: false,
     interaction: null,
     layoutById: {},
     widgetSettingsById: {},
@@ -2715,6 +2716,7 @@ document.addEventListener('DOMContentLoaded', () => {
             icon?.classList.add('uil-expand-arrows-alt');
           });
           widgetEl?.classList.remove('launcher-collapsed');
+          widgetEl.dataset.launcherOverlay = 'true';
           widgetEl.classList.add('fullscreen');
           const calendarFullscreenIcon = widgetEl.querySelector('.calendar-fullscreen-btn i');
           calendarFullscreenIcon?.classList.remove('uil-expand-arrows-alt');
@@ -2737,6 +2739,7 @@ document.addEventListener('DOMContentLoaded', () => {
             icon?.classList.add('uil-expand-arrows-alt');
           });
           widgetEl?.classList.remove('launcher-collapsed');
+          widgetEl.dataset.launcherOverlay = 'true';
           widgetEl.classList.add('fullscreen');
           document.body.classList.add('ai-chat-fullscreen');
           const fullscreenIcon = widgetEl.querySelector('.one-button-ai-fullscreen-btn i');
@@ -4022,6 +4025,29 @@ document.addEventListener('DOMContentLoaded', () => {
       inputEl.style.height = `${Math.min(maxHeight, Math.max(minHeight, inputEl.scrollHeight))}px`;
     },
 
+    bindFullscreenClickAway() {
+      if (this.overlayDismissBound) return;
+      document.addEventListener('click', (event) => {
+        const fullscreenEl = document.querySelector('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen');
+        if (!(fullscreenEl instanceof HTMLElement)) return;
+        if (event.target instanceof Node && fullscreenEl.contains(event.target)) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        fullscreenEl.classList.remove('fullscreen');
+        if (fullscreenEl.dataset.launcherOverlay === 'true') fullscreenEl.classList.add('launcher-collapsed');
+        const aiIcon = fullscreenEl.querySelector('.one-button-ai-fullscreen-btn i');
+        aiIcon?.classList.remove('uil-compress-arrows');
+        aiIcon?.classList.add('uil-expand-arrows-alt');
+        const calendarIcon = fullscreenEl.querySelector('.calendar-fullscreen-btn i');
+        calendarIcon?.classList.remove('uil-compress-arrows');
+        calendarIcon?.classList.add('uil-expand-arrows-alt');
+        document.body.classList.remove('ai-chat-fullscreen');
+        document.querySelectorAll('.classic-ai-launcher, .classic-calendar-launcher').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+      }, { capture: true });
+      this.overlayDismissBound = true;
+    },
+
     bindAiWidgetEvents(widgetEl) {
       if (!(widgetEl instanceof HTMLElement) || widgetEl.dataset.aiBound === 'true') return;
 
@@ -4144,6 +4170,9 @@ document.addEventListener('DOMContentLoaded', () => {
           });
 
           widgetEl.classList.toggle('fullscreen', willEnable);
+          if (!willEnable && widgetEl.dataset.launcherOverlay === 'true') {
+            widgetEl.classList.add('launcher-collapsed');
+          }
           syncFullscreenIcon(widgetEl);
           syncFullscreenBodyClass();
           this.fitAiInputHeight(widgetEl);
@@ -4165,6 +4194,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const fullscreenEl = document.querySelector('#apps .one-button-ai-widget.fullscreen, #apps .one-button-calendar-widget.fullscreen');
           if (!(fullscreenEl instanceof HTMLElement)) return;
           fullscreenEl.classList.remove('fullscreen');
+          if (fullscreenEl.dataset.launcherOverlay === 'true') fullscreenEl.classList.add('launcher-collapsed');
           syncFullscreenIcon(fullscreenEl);
           syncFullscreenBodyClass();
           if (fullscreenEl.classList.contains('one-button-calendar-widget')) {
@@ -4249,6 +4279,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       this.bindAiWidgetEvents(aiWidgetEl);
+      this.bindFullscreenClickAway();
       this.renderAiWidgetHistory(aiWidgetEl);
       this.fitAiInputHeight(aiWidgetEl);
       return aiWidgetEl;
@@ -6214,6 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
       calendarWidgetEl.dataset.widgetType = 'calendar';
       calendarWidgetEl.dataset.id = widgetId;
       calendarWidgetEl.dataset.calendarPrimary = isPrimary ? 'true' : 'false';
+      this.bindFullscreenClickAway();
 
       if (!calendarWidgetEl.querySelector('.calendar-fullscreen-btn')) {
         const actionsEl = calendarWidgetEl.querySelector('.widget-actions');
@@ -6230,6 +6262,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (otherWidget !== calendarWidgetEl) otherWidget.classList.remove('fullscreen');
           });
           calendarWidgetEl.classList.toggle('fullscreen', willEnable);
+          if (!willEnable && calendarWidgetEl.dataset.launcherOverlay === 'true') {
+            calendarWidgetEl.classList.add('launcher-collapsed');
+          }
           const icon = calendarFullscreenBtn.querySelector('i');
           icon?.classList.toggle('uil-compress-arrows', willEnable);
           icon?.classList.toggle('uil-expand-arrows-alt', !willEnable);
