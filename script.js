@@ -94,6 +94,7 @@ const CONFIG = {
     showSearchEngineSelector: true,
     showCalendarSearchLauncher: true,
     showAiSearchLauncher: true,
+    hideFloatingEditButton: false,
   },
   // Google Cloud Configuration
   GOOGLE: {
@@ -4173,6 +4174,9 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!willEnable && widgetEl.dataset.launcherOverlay === 'true') {
             widgetEl.classList.add('launcher-collapsed');
           }
+          if (!willEnable) {
+            document.querySelectorAll('.classic-ai-launcher').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+          }
           syncFullscreenIcon(widgetEl);
           syncFullscreenBodyClass();
           this.fitAiInputHeight(widgetEl);
@@ -4199,6 +4203,8 @@ document.addEventListener('DOMContentLoaded', () => {
           syncFullscreenBodyClass();
           if (fullscreenEl.classList.contains('one-button-calendar-widget')) {
             document.querySelectorAll('.classic-calendar-launcher').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+          } else if (fullscreenEl.classList.contains('one-button-ai-widget')) {
+            document.querySelectorAll('.classic-ai-launcher').forEach((button) => button.setAttribute('aria-pressed', 'false'));
           }
         });
         this.aiFullscreenEscapeBound = true;
@@ -8255,6 +8261,16 @@ document.addEventListener('DOMContentLoaded', () => {
       this.toggleBtn.setAttribute('aria-pressed', this.isEditMode ? 'true' : 'false');
       this.toggleBtn.classList.toggle('active', this.isEditMode);
       this.syncDeleteLabel();
+      this.syncSettingsEditControls();
+    },
+
+    syncSettingsEditControls() {
+      const settingsEditBtn = document.getElementById('settings-edit-mode-btn');
+      if (!(settingsEditBtn instanceof HTMLButtonElement)) return;
+      settingsEditBtn.innerHTML = this.isEditMode
+        ? '<i class="uil uil-check"></i> Finish Editing'
+        : '<i class="uil uil-edit"></i> Enter Edit Mode';
+      settingsEditBtn.classList.toggle('active', this.isEditMode);
     },
 
     syncDeleteLabel() {
@@ -11302,6 +11318,20 @@ document.addEventListener('DOMContentLoaded', () => {
       searchAiLauncherToggle.addEventListener('change', () => updateSetting('showAiSearchLauncher', searchAiLauncherToggle.checked === true));
       searchAiLauncherToggle.dataset.bound = 'true';
     }
+    const settingsEditModeBtn = document.getElementById('settings-edit-mode-btn');
+    const hideFloatingEditToggle = document.getElementById('hide-floating-edit-toggle');
+    if (settingsEditModeBtn instanceof HTMLButtonElement && settingsEditModeBtn.dataset.bound !== 'true') {
+      settingsEditModeBtn.addEventListener('click', () => {
+        OneButtonEditor.setEditMode(!OneButtonEditor.isEditMode);
+        settingsPanel?.classList.remove('open');
+      });
+      settingsEditModeBtn.dataset.bound = 'true';
+    }
+    if (hideFloatingEditToggle instanceof HTMLInputElement && hideFloatingEditToggle.dataset.bound !== 'true') {
+      hideFloatingEditToggle.addEventListener('change', () => updateSetting('hideFloatingEditButton', hideFloatingEditToggle.checked));
+      hideFloatingEditToggle.dataset.bound = 'true';
+    }
+    OneButtonEditor.syncSettingsEditControls();
     if (deleteAllChatsBtn instanceof HTMLButtonElement) {
       deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
     }
@@ -11825,6 +11855,14 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'showCalendarSearchLauncher':
       case 'showAiSearchLauncher':
         syncSearchLauncherVisibility();
+        break;
+      case 'hideFloatingEditButton':
+        {
+          const hidden = value === true || value === 'true';
+          document.body.classList.toggle('hide-floating-edit-button', hidden);
+          const toggle = document.getElementById('hide-floating-edit-toggle');
+          if (toggle instanceof HTMLInputElement) toggle.checked = hidden;
+        }
         break;
       case 'timeFormat':
         updateTime();
@@ -13090,6 +13128,13 @@ document.addEventListener('DOMContentLoaded', () => {
       this.fetchEvents(); // Re-fetch for new month
     },
 
+    goToToday() {
+      this.currentDate = new Date();
+      this.selectedDate = new Date();
+      this.view = 'month';
+      this.fetchEvents();
+    },
+
     selectDate(date) {
       this.selectedDate = new Date(date);
       this.view = 'day';
@@ -13108,7 +13153,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderError(msg) {
       const container = this.getPrimaryContentElement();
       if (container) {
-        container.innerHTML = `<div style="text-align:center; padding:20px; opacity:0.7;">${msg}</div>`;
+        container.innerHTML = `<div class="calendar-empty-state"><i class="uil uil-calendar-alt" aria-hidden="true"></i><strong>Calendar unavailable</strong><span>${escapeHtml(msg)}</span></div>`;
       }
       this.syncClones();
     },
@@ -13205,8 +13250,8 @@ document.addEventListener('DOMContentLoaded', () => {
       let html = `
         <div class="calendar-container">
           <div class="calendar-header">
-            <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
-            <div style="font-weight:700; font-size:1rem; text-align:right;">${dateStr}</div>
+            <button class="calendar-back-btn" onclick="CalendarManager.backToMonth()"><i class="uil uil-arrow-left"></i> Month</button>
+            <div class="calendar-view-title"><span>Schedule</span><strong>${dateStr}</strong></div>
           </div>
           <div class="calendar-events-list" style="padding-right:5px;">
       `;
@@ -13219,7 +13264,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (selectedEvents.length === 0) {
-          html += `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.5; font-size: 1.1rem; flex-direction: column; gap: 10px;"><i class="uil uil-calendar-slash" style="font-size: 2rem;"></i> No events</div>`;
+          html += `<div class="calendar-empty-state"><i class="uil uil-calendar-slash"></i><strong>Nothing planned</strong><span>This day is clear.</span></div>`;
       } else {
           selectedEvents.forEach(e => {
               const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
@@ -13228,10 +13273,10 @@ document.addEventListener('DOMContentLoaded', () => {
               
               html += `
                 <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
-                    <div class="calendar-event-time" style="font-size:0.9rem; color:var(--brand-color); margin-bottom:4px; font-weight:600;">${timeStr}</div>
-                    <div class="calendar-event-title" style="font-size:1.1rem; margin-bottom: 4px;">${e.summary}</div>
-                    ${e.location ? `<div style="font-size:0.85rem; opacity:0.7; display:flex; align-items:center; gap:5px;"><i class="uil uil-location-point"></i> ${e.location}</div>` : ''}
-                    ${e.description ? `<div style="font-size:0.85rem; opacity:0.6; margin-top:6px; line-height: 1.4;">${e.description}</div>` : ''}
+                    <div class="calendar-event-time">${escapeHtml(timeStr)}</div>
+                    <div class="calendar-event-title">${escapeHtml(e.summary || 'Untitled event')}</div>
+                    ${e.location ? `<div class="calendar-event-meta"><i class="uil uil-location-point"></i> ${escapeHtml(e.location)}</div>` : ''}
+                    ${e.description ? `<div class="calendar-event-description">${escapeHtml(e.description)}</div>` : ''}
                 </div>`;
           });
       }
@@ -13243,8 +13288,8 @@ document.addEventListener('DOMContentLoaded', () => {
       let html = `
         <div class="calendar-container">
           <div class="calendar-header">
-            <button class="calendar-nav-btn" onclick="CalendarManager.backToMonth()" style="border-radius: 8px; padding: 5px 10px; font-size: 0.9rem; background: rgba(255,255,255,0.1);"><i class="uil uil-arrow-left"></i> Back</button>
-            <div style="font-weight:700; font-size:1rem; text-align:right;">Search Results</div>
+            <button class="calendar-back-btn" onclick="CalendarManager.backToMonth()"><i class="uil uil-arrow-left"></i> Month</button>
+            <div class="calendar-view-title"><span>Calendar search</span><strong>Results</strong></div>
           </div>
           <div class="calendar-events-list" style="padding-right:5px;">
       `;
@@ -13252,7 +13297,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const results = this.searchResults;
 
       if (results.length === 0) {
-          html += `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.5; font-size: 1.1rem; flex-direction: column; gap: 10px;"><i class="uil uil-search" style="font-size: 2rem;"></i> No events found</div>`;
+          html += `<div class="calendar-empty-state"><i class="uil uil-search"></i><strong>No matching events</strong><span>Try a different search.</span></div>`;
       } else {
           results.forEach(e => {
               const dateOpts = { month: 'short', day: 'numeric', year: 'numeric' };
@@ -13265,9 +13310,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div class="calendar-event-time" style="font-size:0.9rem; color:var(--brand-color); font-weight:600;">${startTime}</div>
                         <div style="font-size:0.8rem; opacity:0.6;">${dateStr}</div>
                     </div>
-                    <div class="calendar-event-title" style="font-size:1.1rem; margin-bottom: 4px;">${e.summary}</div>
-                    ${e.location ? `<div style="font-size:0.85rem; opacity:0.7; display:flex; align-items:center; gap:5px;"><i class="uil uil-location-point"></i> ${e.location}</div>` : ''}
-                    ${e.description ? `<div style="font-size:0.85rem; opacity:0.6; margin-top:6px; line-height: 1.4;">${e.description}</div>` : ''}
+                    <div class="calendar-event-title">${escapeHtml(e.summary || 'Untitled event')}</div>
+                    ${e.location ? `<div class="calendar-event-meta"><i class="uil uil-location-point"></i> ${escapeHtml(e.location)}</div>` : ''}
+                    ${e.description ? `<div class="calendar-event-description">${escapeHtml(e.description)}</div>` : ''}
                 </div>`;
           });
       }
@@ -13283,26 +13328,29 @@ document.addEventListener('DOMContentLoaded', () => {
       const lastDay = new Date(year, month + 1, 0);
       
       const daysInMonth = lastDay.getDate();
-      const startingDay = firstDay.getDay(); // 0 = Sunday
+      const startingDay = (firstDay.getDay() + 6) % 7; // Monday-first calendar
 
       const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
       let html = `
         <div class="calendar-container">
-          <div class="calendar-header">
-            <button class="calendar-nav-btn cal-prev-btn"><i class="uil uil-angle-left"></i></button>
-            <div style="font-weight:700; font-size:1.1rem;">${monthNames[month]} ${year}</div>
-            <button class="calendar-nav-btn cal-next-btn"><i class="uil uil-angle-right"></i></button>
+          <div class="calendar-header calendar-month-header">
+            <div class="calendar-view-title"><span>Your schedule</span><strong>${monthNames[month]} <em>${year}</em></strong></div>
+            <div class="calendar-month-actions">
+              <button class="calendar-today-btn" onclick="CalendarManager.goToToday()">Today</button>
+              <button class="calendar-nav-btn cal-prev-btn" aria-label="Previous month"><i class="uil uil-angle-left"></i></button>
+              <button class="calendar-nav-btn cal-next-btn" aria-label="Next month"><i class="uil uil-angle-right"></i></button>
+            </div>
           </div>
           
           <div class="calendar-grid">
-            <div class="calendar-day-header">Sun</div>
             <div class="calendar-day-header">Mon</div>
             <div class="calendar-day-header">Tue</div>
             <div class="calendar-day-header">Wed</div>
             <div class="calendar-day-header">Thu</div>
             <div class="calendar-day-header">Fri</div>
             <div class="calendar-day-header">Sat</div>
+            <div class="calendar-day-header">Sun</div>
       `;
 
       // Empty slots for previous month
@@ -13319,12 +13367,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // Check for events
         const dayStart = new Date(year, month, day);
         const dayEnd = new Date(year, month, day + 1);
-        const hasEvents = this.events.some(e => {
+        const dayEvents = this.events.filter(e => {
             const eventDate = new Date(e.start.dateTime || e.start.date);
             return eventDate >= dayStart && eventDate < dayEnd;
         });
+        const eventPreview = dayEvents.slice(0, 2).map((event) => `<span>${escapeHtml(event.summary || 'Untitled event')}</span>`).join('');
+        const extraCount = Math.max(0, dayEvents.length - 2);
 
-        html += `<div class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${hasEvents ? 'has-events' : ''}" onclick="CalendarManager.selectDate('${dayStart.toISOString()}')">${day}</div>`;
+        html += `<button type="button" class="calendar-day ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${dayEvents.length ? 'has-events' : ''}" onclick="CalendarManager.selectDate('${dayStart.toISOString()}')"><span class="calendar-day-number">${day}</span><span class="calendar-day-events">${eventPreview}${extraCount ? `<small>+${extraCount} more</small>` : ''}</span></button>`;
       }
       html += `</div>`;
 
