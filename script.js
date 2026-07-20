@@ -11637,10 +11637,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (uploadBgBtn && bgFileInput) {
         uploadBgBtn.addEventListener('click', () => bgFileInput.click());
         bgFileInput.addEventListener('change', (e) => {
-            Array.from(e.target.files).forEach(file => {
-                const reader = new FileReader();
-                reader.onload = (evt) => addCustomBackground(evt.target.result);
-                reader.readAsDataURL(file);
+            Array.from(e.target.files).forEach(async (file) => {
+                try {
+                    const background = await prepareBackgroundUpload(file);
+                    addCustomBackground(background);
+                } catch (error) {
+                    console.error('Failed to prepare background image:', error);
+                    alert('That image could not be added. Please try a different PNG, JPG, or WebP file.');
+                }
             });
             bgFileInput.value = ''; // Reset
         });
@@ -11677,16 +11681,84 @@ document.addEventListener('DOMContentLoaded', () => {
     if (bgIntervalSelect) bgIntervalSelect.value = currentSettings.bgInterval || 'refresh';
   }
 
+  function readBlobAsDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Failed to read image.'));
+          reader.readAsDataURL(blob);
+      });
+  }
+
+  function loadBackgroundImage(file) {
+      return new Promise((resolve, reject) => {
+          const image = new Image();
+          const objectUrl = URL.createObjectURL(file);
+          image.onload = () => {
+              URL.revokeObjectURL(objectUrl);
+              resolve(image);
+          };
+          image.onerror = () => {
+              URL.revokeObjectURL(objectUrl);
+              reject(new Error('Unsupported image file.'));
+          };
+          image.src = objectUrl;
+      });
+  }
+
+  async function prepareBackgroundUpload(file) {
+      if (!(file instanceof Blob) || !(file.type || '').startsWith('image/')) {
+          throw new Error('Only image files are supported.');
+      }
+
+      const image = await loadBackgroundImage(file);
+      const maxDimension = 2560;
+      const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image processing is unavailable.');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      const optimizedBlob = await new Promise((resolve, reject) => {
+          canvas.toBlob(
+              (blob) => blob ? resolve(blob) : reject(new Error('Failed to optimize image.')),
+              'image/webp',
+              0.86
+          );
+      });
+      return readBlobAsDataUrl(optimizedBlob);
+  }
+
   function addCustomBackground(url) {
-      if (!currentSettings.customBackgrounds) currentSettings.customBackgrounds = [];
-      const isFirstPicture = currentSettings.customBackgrounds.length === 0;
-      currentSettings.customBackgrounds.push(url);
-      updateSetting('customBackgrounds', currentSettings.customBackgrounds);
+      const previousBackgrounds = Array.isArray(currentSettings.customBackgrounds)
+          ? currentSettings.customBackgrounds.slice()
+          : [];
+      const previousMode = currentSettings.bgMode;
+      const previousBackground = currentSettings.background;
+      const isFirstPicture = previousBackgrounds.length === 0;
+
+      currentSettings.customBackgrounds = [...previousBackgrounds, url];
       if (isFirstPicture) {
-          updateSetting('bgMode', 'static');
-          updateSetting('background', url);
+          currentSettings.bgMode = 'static';
+          currentSettings.background = url;
+      }
+
+      if (!saveAllSettings()) {
+          currentSettings.customBackgrounds = previousBackgrounds;
+          currentSettings.bgMode = previousMode;
+          currentSettings.background = previousBackground;
+          return false;
+      }
+
+      applySetting('customBackgrounds', currentSettings.customBackgrounds);
+      if (isFirstPicture) {
+          applySetting('bgMode', currentSettings.bgMode);
+          applySetting('background', currentSettings.background);
       }
       renderCustomBackgrounds();
+      return true;
   }
 
   function removeCustomBackground(index) {
@@ -12041,10 +12113,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     globalToSave.dashboardMode = 'widgets';
 
-    localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalToSave));
-    localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS[mode], JSON.stringify(modeToSave));
-    localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
-    CloudManager.scheduleSave();
+    try {
+      localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(globalToSave));
+      localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS[mode], JSON.stringify(modeToSave));
+      localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(Date.now()));
+      CloudManager.scheduleSave();
+      return true;
+    } catch (error) {
+      const isQuotaError = error?.name === 'QuotaExceededError' || error?.name === 'NS_ERROR_DOM_QUOTA_REACHED';
+      console.error('Failed to save dashboard settings:', error);
+      alert(isQuotaError
+        ? 'This background is too large for browser storage. Try a smaller image or remove an existing custom background.'
+        : 'Your dashboard settings could not be saved. Please try again.');
+      return false;
+    }
   }
 
   function exportSettings() {
