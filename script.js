@@ -628,6 +628,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const loadStoredSettings = (key) => safeParseJson(localStorage.getItem(key) || 'null', {});
 
+  const externalScriptLoads = new Map();
+
+  const loadExternalScriptOnce = (src, globalName) => {
+    if (globalName && typeof window[globalName] !== 'undefined') {
+      return Promise.resolve(window[globalName]);
+    }
+    if (externalScriptLoads.has(src)) return externalScriptLoads.get(src);
+
+    const loadPromise = new Promise((resolve, reject) => {
+      const scriptEl = document.createElement('script');
+      scriptEl.src = src;
+      scriptEl.async = true;
+      scriptEl.addEventListener('load', () => resolve(globalName ? window[globalName] : true), { once: true });
+      scriptEl.addEventListener('error', () => reject(new Error(`Could not load ${src}`)), { once: true });
+      document.head.appendChild(scriptEl);
+    }).catch((error) => {
+      externalScriptLoads.delete(src);
+      throw error;
+    });
+
+    externalScriptLoads.set(src, loadPromise);
+    return loadPromise;
+  };
+
+  const ensureAiFormattingLibraries = () => {
+    if (!document.querySelector('link[data-ai-highlight-theme]')) {
+      const themeEl = document.createElement('link');
+      themeEl.rel = 'stylesheet';
+      themeEl.href = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css';
+      themeEl.dataset.aiHighlightTheme = 'true';
+      document.head.appendChild(themeEl);
+    }
+
+    return Promise.allSettled([
+      loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js', 'marked'),
+      loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js', 'DOMPurify'),
+      loadExternalScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js', 'hljs'),
+    ]);
+  };
+
   const convertSitesToWidgetApps = (rawApps, rawSites) => {
     const apps = Array.isArray(rawApps)
       ? rawApps.filter((item) => item && typeof item === 'object').map((item) => ({ ...item }))
@@ -678,9 +718,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (searchAiLauncherToggle instanceof HTMLInputElement) searchAiLauncherToggle.checked = showAi;
   }
 
-  const buildClassicDashboardWidgetLayout = (apps) => {
+  const buildClassicDashboardWidgetLayout = (apps, availableWidth = window.innerWidth) => {
     const stride = 89;
-    const viewportWidth = Math.max(360, Number(window.innerWidth) || 1280);
+    const viewportWidth = Math.max(360, Number(availableWidth) || Number(window.innerWidth) || 1280);
     const layout = {};
     const unitsForPixels = (pixels) => Math.max(1, (Math.max(77, pixels) + 12) / stride);
     const place = (id, x, y, widthPx, heightPx) => {
@@ -692,14 +732,14 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     };
 
-    const isCompact = viewportWidth < 900;
+    const isCompact = viewportWidth < 1100;
     const clockWidth = Math.min(620, viewportWidth * 0.82);
     place('widget-time', (viewportWidth - clockWidth) / 2, isCompact ? 0 : 20, clockWidth, 110);
 
     const searchWidth = isCompact
       ? Math.max(300, viewportWidth * 0.78)
       : Math.min(1240, Math.max(300, viewportWidth * 0.72));
-    place('widget-search', (viewportWidth - searchWidth) / 2, isCompact ? 198 : 128, searchWidth, 77);
+    place('widget-search', (viewportWidth - searchWidth) / 2, isCompact ? 198 : 144, searchWidth, 77);
 
     const weatherWidth = Math.min(180, Math.max(150, viewportWidth * 0.24));
     const weatherX = isCompact ? (viewportWidth - weatherWidth) / 2 : Math.max(12, viewportWidth - weatherWidth - 20);
@@ -710,8 +750,11 @@ document.addEventListener('DOMContentLoaded', () => {
     place('widget-weather', weatherX, isCompact ? 120 : 20, weatherWidth, 77);
 
     const appGap = 20;
-    const compactColumns = viewportWidth >= 620 ? 3 : 2;
     const compactAvailableWidth = Math.max(280, viewportWidth - 80);
+    const compactColumns = Math.max(
+      2,
+      Math.min(4, Math.floor((compactAvailableWidth + appGap) / (150 + appGap)))
+    );
     const compactCardWidth = Math.min(
       205,
       (compactAvailableWidth - ((compactColumns - 1) * appGap)) / compactColumns
@@ -1015,6 +1058,7 @@ document.addEventListener('DOMContentLoaded', () => {
     moveHandler: null,
     upHandler: null,
     resizeBound: false,
+    resizeFrame: 0,
     pickerBound: false,
     settingsBound: false,
     aiFullscreenEscapeBound: false,
@@ -1125,8 +1169,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (!this.resizeBound) {
         window.addEventListener('resize', () => {
-          if (this.applyClassicResponsiveLayout({ persist: false })) this.refresh();
-          else this.refresh({ persistLayout: false });
+          if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+          this.resizeFrame = requestAnimationFrame(() => {
+            this.resizeFrame = 0;
+            if (this.applyClassicResponsiveLayout({ persist: false })) this.refresh();
+            else this.refresh({ persistLayout: false });
+          });
         });
         this.resizeBound = true;
       }
@@ -1194,6 +1242,100 @@ document.addEventListener('DOMContentLoaded', () => {
       const container = this.getContainer();
       if (!container) return null;
       return container.getBoundingClientRect();
+    },
+
+    shouldUseCompactResponsiveLayout(rect) {
+      if (!rect) return false;
+      // Freeform layouts are saved as desktop pixel coordinates. At narrower
+      // widths, display a separate flow layout instead of clamping every item
+      // to the right edge and then scattering it during collision resolution.
+      return Object.values(this.layoutById).some((layout) => {
+        if (!layout || typeof layout !== 'object') return false;
+        const right = (Number(layout.x) || 0) + this.unitsToPixels(layout.w);
+        return right > rect.width;
+      });
+    },
+
+    buildCompactResponsiveLayout(rect, widgets) {
+      if (!this.shouldUseCompactResponsiveLayout(rect)) return null;
+
+      const preset = buildClassicDashboardWidgetLayout(APPS, rect.width);
+      const widgetIds = new Set(
+        widgets
+          .map((widgetEl) => String(widgetEl?.dataset?.id || '').trim())
+          .filter(Boolean)
+      );
+      const responsiveLayouts = {};
+
+      Object.entries(preset).forEach(([id, layout]) => {
+        if (widgetIds.has(id)) responsiveLayouts[id] = layout;
+      });
+
+      const presetBottom = Object.values(responsiveLayouts).reduce(
+        (bottom, layout) => Math.max(bottom, Number(layout.y) + this.unitsToPixels(layout.h)),
+        0
+      );
+      const pagePadding = rect.width < 520 ? 16 : 20;
+      const itemGap = rect.width < 520 ? 12 : 20;
+      const availableWidth = Math.max(this.snapUnitPx, rect.width - (pagePadding * 2));
+      let cursorX = pagePadding;
+      let cursorY = presetBottom + itemGap;
+      let rowHeight = 0;
+
+      const remainingWidgets = widgets
+        .filter((widgetEl) => {
+          const id = String(widgetEl?.dataset?.id || '').trim();
+          return id && !responsiveLayouts[id];
+        })
+        .sort((first, second) => {
+          const firstLayout = this.layoutById[String(first?.dataset?.id || '')] || {};
+          const secondLayout = this.layoutById[String(second?.dataset?.id || '')] || {};
+          return ((Number(firstLayout.y) || 0) - (Number(secondLayout.y) || 0))
+            || ((Number(firstLayout.x) || 0) - (Number(secondLayout.x) || 0));
+        });
+
+      remainingWidgets.forEach((widgetEl) => {
+        const id = String(widgetEl.dataset.id || '').trim();
+        const saved = this.layoutById[id] || this.getDefaultLayout(widgetEl, id, rect, responsiveLayouts);
+        const savedWidth = this.unitsToPixels(saved?.w);
+        const savedHeight = this.unitsToPixels(saved?.h);
+        const widthPx = Math.min(availableWidth, Math.max(this.snapUnitPx, savedWidth));
+        const heightPx = Math.max(this.snapUnitPx, savedHeight);
+
+        if (cursorX > pagePadding && cursorX + widthPx > rect.width - pagePadding) {
+          cursorX = pagePadding;
+          cursorY += rowHeight + itemGap;
+          rowHeight = 0;
+        }
+
+        const occupiesFullRow = widthPx > (availableWidth - itemGap) / 2;
+        if (occupiesFullRow && cursorX > pagePadding) {
+          cursorX = pagePadding;
+          cursorY += rowHeight + itemGap;
+          rowHeight = 0;
+        }
+
+        const x = occupiesFullRow
+          ? pagePadding + ((availableWidth - widthPx) / 2)
+          : cursorX;
+        responsiveLayouts[id] = {
+          x,
+          y: cursorY,
+          w: Number(((widthPx + this.snapGapPx) / this.snapStridePx).toFixed(4)),
+          h: Number(((heightPx + this.snapGapPx) / this.snapStridePx).toFixed(4)),
+        };
+
+        rowHeight = Math.max(rowHeight, heightPx);
+        if (occupiesFullRow) {
+          cursorX = pagePadding;
+          cursorY += rowHeight + itemGap;
+          rowHeight = 0;
+        } else {
+          cursorX += widthPx + itemGap;
+        }
+      });
+
+      return responsiveLayouts;
     },
 
     isSearchWidget(widgetEl) {
@@ -4237,6 +4379,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureAiChatWidget(widgetId = ONE_BUTTON_AI_WIDGET_ID) {
       const appsSection = document.getElementById('apps');
       if (!appsSection) return null;
+      ensureAiFormattingLibraries();
 
       let aiWidgetEl = this.getWidgetById(widgetId);
       if (!aiWidgetEl && widgetId === ONE_BUTTON_AI_WIDGET_ID) {
@@ -6878,7 +7021,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const aBottom = a.y + this.unitsToPixels(a.h);
       const bRight = b.x + this.unitsToPixels(b.w);
       const bBottom = b.y + this.unitsToPixels(b.h);
-      return a.x < bRight && aRight > b.x && a.y < bBottom && aBottom > b.y;
+      // Fractional unit conversion can leave a harmless 1–2px shared edge.
+      // Ignore that rounding seam so a whole widget is not relocated.
+      const tolerance = 3;
+      return a.x < bRight - tolerance
+        && aRight > b.x + tolerance
+        && a.y < bBottom - tolerance
+        && aBottom > b.y + tolerance;
     },
 
     hasCollision(widgetId, candidateLayout, sourceLayouts = this.layoutById) {
@@ -8022,6 +8171,11 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      const compactResponsiveLayouts = usesClassicResponsivePreset
+        ? null
+        : this.buildCompactResponsiveLayout(rect, widgets);
+      const usesManagedResponsiveLayout = usesClassicResponsivePreset || !!compactResponsiveLayouts;
+
       const placedLayouts = {};
       let hasChanges = false;
       const seen = new Set();
@@ -8038,14 +8192,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const fallback = this.getDefaultLayout(widgetEl, id, rect, placedLayouts);
-        let layout = this.layoutById[id] || fallback;
+        let layout = compactResponsiveLayouts?.[id] || this.layoutById[id] || fallback;
         layout = this.sanitizeLayout(layout, rect);
         layout = this.enforceWidgetMinimumSize(widgetEl, layout, rect);
 
         // The responsive classic preset is already pixel-spaced as a complete
         // composition. Running the freeform collision resolver over it can
         // incorrectly send the compact weather pill beneath the app grid.
-        const hadCollision = !usesClassicResponsivePreset && this.hasCollision(id, layout, placedLayouts);
+        const hadCollision = !usesManagedResponsiveLayout && this.hasCollision(id, layout, placedLayouts);
         if (hadCollision) {
           const resolved = this.resolveCollision(id, layout, rect, placedLayouts) || fallback;
           layout = resolved;
@@ -8084,7 +8238,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!isApp) return maxBottom;
         return Math.max(maxBottom, Number(layout.y) + this.unitsToPixels(layout.h));
       }, 0);
-      document.documentElement.style.setProperty('--unified-info-top', `${Math.max(493, appBottom + 75)}px`);
+      const contentBottom = Object.values(placedLayouts).reduce(
+        (maxBottom, layout) => Math.max(maxBottom, Number(layout.y) + this.unitsToPixels(layout.h)),
+        0
+      );
+      const infoTop = Math.max(493, appBottom + 75);
+      const infoSection = document.getElementById('info-section');
+      const infoHeight = infoSection instanceof HTMLElement && !infoSection.hidden
+        ? infoSection.offsetHeight + 40
+        : 0;
+      const viewportHeight = Math.max(
+        Number(window.innerHeight) || 0,
+        Number(document.documentElement.clientHeight) || 0
+      );
+      const canvasHeight = Math.max(viewportHeight, contentBottom + 40, infoTop + infoHeight);
+      document.documentElement.style.setProperty('--unified-info-top', `${infoTop}px`);
+      document.documentElement.style.setProperty('--dashboard-canvas-height', `${Math.ceil(canvasHeight)}px`);
       this.syncToggleLabel();
     },
 
@@ -13089,6 +13258,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // DRAGGABLE GRID
   // ------------------------------
   function initDraggableGrid() {
+    if (typeof window.Sortable !== 'function') {
+      loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js', 'Sortable')
+        .then(() => initDraggableGrid())
+        .catch((error) => console.warn('Drag-and-drop controls could not be loaded:', error));
+      return;
+    }
+    if (!(appsLoop instanceof HTMLElement) || appsLoop.dataset.sortableBound === 'true') return;
+    appsLoop.dataset.sortableBound = 'true';
+
     // Inject style for swap highlight
     if (!document.getElementById('sortable-swap-style')) {
       const style = document.createElement('style');
@@ -13097,7 +13275,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.head.appendChild(style);
     }
 
-    new Sortable(appsLoop, {
+    new window.Sortable(appsLoop, {
       animation: 150,
       swap: true,
       swapClass: 'sortable-swap-highlight',
@@ -13111,8 +13289,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    if (sitesList) {
-      new Sortable(sitesList, {
+    if (sitesList && sitesList.dataset.sortableBound !== 'true') {
+      sitesList.dataset.sortableBound = 'true';
+      new window.Sortable(sitesList, {
         animation: 150,
         swap: true,
         swapClass: 'sortable-swap-highlight',
@@ -14211,6 +14390,7 @@ document.addEventListener('DOMContentLoaded', () => {
     generateSites();
     if (appsLoop) initDraggableGrid();
     if (aiChatWidget) {
+      ensureAiFormattingLibraries();
       AI_Chat.init();
       const clearBtn = aiChatWidget.querySelector('.clear-chat-btn');
       const fullscreenBtn = aiChatWidget.querySelector('.fullscreen-btn');
@@ -14271,12 +14451,39 @@ document.addEventListener('DOMContentLoaded', () => {
   } else {
     document.body.classList.remove('dashboard-layout-pending');
   }
-  getLocation();
-  setupSettings();
-  CloudManager.init();
+  const focusPrimarySearch = () => {
+    const primarySearchInput = OneButtonEditor.getSearchWidget()?.querySelector('.searchbox') || searchInput;
+    if (!(primarySearchInput instanceof HTMLInputElement) || primarySearchInput.disabled) return;
+    primarySearchInput.focus({ preventScroll: true });
+    const inputLength = primarySearchInput.value.length;
+    primarySearchInput.setSelectionRange(inputLength, inputLength);
+  };
+  const restoreSearchFocusWhenPageIsIdle = () => {
+    const activeEl = document.activeElement;
+    const noControlHasFocus = !activeEl || activeEl === document.body || activeEl === document.documentElement;
+    const overlayIsOpen = !!document.querySelector(
+      '#settings-panel.open, #widget-picker-modal.open, #widget-settings-modal.open, .one-button-widget.fullscreen'
+    );
+    if (noControlHasFocus && !overlayIsOpen) focusPrimarySearch();
+  };
 
-  // Focus the search bar on load (disabled in one-button mode)
-  if (!ONE_BUTTON_MODE && searchInput) searchInput.focus();
+  focusPrimarySearch();
+  requestAnimationFrame(focusPrimarySearch);
+  window.addEventListener('pageshow', restoreSearchFocusWhenPageIsIdle);
+  window.addEventListener('focus', restoreSearchFocusWhenPageIsIdle);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') restoreSearchFocusWhenPageIsIdle();
+  });
+
+  // Weather, settings controls, and account sync are useful but do not need to
+  // delay the first keystroke on a newly opened tab.
+  const finishSecondaryStartup = () => {
+    getLocation();
+    setupSettings();
+    CloudManager.init();
+    requestAnimationFrame(restoreSearchFocusWhenPageIsIdle);
+  };
+  setTimeout(finishSecondaryStartup, 650);
   } catch (e) {
     try {
       const details = e?.stack || e?.message || String(e || 'Unknown error');

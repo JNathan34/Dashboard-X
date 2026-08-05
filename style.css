@@ -5893,8 +5893,7 @@ body.one-button-mode #container {
   max-width: none;
   margin: 0;
   padding: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: var(--dashboard-canvas-height, 100vh);
   display: block;
   position: relative;
   overflow: hidden;
@@ -5902,8 +5901,7 @@ body.one-button-mode #container {
 
 body.one-button-mode #apps {
   width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: var(--dashboard-canvas-height, 100vh);
   position: relative;
 }
 
@@ -5913,8 +5911,7 @@ body.one-button-mode #apps-loop {
   top: 0;
   display: block;
   width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: var(--dashboard-canvas-height, 100vh);
   grid-template-columns: none !important;
   gap: 0;
 }

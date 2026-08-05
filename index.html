@@ -10,19 +10,15 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-  <link rel="preload" href="script.js?v=52" as="script">
+  <link rel="preconnect" href="https://unicons.iconscout.com" crossorigin>
+  <link rel="preload" href="script.js?v=54" as="script">
   
   <link rel="shortcut icon" href="fav.png"/>
   <!-- Modern Font -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="style.css?v=52"/>
-
-  <!-- Syntax Highlighting -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="style.css?v=54"/>
 
 </head>
 
@@ -58,7 +54,7 @@
 
     <div id="search" class="searchbar">
       <label for="main-search" class="visually-hidden">Search Google</label>
-      <input type="text" class="searchbox" placeholder="Search Google..." id="main-search" autocomplete="off"/>
+      <input type="text" class="searchbox" placeholder="Search Google..." id="main-search" autocomplete="off" autofocus/>
       <div id="autocomplete-results"></div>
     </div>
   </header>
@@ -351,26 +347,16 @@
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/line.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/brands.css" media="print" onload="this.media='all'">
 
-  <!-- SortableJS for Draggable Grid -->
-  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-
-  <!-- Syntax Highlighting Script -->
-  <script async src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-
-  <!-- Markdown Rendering (for AI chat formatting) -->
-  <script async src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
-  <script async src="https://cdn.jsdelivr.net/npm/dompurify@3.0.11/dist/purify.min.js"></script>
-
   <!-- Script must be at the end of the body -->
-  <script src="script.js?v=52"></script>
+  <script src="script.js?v=54" defer></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', () => {
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v52') === '1') return;
+          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v54') === '1') return;
           refreshing = true;
-          sessionStorage.setItem('dashboard-reloaded-v52', '1');
+          sessionStorage.setItem('dashboard-reloaded-v54', '1');
           location.reload();
         });
         navigator.serviceWorker.register('./sw.js').then((registration) => {
