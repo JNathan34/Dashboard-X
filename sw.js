@@ -1,12 +1,15 @@
-const APP_CACHE_VERSION = 'dashboard-x-v54';
+const APP_CACHE_VERSION = 'dashboard-pro-v138';
 const APP_CACHE = `${APP_CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${APP_CACHE_VERSION}-runtime`;
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.css?v=54',
-  './script.js?v=54',
+  './style.css?v=138',
+  './script.js?v=138',
+  './vendor/html2canvas-pro.min.js?v=1.6.3',
+  './icons/gpu-outline.png',
+  './icons/ram-custom.svg',
   './fav.png',
   './privacy/',
   './privacy/index.html',
@@ -24,9 +27,13 @@ const CACHEABLE_DESTINATIONS = new Set([
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(APP_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(APP_SHELL.map((path) => new Request(path, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -34,7 +41,9 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key.startsWith('dashboard-x-') && ![APP_CACHE, RUNTIME_CACHE].includes(key))
+          .filter((key) => (
+            key.startsWith('dashboard-x-') || key.startsWith('dashboard-pro-')
+          ) && ![APP_CACHE, RUNTIME_CACHE].includes(key))
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -65,7 +74,8 @@ const staleWhileRevalidate = async (request) => {
 const networkFirst = async (request, fallbackCacheName = APP_CACHE) => {
   const cache = await caches.open(fallbackCacheName);
   try {
-    const response = await fetch(request);
+    // Avoid pairing new HTML with a script reused from Firefox's HTTP cache.
+    const response = await fetch(request, { cache: 'no-store' });
     if (response.ok) await cache.put(request, response.clone());
     return response;
   } catch (error) {
