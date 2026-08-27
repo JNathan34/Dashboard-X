@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://unicons.iconscout.com" crossorigin>
-  <link rel="preload" href="script.js?v=138" as="script">
+  <link rel="preload" href="script.js?v=54" as="script">
   
   <link rel="shortcut icon" href="fav.png"/>
   <!-- Modern Font -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="style.css?v=138"/>
+  <link rel="stylesheet" href="style.css?v=54"/>
 
 </head>
 
@@ -82,11 +82,11 @@
 
   <section id="info-section" style="max-width:800px;margin:60px auto 40px;text-align:center;">
     <h1 style="font-size:32px;margin-bottom:12px;">
-      Dashboard Pro
+      Dashboard X
     </h1>
 
     <p style="font-size:16px;opacity:0.85;line-height:1.6;">
-      Dashboard Pro is a personal web dashboard that lets users sign in with
+      Dashboard X is a personal web dashboard that lets users sign in with
       Google and securely sync their dashboard settings across devices using
       Google Drive. The app only accesses files it creates in the user’s Google
       Drive.
@@ -118,22 +118,12 @@
   <div id="widget-picker-modal" aria-hidden="true">
     <div class="widget-picker-panel" role="dialog" aria-modal="true" aria-labelledby="widget-picker-title">
       <div class="widget-picker-header">
-        <div class="widget-picker-heading-copy">
-          <span class="widget-picker-eyebrow">Widget gallery</span>
-          <h3 id="widget-picker-title">Add a widget</h3>
-          <p>See the real widget before adding it to the current page.</p>
-        </div>
+        <h3 id="widget-picker-title">Add Widget</h3>
         <button id="widget-picker-close-btn" type="button" aria-label="Close widget picker">
           <i class="uil uil-times"></i>
         </button>
       </div>
-      <div class="widget-picker-toolbar">
-        <label class="widget-picker-search-wrap" for="widget-picker-search">
-          <i class="uil uil-search" aria-hidden="true"></i>
-          <input type="text" id="widget-picker-search" class="settings-input widget-picker-search-input" placeholder="Search widgets..." autocomplete="off">
-        </label>
-        <span id="widget-picker-result-count" class="widget-picker-result-count" aria-live="polite"></span>
-      </div>
+      <input type="text" id="widget-picker-search" class="settings-input widget-picker-search-input" placeholder="Search widgets..." autocomplete="off">
       <div id="widget-picker-grid" class="widget-picker-grid"></div>
     </div>
   </div>
@@ -141,15 +131,7 @@
   <div id="widget-settings-modal" aria-hidden="true">
     <div class="widget-settings-panel" role="dialog" aria-modal="true" aria-labelledby="widget-settings-title">
       <div class="widget-settings-header">
-        <div id="widget-settings-icon" class="widget-settings-header-icon" aria-hidden="true">
-          <i class="uil uil-cog"></i>
-        </div>
-        <div class="widget-settings-heading-copy">
-          <span class="widget-settings-eyebrow">Widget settings</span>
-          <h3 id="widget-settings-title">Widget</h3>
-          <p id="widget-settings-subtitle">Make this widget work the way you want.</p>
-        </div>
-        <span class="widget-settings-autosave"><i class="uil uil-cloud-check" aria-hidden="true"></i> Saves automatically</span>
+        <h3 id="widget-settings-title">Widget Settings</h3>
         <button id="widget-settings-close-btn" type="button" aria-label="Close widget settings">
           <i class="uil uil-times"></i>
         </button>
@@ -158,43 +140,12 @@
     </div>
   </div>
 
-  <div id="server-widget-access-modal" aria-hidden="true">
-    <form class="server-widget-access-panel" role="dialog" aria-modal="true" aria-labelledby="server-widget-access-title">
-      <div class="server-widget-access-icon" aria-hidden="true">
-        <i class="uil uil-shield-check"></i>
-      </div>
-      <div class="server-widget-access-copy">
-        <span class="server-widget-access-eyebrow">Private server widgets</span>
-        <h3 id="server-widget-access-title">Admin access required</h3>
-        <p id="server-widget-access-message">This import contains server-based widgets. Turn on admin access to import and use them.</p>
-      </div>
-      <label for="server-widget-access-code" class="settings-field-title">Admin code</label>
-      <div class="server-widget-access-code-row">
-        <input type="password" id="server-widget-access-code" class="settings-input" placeholder="Enter admin code" autocomplete="off" spellcheck="false">
-        <button id="server-widget-access-visibility" class="server-widget-access-visibility" type="button" aria-label="Show admin code" title="Show or hide admin code">
-          <i class="uil uil-eye" aria-hidden="true"></i>
-        </button>
-      </div>
-      <p id="server-widget-access-status" class="server-widget-access-status" role="status" aria-live="polite">Enter the code to continue, or cancel to leave your current page unchanged.</p>
-      <div class="server-widget-access-actions">
-        <button id="server-widget-access-cancel" class="settings-btn" type="button">Cancel</button>
-        <button id="server-widget-access-submit" class="settings-btn server-widget-access-submit" type="submit">
-          <i class="uil uil-unlock" aria-hidden="true"></i> Unlock and continue
-        </button>
-      </div>
-    </form>
-  </div>
-
-  <div id="settings-panel" aria-hidden="true">
-    <div class="settings-panel-content" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title">
+      <div id="settings-panel" aria-hidden="true">
+    <div class="settings-panel-content">
       <div class="settings-panel-header">
         <div class="settings-panel-header-left">
-          <div class="settings-brand-mark" aria-hidden="true"><i class="uil uil-sliders-v-alt"></i></div>
-          <div class="settings-panel-heading-copy">
-            <span class="settings-panel-kicker">Dashboard Pro</span>
-            <h2 id="settings-panel-title" class="settings-panel-title">Settings</h2>
-            <p class="settings-panel-subtitle">Make the dashboard feel like yours.</p>
-          </div>
+          <h2 class="settings-panel-title">Settings</h2>
+          <p class="settings-panel-subtitle">Customize your dashboard.</p>
         </div>
         <div class="settings-panel-header-search">
           <div class="settings-search">
@@ -213,241 +164,180 @@
 
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Settings sections">
-          <div class="settings-nav-groups">
-            <div class="settings-nav-group">
-              <span class="settings-nav-label">Personalise</span>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section"><i class="uil uil-layers" aria-hidden="true"></i><span>Presets</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section"><i class="uil uil-palette" aria-hidden="true"></i><span>Colours</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-background-section"><i class="uil uil-image" aria-hidden="true"></i><span>Wallpaper</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section"><i class="uil uil-images" aria-hidden="true"></i><span>My pictures</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-            </div>
-            <div class="settings-nav-group">
-              <span class="settings-nav-label">Dashboard</span>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-interface-section"><i class="uil uil-sliders-v-alt" aria-hidden="true"></i><span>Display</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-search-section"><i class="uil uil-search" aria-hidden="true"></i><span>Search</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section"><i class="uil uil-apps" aria-hidden="true"></i><span>Shortcuts</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-pages-section"><i class="uil uil-window-grid" aria-hidden="true"></i><span>Pages</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section"><i class="uil uil-robot" aria-hidden="true"></i><span>AI assistant</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-            </div>
-            <div class="settings-nav-group">
-              <span class="settings-nav-label">Account</span>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-server-access-section"><i class="uil uil-shield-check" aria-hidden="true"></i><span>Server access</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-              <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section"><i class="uil uil-cloud" aria-hidden="true"></i><span>Cloud & data</span><i class="uil uil-angle-right settings-nav-arrow" aria-hidden="true"></i></button>
-            </div>
-          </div>
-          <div id="settings-sync-state" class="settings-sync-state">
-            <span class="settings-sync-state-icon" aria-hidden="true"><i class="uil uil-cloud-check"></i></span>
-            <span><strong id="settings-sync-state-title">Local mode</strong><small id="settings-sync-state-detail">Sign in to enable cloud sync</small></span>
-          </div>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section"><i class="uil uil-layers" aria-hidden="true"></i><span>Designs</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section"><i class="uil uil-palette" aria-hidden="true"></i><span>Accent</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-section"><i class="uil uil-image" aria-hidden="true"></i><span>Background</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section"><i class="uil uil-images" aria-hidden="true"></i><span>Playlist</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-interface-section"><i class="uil uil-sliders-v-alt" aria-hidden="true"></i><span>Interface</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-search-section"><i class="uil uil-search" aria-hidden="true"></i><span>Search</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section"><i class="uil uil-apps" aria-hidden="true"></i><span>Shortcuts</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section"><i class="uil uil-robot" aria-hidden="true"></i><span>AI</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section"><i class="uil uil-cloud-download" aria-hidden="true"></i><span>Backup</span></button>
         </nav>
 
-        <main class="settings-main">
-          <div class="settings-page-header">
-            <span id="settings-page-icon" class="settings-page-icon" aria-hidden="true"><i class="uil uil-layers"></i></span>
-            <div>
-              <span class="settings-page-eyebrow">Settings</span>
-              <h2 id="settings-page-title">Presets</h2>
-              <p id="settings-page-description">Save or import one page, then apply it to any dashboard page.</p>
-            </div>
-          </div>
-          <div class="settings-sections">
-          <div class="settings-section" id="settings-designs-section" data-settings-title="Presets" data-settings-description="Save or import one page, then apply it to any dashboard page." data-settings-icon="uil-layers">
-            <div class="settings-explainer" role="note">
-              <i class="uil uil-info-circle" aria-hidden="true"></i>
-              <div><strong>What is a page preset?</strong><p>It remembers the shortcuts, widgets and positions on one page. Applying it replaces only the page you choose; your other pages and dashboard-wide appearance stay unchanged.</p></div>
-            </div>
-            <h3>Save the current page as a preset</h3>
-            <p class="settings-control-description">Give this page a name so you can reuse its full layout on another page later.</p>
+        <div class="settings-sections">
+          <div class="settings-section" id="settings-designs-section">
+            <h3>Dashboard Designs</h3>
             <div class="settings-designs-row">
-              <input id="design-name-input" type="text" class="settings-input" placeholder="Page preset name, for example Work or TV" aria-label="Page preset name">
-              <button id="design-save-btn" class="settings-btn" type="button"><i class="uil uil-save"></i> Save page preset</button>
+              <input id="design-name-input" type="text" class="settings-input" placeholder="Design name (e.g., Work, Night)">
+              <button id="design-save-btn" class="settings-btn" type="button"><i class="uil uil-save"></i> Save</button>
             </div>
-            <div id="designs-list" class="settings-designs-list"></div>
-            <div class="button-group settings-secondary-actions">
-              <button id="export-designs-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Download page presets</button>
-              <label for="import-designs-input" class="settings-btn" style="margin:0;"><i class="uil uil-import"></i> Import page or old dashboard file</label>
+            <div class="button-group" style="margin-top: 12px;">
+              <button id="export-designs-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export Designs</button>
+              <label for="import-designs-input" class="settings-btn" style="margin:0;"><i class="uil uil-import"></i> Import Designs</label>
               <input type="file" id="import-designs-input" accept=".json" style="display: none;">
             </div>
-            <p class="settings-subtitle">Old dashboard backup files are accepted and converted into page presets. Importing a file does not change anything until you choose a target page and apply it.</p>
+            <div class="settings-designs-toggles">
+              <label class="settings-inline-toggle">
+                <input type="checkbox" id="design-include-links" checked>
+                Include shortcuts
+              </label>
+              <label class="settings-inline-toggle">
+                <input type="checkbox" id="design-include-widgets" checked>
+                Include widgets & layout
+              </label>
+            </div>
+            <div id="designs-list" class="settings-designs-list"></div>
+            <p class="settings-subtitle">Designs are saved locally in your browser. Use Export/Import Designs to move them between devices.</p>
           </div>
 
-          <div class="settings-section" id="settings-accent-section" data-settings-title="Colours" data-settings-description="Choose the highlight colour used across the dashboard." data-settings-icon="uil-palette">
-            <h3>Dashboard highlight colour</h3>
-            <p class="settings-control-description">This is the bright colour used for selected menu items, buttons, outlines, sliders and shortcut icons.</p>
+          <div class="settings-section" id="settings-accent-section">
+            <h3>Accent Color</h3>
             <div id="color-options" class="options-grid">
               <!-- Color swatches will be injected here -->
             </div>
-            <p class="settings-subtitle"><i class="uil uil-palette" aria-hidden="true"></i> The final palette button lets you choose any custom colour.</p>
+            <p class="settings-subtitle">Controls highlight colors across the dashboard (toggles, buttons, outlines, icons).</p>
           </div>
 
-          <div class="settings-section" id="settings-background-section" data-settings-title="Wallpaper" data-settings-description="Choose the image that sits behind your dashboard." data-settings-icon="uil-image">
-            <h3>Built-in wallpapers</h3>
-            <p class="settings-control-description">Select one picture to keep it in the background. Choose the crossed-arrows tile to use a different built-in wallpaper whenever the dashboard opens.</p>
+          <div class="settings-section" id="settings-background-section">
+            <h3>Background Image</h3>
             <div id="background-options" class="options-grid background-grid">
               <!-- Background thumbnails will be injected here -->
             </div>
-            <p class="settings-subtitle">To use your own photos or a timed slideshow, open <strong>My pictures</strong>.</p>
+            <p class="settings-subtitle">Pick a background or use Shuffle/Cycle from the playlist section.</p>
           </div>
 
-          <div class="settings-section" id="settings-background-playlist-section" data-settings-title="My pictures" data-settings-description="Upload your own pictures or create a rotating slideshow." data-settings-icon="uil-images">
-            <h3>Your own wallpapers</h3>
-            <p class="settings-control-description">Add photos from this device, then choose whether one photo stays visible or several rotate as a slideshow.</p>
-            <div class="settings-field-label">How should your pictures be shown?</div>
+          <div class="settings-section" id="settings-background-playlist-section">
+            <h3>Your Backgrounds</h3>
+            <p class="settings-subtitle">Upload a picture, then use it as one still background or rotate through several.</p>
             <div class="background-mode-picker" role="group" aria-label="Custom background behaviour">
               <button type="button" class="background-mode-card" data-bg-mode="static"><i class="uil uil-image" aria-hidden="true"></i><span><strong>Still picture</strong><small>Keep one picture on screen</small></span></button>
               <button type="button" class="background-mode-card" data-bg-mode="cycle"><i class="uil uil-images" aria-hidden="true"></i><span><strong>Slideshow</strong><small>Rotate through your pictures</small></span></button>
             </div>
             <div id="background-interval-row" class="background-interval-row">
-              <label for="bg-interval-select"><strong>When should the slideshow change picture?</strong><small>This is only used when Slideshow is selected.</small></label>
+              <label for="bg-interval-select">Change picture</label>
               <select id="bg-interval-select" class="settings-input"><option value="refresh">When the dashboard opens</option><option value="60000">Every minute</option><option value="300000">Every 5 minutes</option><option value="900000">Every 15 minutes</option><option value="3600000">Every hour</option></select>
             </div>
             <button id="upload-bg-btn" type="button" class="settings-btn background-upload-btn"><i class="uil uil-upload" aria-hidden="true"></i><span>Choose pictures from this device</span></button>
             <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
             <details class="background-url-details">
-              <summary>Advanced: add a picture using a web link</summary>
+              <summary>Add a picture from a web address</summary>
               <div class="background-url-row"><input type="url" id="new-bg-url" placeholder="https://example.com/picture.jpg" class="settings-input"><button id="add-bg-url-btn" type="button" class="settings-btn">Add picture</button></div>
             </details>
             <div id="custom-bg-status" class="background-list-status" aria-live="polite"></div>
             <div id="custom-bg-list" class="options-grid background-grid custom-background-grid"><!-- Custom items injected here --></div>
           </div>
 
-          <div class="settings-section" id="settings-interface-section" data-settings-title="Display" data-settings-description="Change how large, dark or detailed the dashboard looks." data-settings-icon="uil-sliders-v-alt">
-             <div class="settings-explainer" role="note"><i class="uil uil-eye" aria-hidden="true"></i><div><strong>These controls only change appearance</strong><p>They do not remove your shortcuts or alter anything stored in the cloud.</p></div></div>
-             <h3>Make the wallpaper darker</h3>
-             <p class="settings-control-description">Move the slider right to put a darker layer behind the clock, shortcuts and widgets. This can make them easier to read.</p>
-             <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05" aria-label="Wallpaper darkness">
-             <div class="settings-range-ends"><span>Wallpaper clearer</span><span>Dashboard easier to read</span></div>
+          <div class="settings-section" id="settings-interface-section">
+             <h3>Background Dimness</h3>
+             <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05">
+             <p class="settings-subtitle">Darkens the background image to make text and widgets easier to read.</p>
              <div style="height:16px"></div>
 
              <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
-             <h3>Shortcut icon size</h3>
+             <h3>App Icon Size</h3>
              <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
-             <p class="settings-subtitle">Makes the logo inside each shortcut tile smaller or larger.</p>
+             <p class="settings-subtitle">Changes the icon size on dashboard shortcuts.</p>
           </div>
 
-          <div class="settings-section" id="settings-search-section" data-settings-title="Search" data-settings-description="Choose where searches go and whether the engine switcher appears inside the search bar." data-settings-icon="uil-search">
-            <div class="settings-explainer" role="note"><i class="uil uil-search" aria-hidden="true"></i><div><strong>Search service defaults</strong><p>Calendar and AI quick buttons can now be changed from the Search widget's own settings.</p></div></div>
-            <div class="settings-field-grid">
-              <div class="settings-field-card">
-                <label for="search-engine-select" class="settings-field-title">Where should normal searches open?</label>
-                <p>For example, typing “weather tomorrow” will use the service selected below.</p>
+          <div class="settings-section" id="settings-search-section">
+            <h3>Search Bar</h3>
+            <div style="display:grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 16px; align-items: start;">
+              <div>
+                <label for="search-engine-select" style="display:block; margin-bottom:8px; font-size:0.9rem;">Default Search Engine</label>
                 <select id="search-engine-select" class="settings-input">
                   <option value="google">Google</option>
                   <option value="bing">Bing</option>
                   <option value="duckduckgo">DuckDuckGo</option>
                 </select>
+                <p class="settings-subtitle" style="margin-top:8px;">Used when you type a normal search query.</p>
               </div>
-              <div class="settings-field-card">
-                <label class="settings-plain-toggle">
-                  <span><strong>Show the search-engine switcher</strong><small>Adds an icon inside the search bar so you can temporarily switch between Google, Bing and DuckDuckGo.</small></span>
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Engine Selector</label>
+                <label class="settings-inline-toggle">
                   <input type="checkbox" id="search-engine-selector-toggle" checked>
+                  Show selector in the search bar
+                </label>
+                <p class="settings-subtitle" style="margin-top:8px;">Shows an icon on the left side of the search bar to switch engines.</p>
+              </div>
+            </div>
+            <div class="settings-search-launcher-options">
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Calendar Button</label>
+                <label class="settings-inline-toggle">
+                  <input type="checkbox" id="search-calendar-launcher-toggle" checked>
+                  Show beside the search bar
+                </label>
+              </div>
+              <div>
+                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">AI Button</label>
+                <label class="settings-inline-toggle">
+                  <input type="checkbox" id="search-ai-launcher-toggle" checked>
+                  Show beside the search bar
                 </label>
               </div>
             </div>
+            <p class="settings-subtitle" style="margin-top:10px;">When both buttons are hidden, the search bar automatically uses the full centered width.</p>
           </div>
 
-          <div class="settings-section" id="settings-apps-section" data-settings-title="Shortcuts" data-settings-description="Choose shortcut logos and control how you enter dashboard editing." data-settings-icon="uil-apps">
-            <div class="settings-explainer" role="note"><i class="uil uil-apps" aria-hidden="true"></i><div><strong>Shortcuts are the website tiles</strong><p>Examples are the YouTube, Facebook, Amazon, eBay and Gmail tiles on the main dashboard.</p></div></div>
-            <div class="settings-field-card">
-              <label class="settings-plain-toggle">
-                <span><strong>Use each website’s own logo when possible</strong><small>If a website supplies a recognisable icon, use it instead of the dashboard’s default symbol. A custom icon still takes priority.</small></span>
-                <input type="checkbox" id="website-icon-toggle">
-              </label>
-            </div>
-            <div class="settings-field-card settings-edit-card">
-              <div><strong>Edit the dashboard layout</strong><p>Shows Add and Delete controls and lets you move, resize or configure every shortcut and widget.</p></div>
-              <button id="settings-edit-mode-btn" class="settings-btn" type="button"><i class="uil uil-edit"></i> Edit dashboard layout</button>
-            </div>
-            <div class="settings-field-card">
-              <label class="settings-plain-toggle">
-                <span><strong>Hide the floating Edit button</strong><small>Removes the Edit button from the bottom-right corner. You can always start editing again from this page.</small></span>
+          <div class="settings-section" id="settings-apps-section">
+            <h3>Shortcut Icons</h3>
+            <label class="settings-inline-toggle">
+              <input type="checkbox" id="website-icon-toggle">
+              Prefer website icons
+            </label>
+            <p class="settings-subtitle">Uses each website&apos;s icon when available. Individual shortcuts can still use a custom icon.</p>
+            <div class="settings-dashboard-edit-controls">
+              <button id="settings-edit-mode-btn" class="settings-btn" type="button"><i class="uil uil-edit"></i> Enter Edit Mode</button>
+              <label class="settings-inline-toggle">
                 <input type="checkbox" id="hide-floating-edit-toggle">
+                Hide the floating Edit button
               </label>
             </div>
+            <p class="settings-subtitle" style="margin-top:12px;">Edit mode reveals the Add and Delete controls and lets you move, resize, or configure widgets.</p>
           </div>
 
-          <div class="settings-section" id="settings-pages-section" data-settings-title="Pages" data-settings-description="Create separate dashboard spaces and choose their left-to-right order." data-settings-icon="uil-window-grid">
-            <div class="settings-explainer" role="note">
-              <i class="uil uil-arrow-circle-right" aria-hidden="true"></i>
-              <div><strong>Each page has its own widgets and layout</strong><p>Your current dashboard is Page 1. New pages start empty, and the movable left and right arrow widgets appear automatically when you have two or more pages.</p></div>
-            </div>
-            <h3>Add a dashboard page</h3>
-            <p class="settings-control-description">Give the page a clear name, such as Work, Media or Server. The new page opens straight away so you can add its widgets.</p>
-            <div class="settings-page-create-row">
-              <input id="new-page-name" type="text" class="settings-input" maxlength="40" placeholder="Page name, for example Work" aria-label="New page name">
-              <button id="add-page-btn" class="settings-btn" type="button"><i class="uil uil-plus" aria-hidden="true"></i> Add page</button>
-            </div>
-            <div class="settings-field-label">Your pages</div>
-            <p class="settings-control-description">This top-to-bottom list is the same as the left-to-right order on the dashboard. Use the arrow buttons to change that order.</p>
-            <div id="dashboard-pages-list" class="settings-pages-list" aria-live="polite"></div>
-            <p class="settings-subtitle">To move or resize the page arrows, open <strong>Edit dashboard layout</strong>. The arrows loop from the last page back to the first.</p>
-          </div>
-
-          <div class="settings-section" id="settings-ai-section" data-settings-title="AI assistant" data-settings-description="Connect Google Gemini so the AI button can answer questions." data-settings-icon="uil-robot">
-            <div class="settings-explainer" role="note"><i class="uil uil-shield-check" aria-hidden="true"></i><div><strong>What is this key?</strong><p>A Gemini API key is a private code from Google that allows this dashboard to use its AI service. It is separate from Google Drive sign-in.</p></div></div>
-            <h3>Connect the AI assistant</h3>
-            <label for="openai-api-key" class="settings-field-title">Gemini API key</label>
+          <div class="settings-section" id="settings-ai-section">
+            <h3>Google Gemini API Key</h3>
             <div class="settings-password">
-              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="Paste the key beginning AIza..." autocomplete="off" spellcheck="false">
+              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false">
               <button id="gemini-key-visibility-btn" class="settings-password-toggle" type="button" aria-label="Show API key" title="Show/Hide">
                 <i class="uil uil-eye" aria-hidden="true"></i>
               </button>
             </div>
-            <p class="settings-subtitle">The key stays in this browser and is only sent to Google when you use the assistant. Treat it like a password. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Create a Gemini API key</a></p>
+            <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
           </div>
 
-          <div class="settings-section" id="settings-server-access-section" data-settings-title="Server access" data-settings-description="Unlock private server and media widgets with the admin code." data-settings-icon="uil-shield-check">
-            <div class="settings-explainer" role="note"><i class="uil uil-lock" aria-hidden="true"></i><div><strong>Server widgets are private</strong><p>CPU, storage, temperatures, Plex, Overseerr and other server-powered widgets stay completely hidden until this dashboard is unlocked.</p></div></div>
-            <div id="server-access-card" class="server-access-card" data-state="locked">
-              <div class="server-access-heading">
-                <span class="server-access-icon" aria-hidden="true"><i class="uil uil-shield"></i></span>
-                <div>
-                  <strong>Admin access</strong>
-                  <p>Enter the code once. The unlock receipt is saved in this browser and included in your private Google Drive dashboard sync.</p>
-                </div>
-              </div>
-              <div id="server-access-locked" class="server-access-locked">
-                <label for="server-admin-code" class="settings-field-title">Admin code</label>
-                <div class="server-access-form">
-                  <div class="settings-password">
-                    <input type="password" id="server-admin-code" class="settings-input settings-password-input" placeholder="Enter admin code" autocomplete="off" spellcheck="false">
-                    <button id="server-code-visibility-btn" class="settings-password-toggle" type="button" aria-label="Show admin code" title="Show or hide admin code"><i class="uil uil-eye" aria-hidden="true"></i></button>
-                  </div>
-                  <button id="server-access-unlock-btn" class="settings-btn server-access-unlock-btn" type="button"><i class="uil uil-unlock" aria-hidden="true"></i> Unlock widgets</button>
-                </div>
-              </div>
-              <div id="server-access-unlocked" class="server-access-unlocked" hidden>
-                <span><i class="uil uil-check-circle" aria-hidden="true"></i><strong>Server widgets unlocked</strong></span>
-                <button id="server-access-lock-btn" class="settings-btn" type="button"><i class="uil uil-lock" aria-hidden="true"></i> Lock again</button>
-              </div>
-              <p id="server-access-status" class="server-access-status" role="status" aria-live="polite">Server widgets are hidden until the correct code is entered.</p>
-            </div>
-            <p class="settings-subtitle">Only an unlock receipt is synced. The readable admin code is never saved to the browser or Google Drive.</p>
-          </div>
-
-          <div class="settings-section" id="settings-backup-section" data-settings-title="Cloud & data" data-settings-description="Keep changes synced automatically or make a downloadable backup file." data-settings-icon="uil-cloud">
-            <div class="settings-explainer" role="note"><i class="uil uil-cloud-check" aria-hidden="true"></i><div><strong>Cloud sync and backup files are different</strong><p>Google Cloud sync saves changes automatically after sign-in. Backup files are manual copies you download and keep yourself.</p></div></div>
-            <h3>Cloud sync and backup files</h3>
-            <div class="settings-field-label">Manual backup files</div>
+          <div class="settings-section" id="settings-backup-section">
+            <h3>Backup & Restore</h3>
             <div class="button-group">
-              <button id="export-settings-btn" class="settings-btn" type="button"><i class="uil uil-download-alt"></i> Download a full backup file</button>
-              <label for="import-settings-input" class="settings-btn"><i class="uil uil-upload-alt"></i> Restore from a backup file</label>
+              <button id="export-settings-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export All Data</button>
+              <label for="import-settings-input" class="settings-btn"><i class="uil uil-import"></i> Import All Data</label>
               <input type="file" id="import-settings-input" accept=".json" style="display: none;">
             </div>
-            <p class="settings-subtitle">A full backup includes every page, shortcut, widget, position, preset, appearance setting and local AI chat history. Restoring a file replaces the current dashboard data.</p>
+            <p class="settings-subtitle">Exports or imports your shortcuts, widgets, layout, designs, settings, and local chat history.</p>
             <div class="settings-danger-zone">
               <div>
-                <div class="settings-danger-title">Start again with the default dashboard</div>
-                <p>Removes all pages, shortcuts, widgets, positions, presets, appearance and local AI chat history from this browser.</p>
+                <div class="settings-danger-title">Reset Dashboard</div>
+                <p>Restore the default shortcuts, widgets, appearance, designs, and local chat history.</p>
               </div>
               <button id="reset-dashboard-btn" class="settings-btn danger-btn" type="button">
-                <i class="uil uil-redo" aria-hidden="true"></i> Reset everything
+                <i class="uil uil-redo" aria-hidden="true"></i> Reset Dashboard
               </button>
             </div>
           </div>
 
-          </div>
-        </main>
+        </div>
       </div>
     </div>
   </div>
@@ -458,29 +348,18 @@
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/brands.css" media="print" onload="this.media='all'">
 
   <!-- Script must be at the end of the body -->
-  <script src="vendor/html2canvas-pro.min.js?v=1.6.3" defer></script>
-  <script src="script.js?v=138" defer></script>
+  <script src="script.js?v=54" defer></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', () => {
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v138') === '1') return;
+          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v54') === '1') return;
           refreshing = true;
-          sessionStorage.setItem('dashboard-reloaded-v138', '1');
+          sessionStorage.setItem('dashboard-reloaded-v54', '1');
           location.reload();
         });
-        navigator.serviceWorker.register('./sw.js?v=138', { updateViaCache: 'none' }).then((registration) => {
-          if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-          registration.addEventListener('updatefound', () => {
-            const installingWorker = registration.installing;
-            if (!installingWorker) return;
-            installingWorker.addEventListener('statechange', () => {
-              if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                installingWorker.postMessage({ type: 'SKIP_WAITING' });
-              }
-            });
-          });
+        navigator.serviceWorker.register('./sw.js').then((registration) => {
           registration.update();
         }).catch(() => {
           // Caching is an enhancement; the dashboard still works without it.

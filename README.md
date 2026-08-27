@@ -1,10 +1,10 @@
-# Dashboard Pro
+# Dashboard X
 
 A personal, single-page dashboard with:
 - App shortcuts grid (draggable/reorderable)
 - Search with autocomplete
 - Unified dashboard editor (drag, resize, configure, add, and remove shortcuts/widgets)
-- Optional Google sign-in with automatic settings sync via Google Drive `appDataFolder`
+- Optional Google sign-in to sync settings via Google Drive `appDataFolder`
 - Optional read-only Google Calendar events widget
 
 ## Run locally
@@ -48,16 +48,8 @@ Restrict the API key to your deployed origins and only the Google APIs listed ab
 visitors by design, so referrer and API restrictions are essential.
 
 Notes:
-- When a connected user opens the dashboard, the latest cloud save is downloaded automatically.
-- Dashboard changes are uploaded automatically after a short debounce; the manual Upload and Sync buttons remain available as fallbacks.
 - Access tokens expire (typically ~1 hour). The app will ask you to sign in again when needed.
-- The sync file is stored in your Drive `appDataFolder` as `dashboardpro_save.json` (not visible in Drive UI by default).
-
-## Server widget admin access
-
-Server-powered widgets are hidden until the admin code is entered under **Settings → Server access**. A one-way unlock receipt is kept locally and included in the private Google Drive sync file; the readable code is never stored.
-
-The expected SHA-256 verifier is configured in `script.js` under `CONFIG.SERVER_WIDGET_ACCESS.CODE_SHA256`. This browser-side gate controls whether the widgets appear, but the server must still authenticate and authorize `/api/dashboard` and any media-action endpoints independently.
+- The sync file is stored in your Drive `appDataFolder` as `dashboard_save.json` (not visible in Drive UI by default).
 
 ## Legal pages
 
