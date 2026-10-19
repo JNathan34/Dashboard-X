@@ -1,0 +1,5 @@
+{
+  "version": 2,
+  "globalSettings": { "dashboardMode": "widgets", "searchEngine": "bing" },
+  "modes": { "widgets": { "apps": {}, "widgetLayout": [] } }
+}

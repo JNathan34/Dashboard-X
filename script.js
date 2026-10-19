@@ -125,7 +125,6 @@ const STORAGE_KEYS = Object.freeze({
 const LOCAL_META_KEYS = Object.freeze({
   LAST_MODIFIED: 'dashboard_local_last_modified',
   CLOUD_PUSH_ON_START: 'dashboard_cloud_push_on_start',
-  WIDGETS_BOOT_FAILED: 'dashboard_widgets_boot_failed',
 });
 
 const escapeHtml = (value) => String(value ?? '')
@@ -620,7 +619,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const safeParseJson = (raw, fallback) => {
     try {
       const parsed = JSON.parse(raw);
-      return (parsed == null ? fallback : parsed);
+      if (parsed == null) return fallback;
+      if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
+      if (fallback && typeof fallback === 'object' && !Array.isArray(fallback)
+        && (typeof parsed !== 'object' || Array.isArray(parsed))) return fallback;
+      return parsed;
     } catch (error) {
       return fallback;
     }
@@ -733,13 +736,14 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const isCompact = viewportWidth < 1100;
+    const isPhone = viewportWidth < 520;
     const clockWidth = Math.min(620, viewportWidth * 0.82);
-    place('widget-time', (viewportWidth - clockWidth) / 2, isCompact ? 0 : 20, clockWidth, 110);
+    place('widget-time', (viewportWidth - clockWidth) / 2, isPhone ? 60 : isCompact ? 0 : 20, clockWidth, isPhone ? 90 : 110);
 
     const searchWidth = isCompact
       ? Math.max(300, viewportWidth * 0.78)
       : Math.min(1240, Math.max(300, viewportWidth * 0.72));
-    place('widget-search', (viewportWidth - searchWidth) / 2, isCompact ? 198 : 144, searchWidth, 77);
+    place('widget-search', (viewportWidth - searchWidth) / 2, isPhone ? 238 : isCompact ? 198 : 144, searchWidth, 77);
 
     const weatherWidth = Math.min(180, Math.max(150, viewportWidth * 0.24));
     const weatherX = isCompact ? (viewportWidth - weatherWidth) / 2 : Math.max(12, viewportWidth - weatherWidth - 20);
@@ -747,7 +751,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Their layout boxes are 77px tall even though the classic weather pill
     // is visually shorter, so an overlap here causes collision resolution to
     // move the weather widget away from its intended position.
-    place('widget-weather', weatherX, isCompact ? 120 : 20, weatherWidth, 77);
+    place('widget-weather', weatherX, isPhone ? 160 : isCompact ? 120 : 20, weatherWidth, 77);
 
     const appGap = 20;
     const compactAvailableWidth = Math.max(280, viewportWidth - 80);
@@ -766,7 +770,7 @@ document.addEventListener('DOMContentLoaded', () => {
       : Math.max(1, Math.min(5, Math.floor((viewportWidth - 40 + appGap) / (appWidthPx + appGap))));
     const rowWidth = (appsPerRow * appWidthPx) + ((appsPerRow - 1) * appGap);
     const firstX = Math.max(20, (viewportWidth - rowWidth) / 2);
-    const firstY = isCompact ? 309 : 239;
+    const firstY = isPhone ? 349 : isCompact ? 309 : 239;
 
     (Array.isArray(apps) ? apps : []).forEach((app, index) => {
       const id = String(app?.id || '').trim();
@@ -1225,7 +1229,10 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     getCalendarPrimaryWidget() {
-      return this.getWidgetById(ONE_BUTTON_CALENDAR_WIDGET_ID) || document.getElementById('calendar-widget');
+      const calendars = this.getWidgetsByType('calendar');
+      return calendars.find((widget) => widget.dataset.calendarPrimary === 'true')
+        || this.getWidgetById(ONE_BUTTON_CALENDAR_WIDGET_ID)
+        || calendars[0] || document.getElementById('calendar-widget');
     },
 
     getWidgetsByType(widgetType) {
@@ -1841,6 +1848,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const type = widgetType || this.getWidgetTypeById(id);
       if (!this.canDeleteWidget(id, type)) return false;
 
+      // Once customized, the default preset must not recreate deleted widgets
+      // during the next resize or startup.
+      localStorage.removeItem('dashboard_classic_responsive_layout');
+
       if (this.interaction?.widgetId === id) {
         if (this.moveHandler) window.removeEventListener('pointermove', this.moveHandler);
         if (this.upHandler) {
@@ -1892,6 +1903,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       this.closeWidgetSettingsPanel();
+      if (type === 'calendar') {
+        const remaining = this.getCalendarPrimaryWidget();
+        if (remaining) this.ensureCalendarWidget(remaining.dataset.id);
+      }
       this.refresh();
       return true;
     },
@@ -6340,10 +6355,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
       this.getWidgetsByType('calendar').forEach((widgetEl) => {
         const widgetId = String(widgetEl?.dataset?.id || '').trim();
-        if (!widgetId || widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID) return;
+        if (!widgetId || widgetEl === primaryWidgetEl) return;
         const contentEl = widgetEl.querySelector('.calendar-content, #calendar-content');
         if (contentEl instanceof HTMLElement) {
           contentEl.innerHTML = markup;
+          const prev = contentEl.querySelector('.cal-prev-btn');
+          const next = contentEl.querySelector('.cal-next-btn');
+          if (prev) prev.onclick = () => CalendarManager.changeMonth(-1);
+          if (next) next.onclick = () => CalendarManager.changeMonth(1);
         }
       });
     },
@@ -6352,10 +6371,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const appsSection = document.getElementById('apps');
       if (!appsSection) return null;
 
-      const isPrimary = widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID;
+      const primaryWidget = this.getCalendarPrimaryWidget();
+      const isPrimary = !primaryWidget || !primaryWidget.dataset.id || primaryWidget.dataset.id === widgetId;
       let calendarWidgetEl = this.getWidgetById(widgetId);
       if (!calendarWidgetEl && isPrimary) {
-        calendarWidgetEl = document.getElementById('calendar-widget');
+        const legacyWidget = document.getElementById('calendar-widget');
+        if (!legacyWidget?.dataset.id || legacyWidget.dataset.id === widgetId) {
+          calendarWidgetEl = legacyWidget;
+        }
       }
       if (!calendarWidgetEl) {
         calendarWidgetEl = document.createElement('div');
@@ -6368,6 +6391,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const searchToggleBtn = calendarWidgetEl.querySelector('.calendar-search-toggle, #calendar-search-toggle');
+      if (searchToggleBtn && isPrimary) searchToggleBtn.style.display = '';
       const searchContainer = calendarWidgetEl.querySelector('.calendar-search-container, #calendar-search-container');
       const searchInput = calendarWidgetEl.querySelector('.calendar-search-input, #calendar-search-input');
       const contentEl = calendarWidgetEl.querySelector('.calendar-content, #calendar-content');
@@ -8164,7 +8188,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncWidgetLayouts(options = {}) {
       const persistLayout = options?.persistLayout !== false;
       const usesClassicResponsivePreset = localStorage.getItem('dashboard_classic_responsive_layout') === '1';
-      const rect = this.getContainerRect();
+      let rect = this.getContainerRect();
       const widgets = this.getWidgets();
       if (!rect || widgets.length === 0) {
         this.syncToggleLabel();
@@ -8175,6 +8199,14 @@ document.addEventListener('DOMContentLoaded', () => {
         ? null
         : this.buildCompactResponsiveLayout(rect, widgets);
       const usesManagedResponsiveLayout = usesClassicResponsivePreset || !!compactResponsiveLayouts;
+
+      // Grow the canvas before clamping positions. Otherwise the last mobile
+      // widgets are pushed upward into shortcuts by the previous canvas height.
+      const plannedBottom = Object.values(compactResponsiveLayouts || this.layoutById).reduce((bottom, layout) => {
+        const edge = Number(layout?.y) + this.unitsToPixels(layout?.h);
+        return Number.isFinite(edge) ? Math.max(bottom, edge) : bottom;
+      }, rect.height);
+      rect = { width: rect.width, height: Math.max(rect.height, plannedBottom + 40) };
 
       const placedLayouts = {};
       let hasChanges = false;
@@ -8616,7 +8648,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.scheduleAuthorizationExpiry(expiry);
 
           // Set token for gapi calls so syncFromCloud works
-          if (gapi.client) gapi.client.setToken(resp);
+          if (window.gapi?.client) gapi.client.setToken(resp);
           this.fetchUserInfo().then(() => {
             localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
             this.log('Connected — choose Upload or Sync');
@@ -8680,7 +8712,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.accessToken) {
         try { google.accounts.oauth2.revoke(this.accessToken); } catch(e) {}
       }
-      if (gapi.client) gapi.client.setToken(null);
+      if (window.gapi?.client) gapi.client.setToken(null);
       this.accessToken = null;
       this.saveFileId = null;
       
@@ -8883,9 +8915,10 @@ document.addEventListener('DOMContentLoaded', () => {
               sites: widgetsSites,
               widgetSettings,
               widgetLayout,
+              responsiveLayout: localStorage.getItem('dashboard_classic_responsive_layout') === '1',
             },
           },
-          chatHistory: AI_Chat.chatHistories,
+          chatHistory: safeParseJson(localStorage.getItem('dashboard_chat_histories'), []),
           designs,
           timestamp,
         };
@@ -8950,12 +8983,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (icon) icon.classList.add('spinning');
       }
       
-      // Ensure GAPI client is ready before making requests
-      if (!gapi.client || !gapi.client.drive) {
-        await this.initGapiClient();
-      }
-
       try {
+        if (!window.gapi?.client?.drive) await this.initGapiClient();
+        if (!window.gapi?.client?.drive) throw new Error('Google Drive is unavailable. Please try again when Google services have loaded.');
         const response = await gapi.client.drive.files.list({
           q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
           spaces: 'appDataFolder',
@@ -8991,12 +9021,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } catch (e) {
         console.error('Cloud Load Error:', e);
-        let msg = 'Sync Error';
+        let msg = e.message || 'Sync Error';
         if (e.result && e.result.error) {
             msg = e.result.error.message || ('Error ' + e.result.error.code);
         }
         this.log(msg, true);
       } finally {
+        this.isRestoring = false;
         if (this.syncBtnEl) {
             const icon = this.syncBtnEl.querySelector('i');
             if (icon) icon.classList.remove('spinning');
@@ -9136,25 +9167,26 @@ document.addEventListener('DOMContentLoaded', () => {
       // JSONP workaround for CORS to allow running from file://
       const callbackName = 'google_suggest_' + Math.random().toString(36).slice(2);
       
-      window[callbackName] = (data) => {
+      const finish = (suggestions) => {
+        clearTimeout(timeout);
         delete window[callbackName];
-        document.body.removeChild(document.getElementById(callbackName));
-        resolve(data[1] || []);
+        document.getElementById(callbackName)?.remove();
+        resolve(Array.isArray(suggestions) ? suggestions.filter((item) => typeof item === 'string') : []);
       };
+      const timeout = setTimeout(() => finish([]), 5000);
+      window[callbackName] = (data) => finish(data?.[1]);
 
       const script = document.createElement('script');
       script.src = `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(query)}&callback=${callbackName}`;
       script.id = callbackName;
-      script.onerror = () => {
-        delete window[callbackName];
-        if (document.getElementById(callbackName)) document.body.removeChild(document.getElementById(callbackName));
-        resolve([]);
-      };
+      script.onerror = () => finish([]);
       document.body.appendChild(script);
     });
   };
 
   const displaySuggestions = (suggestions) => {
+    suggestionIndex = -1;
+    resultsContainer.replaceChildren();
     if (suggestions.length === 0) {
       resultsContainer.style.display = 'none';
       return;
@@ -9181,37 +9213,49 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   let debounceTimer;
+  let suggestionRequestId = 0;
+  const dismissSuggestions = () => {
+    ++suggestionRequestId;
+    clearTimeout(debounceTimer);
+    displaySuggestions([]);
+  };
+  const requestSuggestions = async (query, requestId) => {
+    const suggestions = await fetchSuggestions(query);
+    if (requestId !== suggestionRequestId || document.activeElement !== searchInput
+      || searchInput.value.trim() !== query) return;
+    displaySuggestions(suggestions);
+  };
   searchInput.addEventListener('input', (e) => {
     originalSearchQuery = e.target.value;
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(async () => {
-      const query = e.target.value.trim();
-      const suggestions = await fetchSuggestions(query);
-      displaySuggestions(suggestions);
-      suggestionIndex = -1;
-    }, 200);
+    dismissSuggestions();
+    const query = e.target.value.trim();
+    const requestId = suggestionRequestId;
+    if (query) debounceTimer = setTimeout(() => requestSuggestions(query, requestId), 200);
   });
 
   searchInput.addEventListener('focus', async () => {
     originalSearchQuery = searchInput.value;
     const query = searchInput.value.trim();
     if (query) {
-      const suggestions = await fetchSuggestions(query);
-      displaySuggestions(suggestions);
+      await requestSuggestions(query, ++suggestionRequestId);
     }
   });
 
   searchInput.addEventListener("keydown", (e) => {
-    const items = resultsContainer.querySelectorAll('.autocomplete-item');
+    const items = resultsContainer.style.display === 'none' ? [] : resultsContainer.querySelectorAll('.autocomplete-item');
+    if (e.key === 'Escape') {
+      dismissSuggestions();
+      return;
+    }
     
     if (e.key === "Enter") {
       e.preventDefault();
-      if (suggestionIndex > -1) {
+      if (suggestionIndex > -1 && items[suggestionIndex]) {
         items[suggestionIndex].click();
       } else {
         performSearch(searchInput.value.trim());
       }
-      resultsContainer.style.display = 'none';
+      dismissSuggestions();
       return; // Stop further processing for Enter key
     }
 
@@ -9253,7 +9297,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Hide suggestions when clicking outside
   document.addEventListener('click', (e) => {
     if (e.target !== searchInput) {
-      resultsContainer.style.display = 'none';
+      dismissSuggestions();
     }
   });
 
@@ -10623,6 +10667,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (includeWidgets) {
       data.widgetSettings = OneButtonEditor?.widgetSettingsById ? JSON.parse(JSON.stringify(OneButtonEditor.widgetSettingsById)) : {};
       data.widgetLayout = OneButtonEditor?.layoutById ? JSON.parse(JSON.stringify(OneButtonEditor.layoutById)) : {};
+      data.responsiveLayout = localStorage.getItem('dashboard_classic_responsive_layout') === '1';
       data.widgetLayoutMeta = OneButtonEditor
         ? { stridePx: Number(OneButtonEditor.snapStridePx) || 0, gapPx: Number(OneButtonEditor.snapGapPx) || 0 }
         : { stridePx: 0, gapPx: 0 };
@@ -10675,11 +10720,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
       left.innerHTML = `
         <div class="design-preview" aria-hidden="true">
-          <img src="${previewUrl}" alt="">
+          <img src="${escapeHtml(previewUrl)}" alt="">
         </div>
         <div class="design-item-text">
           <div class="design-item-top">
-            <div class="design-item-name">${String(design.name || 'Untitled')}</div>
+            <div class="design-item-name">${escapeHtml(design.name || 'Untitled')}</div>
             <span class="design-badge ${badge.className}">${badge.text}</span>
           </div>
           <div class="design-item-meta">${formatUpdated(design.updatedAt)} • ${includesLabel}</div>
@@ -10760,6 +10805,7 @@ document.addEventListener('DOMContentLoaded', () => {
             sites: widgetsExistingSites,
             widgetSettings: existingWidgetSettings,
             widgetLayout: existingWidgetLayout,
+            responsiveLayout: localStorage.getItem('dashboard_classic_responsive_layout') === '1',
           },
         };
 
@@ -10773,6 +10819,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (includesWidgets && sourceMode === 'widgets') {
             modesNext.widgets.widgetSettings = (design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object') ? design.data.widgetSettings : {};
             modesNext.widgets.widgetLayout = (design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object') ? design.data.widgetLayout : {};
+            modesNext.widgets.responsiveLayout = design.data.responsiveLayout === true;
         } else if (sourceMode === 'classic') {
           modesNext.widgets.widgetSettings = {};
           modesNext.widgets.widgetLayout = {};
@@ -10894,10 +10941,10 @@ document.addEventListener('DOMContentLoaded', () => {
         row.innerHTML = `
           <input type="checkbox" data-design-export-check="${escapeSvgText(design.id)}" checked style="width:18px; height:18px; accent-color: var(--brand-color);">
           <div style="width:96px; height:54px; border-radius:12px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); background:rgba(0,0,0,0.25); flex:0 0 auto;">
-            <img src="${previewUrl}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;">
+            <img src="${escapeHtml(previewUrl)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;">
           </div>
           <div style="min-width:0; display:flex; flex-direction:column; gap:4px;">
-            <div style="font-weight:800; color:#fff; font-size:0.98rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${String(design.name || 'Untitled')}</div>
+            <div style="font-weight:800; color:#fff; font-size:0.98rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(design.name || 'Untitled')}</div>
             <div style="opacity:0.65; color:#fff; font-size:0.82rem;">${getDesignModeBadge(design).text} design</div>
           </div>
         `;
@@ -11834,7 +11881,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Re-apply settings to ensure visual state matches current configuration
     applySetting('brandColor', currentSettings.brandColor);
-    applySetting('background', currentSettings.background);
+    if (currentSettings.bgMode === 'static') applySetting('background', currentSettings.background);
     applySetting('clockColor', currentSettings.clockColor);
     applySetting('centerApps', currentSettings.centerApps);
     applySetting('gridColumns', currentSettings.gridColumns);
@@ -12230,9 +12277,9 @@ document.addEventListener('DOMContentLoaded', () => {
         currentSettings.bgMode = 'shuffle';
     }
 
-    startBackgroundCycle();
-
     Object.entries(currentSettings).forEach(([key, value]) => applySetting(key, value));
+    // Choose the slideshow image after applying the stored static background.
+    startBackgroundCycle();
   }
 
   function startBackgroundCycle() {
@@ -12246,10 +12293,10 @@ document.addEventListener('DOMContentLoaded', () => {
           // If we just loaded, pick one. If interval is time-based, set timer.
           if (interval === 'refresh') {
              // Already handled by initial load if we want, or we can force it here
-             if (!document.body.style.backgroundImage) setRandomBackgroundImage();
+             setRandomBackgroundImage();
           } else {
              setRandomBackgroundImage(); // Set one immediately
-             bgCycleIntervalId = setInterval(setRandomBackgroundImage, parseInt(interval));
+             bgCycleIntervalId = setInterval(setRandomBackgroundImage, Math.max(1000, parseInt(interval) || 60000));
           }
       } else if (mode === 'cycle') {
           // Cycle Custom Playlist
@@ -12265,7 +12312,7 @@ document.addEventListener('DOMContentLoaded', () => {
               pickRandomCustom();
           } else {
               pickRandomCustom();
-              bgCycleIntervalId = setInterval(pickRandomCustom, parseInt(interval));
+              bgCycleIntervalId = setInterval(pickRandomCustom, Math.max(1000, parseInt(interval) || 60000));
           }
       }
       // 'static' mode does nothing here
@@ -12325,9 +12372,10 @@ document.addEventListener('DOMContentLoaded', () => {
           sites: widgetsSites,
           widgetSettings,
           widgetLayout,
+          responsiveLayout: localStorage.getItem('dashboard_classic_responsive_layout') === '1',
         },
       },
-      chatHistory: AI_Chat.chatHistories,
+      chatHistory: safeParseJson(localStorage.getItem('dashboard_chat_histories'), []),
       designs,
       timestamp: Date.now(),
     };
@@ -12369,8 +12417,67 @@ document.addEventListener('DOMContentLoaded', () => {
     location.reload();
   }
   
+  function validateSettingsData(imported) {
+    const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+    const fail = () => { throw new Error('Invalid dashboard backup. Your saved dashboard has not been changed.'); };
+    if (!isRecord(imported)) fail();
+    if (!['settings', 'apps', 'sites', 'globalSettings', 'modes', 'widgetSettings', 'widgetLayout', 'chatHistory', 'designs']
+      .some((key) => Object.hasOwn(imported, key))) fail();
+    const checkSettings = (settings) => {
+      if (!isRecord(settings)) fail();
+      if (Object.hasOwn(settings, 'customBackgrounds')
+        && (!Array.isArray(settings.customBackgrounds) || !settings.customBackgrounds.every((item) => typeof item === 'string'))) fail();
+    };
+    const checkSection = (section) => {
+      if (!isRecord(section)) fail();
+      if (Object.hasOwn(section, 'settings')) checkSettings(section.settings);
+      for (const key of ['apps', 'sites']) {
+        if (Object.hasOwn(section, key) && (!Array.isArray(section[key]) || !section[key].every(isRecord))) fail();
+      }
+      if (Object.hasOwn(section, 'widgetSettings')
+        && (!isRecord(section.widgetSettings) || !Object.values(section.widgetSettings).every(isRecord))) fail();
+      if (Object.hasOwn(section, 'widgetLayout')) {
+        if (!isRecord(section.widgetLayout)) fail();
+        for (const layout of Object.values(section.widgetLayout)) {
+          if (!isRecord(layout) || !['x', 'y', 'w', 'h'].every((key) => Number.isFinite(Number(layout[key])))
+            || Number(layout.w) <= 0 || Number(layout.h) <= 0) fail();
+        }
+      }
+    };
+    checkSection(imported);
+    if (Object.hasOwn(imported, 'globalSettings')) checkSettings(imported.globalSettings);
+    if (Object.hasOwn(imported, 'modes')) {
+      if (!isRecord(imported.modes)) fail();
+      Object.values(imported.modes).forEach(checkSection);
+    }
+    if (Object.hasOwn(imported, 'chatHistory') && (!Array.isArray(imported.chatHistory)
+      || !imported.chatHistory.every((chat) => isRecord(chat) && Array.isArray(chat.messages)
+        && chat.messages.every((message) => isRecord(message) && typeof message.content === 'string')))) fail();
+    if (Object.hasOwn(imported, 'designs') && !Array.isArray(imported.designs)) fail();
+  }
+
   function applySettingsData(imported) {
-    if (!imported) return;
+    // Validate everything before the first write, and roll back a failed restore
+    // (including storage quota errors) instead of leaving a half-imported save.
+    validateSettingsData(imported);
+    const previous = new Map(Object.keys(localStorage).filter((key) => key.startsWith('dashboard_'))
+      .map((key) => [key, localStorage.getItem(key)]));
+    try {
+      applyValidatedSettingsData(imported);
+    } catch (error) {
+      // Free changed values first. Restoring a larger old value while a newer,
+      // larger value is still present can otherwise hit the same quota again.
+      Object.keys(localStorage).filter((key) => key.startsWith('dashboard_')
+        && (!previous.has(key) || localStorage.getItem(key) !== previous.get(key)))
+        .forEach((key) => localStorage.removeItem(key));
+      previous.forEach((value, key) => {
+        if (localStorage.getItem(key) !== value) localStorage.setItem(key, value);
+      });
+      throw error;
+    }
+  }
+
+  function applyValidatedSettingsData(imported) {
 
     // v2: separated classic/widgets storage + global settings.
     if (imported.version === 2 || imported.globalSettings || imported.modes) {
@@ -12406,8 +12513,10 @@ document.addEventListener('DOMContentLoaded', () => {
           localStorage.setItem(STORAGE_KEYS.MODE_SETTINGS.widgets, JSON.stringify({ ...widgets.settings, centerApps: true }));
         }
 
-        const importedWidgetApps = Array.isArray(widgets.apps) ? widgets.apps : [];
-        const importedWidgetSites = Array.isArray(widgets.sites) ? widgets.sites : [];
+        const importedWidgetApps = Array.isArray(widgets.apps) ? widgets.apps
+          : safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets), []);
+        const importedWidgetSites = Array.isArray(widgets.sites) ? widgets.sites
+          : safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets), []);
         const hasLegacySideWebsites = importedWidgetSites.length > 0
           || widgets.settings?.centerApps === false
           || widgets.settings?.centerApps === 'false';
@@ -12431,6 +12540,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (widgets.widgetLayout && typeof widgets.widgetLayout === 'object') {
             localStorage.setItem(ONE_BUTTON_LAYOUT_KEY, JSON.stringify(widgets.widgetLayout));
+            if (widgets.responsiveLayout === true) localStorage.setItem('dashboard_classic_responsive_layout', '1');
+            else localStorage.removeItem('dashboard_classic_responsive_layout');
           }
         }
       }
@@ -12454,17 +12565,12 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem(STORAGE_KEYS.GLOBAL_SETTINGS, JSON.stringify(unifiedGlobal));
 
       if (imported.chatHistory) {
-        AI_Chat.chatHistories = imported.chatHistory;
-        AI_Chat.saveHistories();
-        AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
-        if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
+        localStorage.setItem('dashboard_chat_histories', JSON.stringify(imported.chatHistory));
       }
 
       if (Array.isArray(imported.designs)) {
-        saveDashboardDesigns(imported.designs);
-        if (settingsPanel?.classList?.contains('open')) {
-          renderDesignsUI();
-        }
+        const result = saveDashboardDesigns(imported.designs);
+        if (!result.ok) throw result.error || new Error('Could not restore designs.');
       }
 
       const importedTimestamp = Number(imported?.timestamp);
@@ -12476,65 +12582,31 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Re-load current mode data from storage into memory/UI.
-      loadLinks();
-      loadAllSettings();
-      if (ONE_BUTTON_MODE) {
-        OneButtonEditor.loadLayout();
-        OneButtonEditor.loadWidgetSettings();
-        OneButtonEditor.ensureSavedUtilityWidgets();
-      }
-      rerenderAllLinks();
-      OneButtonEditor.refresh();
-      updateTime();
-      if (weatherDataCache) renderWeatherSummaryFromCache();
+      // Rebuild from the restored save so old widgets, timers and event handlers
+      // cannot survive and write themselves back into the imported layout.
+      location.reload();
       return;
     }
 
-    const importedTimestamp = Number(imported?.timestamp);
-    const appliedTimestamp = (Number.isFinite(importedTimestamp) && importedTimestamp > 0) ? importedTimestamp : Date.now();
-    localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(appliedTimestamp));
-
-    if (imported.settings) {
-      Object.keys(CONFIG.DEFAULT_SETTINGS).forEach(key => {
-        if (imported.settings[key] !== undefined) updateSetting(key, imported.settings[key]);
-      });
+    // Route legacy backups through the same storage-only transaction. Rendering
+    // individual settings here used to mutate/save the old layout mid-import.
+    const globalNext = { ...loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS), dashboardMode: 'widgets' };
+    const settingsNext = { ...loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets) };
+    Object.entries(imported.settings || {}).forEach(([key, value]) => {
+      if (!Object.hasOwn(CONFIG.DEFAULT_SETTINGS, key) || key === 'dashboardMode') return;
+      if (GLOBAL_SETTING_KEYS.has(key)) globalNext[key] = value;
+      else settingsNext[key] = value;
+    });
+    const widgets = { settings: settingsNext };
+    for (const key of ['apps', 'sites', 'widgetSettings', 'widgetLayout', 'responsiveLayout']) {
+      if (Object.hasOwn(imported, key)) widgets[key] = imported[key];
     }
-    if (imported.apps) APPS = imported.apps;
-    if (imported.sites) SITES = imported.sites;
-    if (imported.chatHistory) {
-      AI_Chat.chatHistories = imported.chatHistory;
-      AI_Chat.saveHistories();
-      // Reset to the latest chat
-      AI_Chat.currentChatIndex = Math.max(0, AI_Chat.chatHistories.length - 1);
-      if (!AI_Chat.isHistoryView) AI_Chat.renderCurrentChat();
-    }
-    if (imported.widgetSettings && typeof imported.widgetSettings === 'object') {
-      OneButtonEditor.widgetSettingsById = imported.widgetSettings;
-      OneButtonEditor.saveWidgetSettings();
-    }
-    if (imported.widgetLayout && typeof imported.widgetLayout === 'object' && !Array.isArray(imported.widgetLayout)) {
-      const nextLayouts = {};
-      Object.entries(imported.widgetLayout).forEach(([id, layout]) => {
-        if (!id || !layout || typeof layout !== 'object') return;
-        nextLayouts[id] = {
-          x: Number(layout.x) || 0,
-          y: Number(layout.y) || 0,
-          w: Math.max(1, Math.round(Number(layout.w) || 1)),
-          h: Math.max(1, Math.round(Number(layout.h) || 1)),
-        };
-      });
-      OneButtonEditor.layoutById = nextLayouts;
-      OneButtonEditor.saveLayout();
-      if (ONE_BUTTON_MODE) {
-        OneButtonEditor.ensureSavedUtilityWidgets();
-      }
-    }
-    saveLinks();
-    rerenderAllLinks();
-    OneButtonEditor.refresh();
-    updateTime();
-    if (weatherDataCache) renderWeatherSummaryFromCache();
+    applyValidatedSettingsData({
+      version: 2, globalSettings: globalNext, modes: { widgets },
+      ...(Object.hasOwn(imported, 'chatHistory') ? { chatHistory: imported.chatHistory } : {}),
+      ...(Object.hasOwn(imported, 'designs') ? { designs: imported.designs } : {}),
+      timestamp: imported.timestamp,
+    });
   }
 
   function importSettings(event) {
@@ -12546,7 +12618,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const imported = JSON.parse(e.target.result);
         applySettingsData(imported);
       } catch (err) {
-        alert('Error: Invalid settings file.');
+        alert(err?.name === 'QuotaExceededError'
+          ? 'This backup does not fit in browser storage. Your previous saved dashboard has been kept.'
+          : 'Error: Invalid settings file. Your previous saved dashboard has been kept.');
       }
     };
     reader.readAsText(file);
@@ -12935,7 +13009,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       setWeatherWidgetLoading(true);
       const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=temperature_2m,weathercode,is_day,relativehumidity_2m,apparent_temperature,precipitation_probability,uv_index,surface_pressure,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto`;
-      const response = await fetch(apiUrl);
+      const response = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error(`Weather fetch failed: ${response.status}`);
       const data = await response.json();
       weatherDataCache = data;
@@ -13206,22 +13280,36 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getLocation() {
+    if (getWeatherWidgets().length === 0) return;
     setWeatherWidgetLoading(true);
     if (navigator.geolocation) {
+      let finished = false;
+      const showLocationError = (error) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(locationTimeout);
+        setWeatherWidgetLoading(false);
+        getWeatherWidgets().forEach((widgetEl) => {
+          const errorEl = getWeatherErrorElement(widgetEl);
+          if (errorEl instanceof HTMLElement) {
+            errorEl.textContent = error?.code === 1 ? 'Location blocked' : 'Location unavailable';
+            errorEl.title = error?.code === 1
+              ? 'Enable location access in your browser, then reload to see weather.'
+              : 'Your location could not be found. Reload to try again.';
+          }
+          widgetEl.style.display = 'block';
+        });
+      };
+      // The native timeout may not run while a permission prompt is unanswered.
+      const locationTimeout = setTimeout(() => showLocationError({ code: 3 }), 12000);
       navigator.geolocation.getCurrentPosition(
         (position) => {
+          clearTimeout(locationTimeout);
+          finished = true;
           getWeatherData(position.coords.latitude, position.coords.longitude);
         },
-        () => {
-          setWeatherWidgetLoading(false);
-          getWeatherWidgets().forEach((widgetEl) => {
-            const errorEl = getWeatherErrorElement(widgetEl);
-            if (errorEl instanceof HTMLElement) {
-              errorEl.textContent = "Location access denied. Enable to see weather.";
-            }
-            widgetEl.style.display = 'block';
-          });
-        }
+        showLocationError,
+        { timeout: 10000, maximumAge: 300000 }
       );
     } else {
       setWeatherWidgetLoading(false);
@@ -13315,6 +13403,25 @@ document.addEventListener('DOMContentLoaded', () => {
     view: 'month',
     searchQuery: '',
     searchTimer: null,
+    eventsRequestId: 0,
+    searchRequestId: 0,
+
+    eventDate(value) {
+      // Google all-day dates are local calendar dates, not UTC timestamps.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value || '')) {
+        const [year, month, day] = value.split('-').map(Number);
+        return new Date(year, month - 1, day);
+      }
+      return new Date(value);
+    },
+
+    eventOverlapsDay(event, day) {
+      const start = this.eventDate(event.start?.dateTime || event.start?.date);
+      const end = this.eventDate(event.end?.dateTime || event.end?.date);
+      const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+      const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+      return start < dayEnd && (end > dayStart || (end.getTime() === start.getTime() && start >= dayStart));
+    },
 
     getPrimaryWidget() {
       return OneButtonEditor.getCalendarPrimaryWidget();
@@ -13349,32 +13456,39 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async fetchEvents() {
+      const requestId = ++this.eventsRequestId;
       if (!CloudManager.accessToken) {
         this.renderError("Sign in with Google to view your calendar.");
         return;
       }
 
-      // Ensure GAPI client is ready
-      if (!gapi.client || !gapi.client.calendar) {
-        await CloudManager.initGapiClient();
-      }
-
       const startOfMonth = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth(), 1);
-      const endOfMonth = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 0, 23, 59, 59);
+      const endOfMonth = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 1);
 
       try {
-        const response = await gapi.client.calendar.events.list({
+        if (!window.gapi?.client?.calendar) await CloudManager.initGapiClient();
+        if (!window.gapi?.client?.calendar) throw new Error('Google Calendar is unavailable.');
+        const items = [];
+        let pageToken;
+        do {
+          const response = await gapi.client.calendar.events.list({
           'calendarId': 'primary',
           'timeMin': startOfMonth.toISOString(),
           'timeMax': endOfMonth.toISOString(),
           'showDeleted': false,
           'singleEvents': true,
-          'orderBy': 'startTime'
+          'orderBy': 'startTime',
+          'maxResults': 2500,
+          ...(pageToken ? { pageToken } : {}),
         });
-
-        this.events = response.result.items;
+          if (requestId !== this.eventsRequestId) return;
+          items.push(...(response.result.items || []));
+          pageToken = response.result.nextPageToken;
+        } while (pageToken);
+        this.events = items;
         this.render();
       } catch (e) {
+        if (requestId !== this.eventsRequestId) return;
         console.error('Calendar API Error:', e);
         if (e.status === 403 || e.result?.error?.code === 403) {
              this.renderError("Access Denied. Please Sign Out and Sign In again to grant Calendar permissions.");
@@ -13385,7 +13499,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     changeMonth(offset) {
-      this.currentDate.setMonth(this.currentDate.getMonth() + offset);
+      this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + offset, 1);
       this.fetchEvents(); // Re-fetch for new month
     },
 
@@ -13403,6 +13517,8 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     backToMonth() {
+      ++this.searchRequestId;
+      clearTimeout(this.searchTimer);
       this.view = 'month';
       this.searchQuery = '';
       this.searchResults = [];
@@ -13439,6 +13555,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async performEventSearch(query) {
+      const requestId = ++this.searchRequestId;
       if (!CloudManager.accessToken || !query) return;
 
       // Search range: 1 year back to 1 year forward
@@ -13447,18 +13564,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const timeMax = new Date(now.getFullYear() + 1, now.getMonth(), 1).toISOString();
 
       try {
-        const response = await gapi.client.calendar.events.list({
+        if (!window.gapi?.client?.calendar) await CloudManager.initGapiClient();
+        if (!window.gapi?.client?.calendar) throw new Error('Google Calendar is unavailable.');
+        const items = [];
+        let pageToken;
+        do {
+          const response = await gapi.client.calendar.events.list({
           'calendarId': 'primary',
           'timeMin': timeMin,
           'timeMax': timeMax,
           'q': query,
           'showDeleted': false,
           'singleEvents': true,
-          'orderBy': 'startTime'
+          'orderBy': 'startTime',
+          'maxResults': 2500,
+          ...(pageToken ? { pageToken } : {}),
         });
-        this.searchResults = response.result.items || [];
+          if (requestId !== this.searchRequestId) return;
+          items.push(...(response.result.items || []));
+          pageToken = response.result.nextPageToken;
+        } while (pageToken);
+        this.searchResults = items;
         this.render();
       } catch (e) {
+        if (requestId !== this.searchRequestId) return;
         console.error('Search Error:', e);
         this.searchResults = [];
         this.renderError("Search failed.");
@@ -13481,6 +13610,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         searchInput.addEventListener('input', (e) => {
+          ++this.searchRequestId;
           const query = e.target.value;
           this.searchQuery = query;
           
@@ -13517,12 +13647,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="calendar-events-list" style="padding-right:5px;">
       `;
       
-      const selectedEvents = this.events.filter(e => {
-          const eventDate = new Date(e.start.dateTime || e.start.date);
-          const selStart = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate());
-          const selEnd = new Date(this.selectedDate.getFullYear(), this.selectedDate.getMonth(), this.selectedDate.getDate() + 1);
-          return eventDate >= selStart && eventDate < selEnd;
-      });
+      const selectedEvents = this.events.filter((event) => this.eventOverlapsDay(event, this.selectedDate));
 
       if (selectedEvents.length === 0) {
           html += `<div class="calendar-empty-state"><i class="uil uil-calendar-slash"></i><strong>Nothing planned</strong><span>This day is clear.</span></div>`;
@@ -13562,7 +13687,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
           results.forEach(e => {
               const dateOpts = { month: 'short', day: 'numeric', year: 'numeric' };
-              const dateStr = new Date(e.start.dateTime || e.start.date).toLocaleDateString('en-GB', dateOpts);
+              const dateStr = this.eventDate(e.start.dateTime || e.start.date).toLocaleDateString('en-GB', dateOpts);
               const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
               
               html += `
@@ -13627,11 +13752,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         // Check for events
         const dayStart = new Date(year, month, day);
-        const dayEnd = new Date(year, month, day + 1);
-        const dayEvents = this.events.filter(e => {
-            const eventDate = new Date(e.start.dateTime || e.start.date);
-            return eventDate >= dayStart && eventDate < dayEnd;
-        });
+        const dayEvents = this.events.filter((event) => this.eventOverlapsDay(event, dayStart));
         const eventPreview = dayEvents.slice(0, 2).map((event) => `<span>${escapeHtml(event.summary || 'Untitled event')}</span>`).join('');
         const extraCount = Math.max(0, dayEvents.length - 2);
 
@@ -14415,23 +14536,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Expose CalendarManager to window for onclick handlers
   window.CalendarManager = CalendarManager;
 
-  const fallbackToClassicAfterWidgetsBootFailure = (error) => {
-    try {
-      if (sessionStorage.getItem(LOCAL_META_KEYS.WIDGETS_BOOT_FAILED) === '1') {
-        throw error;
-      }
-      sessionStorage.setItem(LOCAL_META_KEYS.WIDGETS_BOOT_FAILED, '1');
-
-      // Preserve shortcuts and settings; only reset the editable canvas state that failed.
-      localStorage.removeItem(ONE_BUTTON_LAYOUT_KEY);
-      localStorage.removeItem(ONE_BUTTON_WIDGET_SETTINGS_KEY);
-      alert('The editable layout could not be loaded, so its positions were reset. Your shortcuts and dashboard settings are still safe.');
-      location.reload();
-    } catch (e) {
-      throw error;
-    }
-  };
-
   // --- Initializations ---
   loadLinks();
   updateTime();
@@ -14446,7 +14550,10 @@ document.addEventListener('DOMContentLoaded', () => {
       OneButtonEditor.init();
       document.body.classList.remove('dashboard-layout-pending');
     } catch (e) {
-      fallbackToClassicAfterWidgetsBootFailure(e);
+      // A runtime error does not mean saved content is corrupt. Keep notes,
+      // widget settings and positions intact and let the error overlay offer recovery.
+      document.body.classList.remove('dashboard-layout-pending');
+      throw e;
     }
   } else {
     document.body.classList.remove('dashboard-layout-pending');
@@ -14467,6 +14574,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (noControlHasFocus && !overlayIsOpen) focusPrimarySearch();
   };
 
+  // Bind visible controls before the page accepts its first interaction.
+  setupSettings();
+  updateTime();
   focusPrimarySearch();
   requestAnimationFrame(focusPrimarySearch);
   window.addEventListener('pageshow', restoreSearchFocusWhenPageIsIdle);
@@ -14475,11 +14585,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.visibilityState === 'visible') restoreSearchFocusWhenPageIsIdle();
   });
 
-  // Weather, settings controls, and account sync are useful but do not need to
+  // Weather and account sync are useful but do not need to
   // delay the first keystroke on a newly opened tab.
   const finishSecondaryStartup = () => {
     getLocation();
-    setupSettings();
     CloudManager.init();
     requestAnimationFrame(restoreSearchFocusWhenPageIsIdle);
   };

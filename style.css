@@ -3222,11 +3222,11 @@ body.one-button-mode .one-button-time-widget.classic-dashboard-style .one-button
 
 @media (max-width: 900px) {
   body.one-button-mode .one-button-time-widget.classic-dashboard-style .one-button-time-stack {
-    transform: translateY(-9px);
+    transform: none;
   }
 
   body.one-button-mode .one-button-time-widget.classic-dashboard-style .one-button-time-value {
-    font-size: 4.5rem !important;
+    font-size: min(4.5rem, 11cqw) !important;
   }
 }
 
@@ -5671,6 +5671,7 @@ body.one-button-mode .one-button-calendar-widget .calendar-event-time {
 
 body.one-button-mode .one-button-time-widget {
   --time-scale: 1;
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5683,6 +5684,7 @@ body.one-button-mode .one-button-time-widget .one-button-time-stack {
   align-items: center;
   justify-content: center;
   gap: calc(6px * var(--time-scale));
+  max-width: 100%;
 }
 
 body.one-button-mode .one-button-time-widget .one-button-time-value {

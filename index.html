@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://unicons.iconscout.com" crossorigin>
-  <link rel="preload" href="script.js?v=54" as="script">
+  <link rel="preload" href="script.js?v=56" as="script">
   
   <link rel="shortcut icon" href="fav.png"/>
   <!-- Modern Font -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="style.css?v=54"/>
+  <link rel="stylesheet" href="style.css?v=56"/>
 
 </head>
 
@@ -348,18 +348,18 @@
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/brands.css" media="print" onload="this.media='all'">
 
   <!-- Script must be at the end of the body -->
-  <script src="script.js?v=54" defer></script>
+  <script src="script.js?v=56" defer></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', () => {
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v54') === '1') return;
+          if (refreshing || sessionStorage.getItem('dashboard-reloaded-v56') === '1') return;
           refreshing = true;
-          sessionStorage.setItem('dashboard-reloaded-v54', '1');
+          sessionStorage.setItem('dashboard-reloaded-v56', '1');
           location.reload();
         });
-        navigator.serviceWorker.register('./sw.js').then((registration) => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((registration) => {
           registration.update();
         }).catch(() => {
           // Caching is an enhancement; the dashboard still works without it.

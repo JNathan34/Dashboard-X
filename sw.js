@@ -1,12 +1,12 @@
-const APP_CACHE_VERSION = 'dashboard-x-v54';
+const APP_CACHE_VERSION = 'dashboard-x-v56';
 const APP_CACHE = `${APP_CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${APP_CACHE_VERSION}-runtime`;
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.css?v=54',
-  './script.js?v=54',
+  './style.css?v=56',
+  './script.js?v=56',
   './fav.png',
   './privacy/',
   './privacy/index.html',
@@ -47,29 +47,44 @@ const trimCache = async (cacheName, maximumEntries) => {
   await Promise.all(keys.slice(0, Math.max(0, keys.length - maximumEntries)).map((key) => cache.delete(key)));
 };
 
-const staleWhileRevalidate = async (request) => {
+const staleWhileRevalidate = async (request, event) => {
   const cache = await caches.open(RUNTIME_CACHE);
   const cached = await caches.match(request);
   const networkResponse = fetch(request)
-    .then((response) => {
+    .then(async (response) => {
       if (response.ok || response.type === 'opaque') {
-        cache.put(request, response.clone()).then(() => trimCache(RUNTIME_CACHE, 80));
+        try {
+          await cache.put(request, response.clone());
+          await trimCache(RUNTIME_CACHE, 80);
+        } catch (error) { /* A full cache must not break a successful response. */ }
       }
       return response;
     })
-    .catch(() => cached);
+    .catch(() => cached || Response.error());
 
+  event.waitUntil(networkResponse.then(() => undefined));
   return cached || networkResponse;
 };
 
 const networkFirst = async (request, fallbackCacheName = APP_CACHE) => {
   const cache = await caches.open(fallbackCacheName);
   try {
-    const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (response.ok) {
+      try { await cache.put(request, response.clone()); } catch (error) { /* Cache is optional. */ }
+    }
     return response;
   } catch (error) {
-    return (await cache.match(request)) || (await cache.match('./index.html')) || Response.error();
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    // Never return HTML as JavaScript, CSS, or an image when offline.
+    if (request.mode === 'navigate') {
+      const path = new URL(request.url).pathname;
+      const shellPath = APP_SHELL.find((entry) => /(?:\/|\.html)$/.test(entry)
+        && new URL(entry, self.location.href).pathname.replace(/\/$/, '') === path.replace(/\/$/, ''));
+      if (shellPath) return (await cache.match(shellPath)) || Response.error();
+    }
+    return Response.error();
   }
 };
 
@@ -96,6 +111,6 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (CACHEABLE_DESTINATIONS.has(request.destination)) {
-    event.respondWith(staleWhileRevalidate(request));
+    event.respondWith(staleWhileRevalidate(request, event));
   }
 });

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "globalSettings": { "dashboardMode": "widgets", "searchEngine": "duckduckgo" },
+  "modes": {
+    "widgets": {
+      "settings": {},
+      "apps": [{ "id": "audit-shortcut", "name": "Audit shortcut", "url": "https://example.com", "icon": "uil-link" }],
+      "sites": [],
+      "widgetSettings": {
+        "widget-search": { "removed": true },
+        "widget-text-audit": { "text": "Restored dashboard", "fontSize": 1.2 }
+      },
+      "widgetLayout": {
+        "audit-shortcut": { "x": 20, "y": 100, "w": 1.5, "h": 1.5 },
+        "widget-text-audit": { "x": 200, "y": 100, "w": 3.5, "h": 1.5 }
+      },
+      "responsiveLayout": false
+    }
+  },
+  "chatHistory": [],
+  "designs": []
+}

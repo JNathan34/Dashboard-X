@@ -20,6 +20,19 @@ python -m http.server 8000
 
 Then open `http://localhost:8000`.
 
+## Regression checks
+
+With Node.js installed, run:
+
+```powershell
+node --check script.js
+node --check sw.js
+node --test tests/regressions.cjs
+```
+
+The tests use Node's built-in runner and need no packages. See
+[tests/README.md](tests/README.md) for coverage and browser verification limits.
+
 ## Browser caching
 
 The dashboard installs a service worker when served over HTTPS or localhost. After the first visit, the app shell and
