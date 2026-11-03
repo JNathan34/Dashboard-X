@@ -1,0 +1,203 @@
+// Run after npm ci and npm run build; uses installed Google Chrome.
+// Uses an isolated browser and a server with 150 ms latency per request.
+const { chromium } = require('playwright');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+
+(async () => {
+  let requests = [];
+  let upgrade = 58;
+  const server = http.createServer(async (req, res) => {
+    requests.push(req.url);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const file = path.join(root, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
+    try {
+      if (!file.startsWith(root + path.sep)) throw Error('Invalid path');
+      let body = await fs.readFile(file);
+      // Simulate the next complete deployment without modifying the checkout.
+      if (upgrade !== 58 && ['index.html', 'sw.js'].includes(path.basename(file))) {
+        body = Buffer.from(body.toString().replaceAll('v58', `v${upgrade}`).replaceAll('v=58', `v=${upgrade}`));
+      }
+      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    // External services are excluded so results measure the dashboard itself.
+    await context.route(url => url.origin !== origin, route => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const cpuSlowdown = Number(process.env.DASHBOARD_TEST_CPU || (process.argv.includes('--slow') ? 4 : 1));
+    if (cpuSlowdown > 1) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuSlowdown });
+    }
+    const errors = [];
+    let navigations = 0;
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      const sample = () => {
+        if (document.querySelector('.one-button-widget .searchbox') && !document.body.classList.contains('dashboard-layout-pending')) {
+          window.dashboardReady = performance.now();
+        } else requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    const measure = async label => {
+      await page.waitForFunction(() => window.dashboardReady > 0);
+      await page.waitForTimeout(150);
+      const result = await page.evaluate(() => ({
+        readyMs: Math.round(window.dashboardReady),
+        interactiveMs: Math.round(performance.getEntriesByName('dashboard-interactive')[0]?.startTime || 0),
+        firstPaintMs: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime || 0),
+        widgets: document.querySelectorAll('.one-button-widget').length,
+      }));
+      console.log(JSON.stringify({ label, cpuSlowdown, ...result, shellNetworkRequests: requests.filter(url => /^(\/|\/index.html|\/script[^/]*\.js.*|\/style[^/]*\.css.*)$/.test(url)) }));
+    };
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await measure('cold');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+    });
+    await page.waitForTimeout(1200);
+    assert.equal(navigations, 1, 'First installation must not reload the dashboard');
+    requests = [];
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await measure('cached');
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(entry => /\/(settings-|widget-settings-|ai-)/.test(entry.name))), false,
+      'Optional Settings, widget editor and AI modules do not load during startup');
+    assert.deepEqual(requests.filter(url => url === '/' || /\/(script|style)\./.test(url)), [], 'Cached shell does not wait for the server');
+    assert.equal(await page.locator('.background-preview[src]').count(), 0, 'Wallpaper previews stay unloaded until Settings opens');
+    await page.locator('#settings-icon').click();
+    await assert.doesNotReject(() => page.locator('#settings-panel.open').waitFor());
+    await page.waitForFunction(() => document.querySelector('.background-preview[src]'));
+    assert.match(await page.locator('.background-preview').first().getAttribute('src'), /w=360/);
+    await page.locator('#design-name-input').fill('Performance layout');
+    await page.locator('#design-save-btn').click();
+    await page.waitForFunction(() => document.querySelector('#designs-list')?.textContent.includes('Performance layout'));
+    await page.locator('#settings-search-input').fill('backup');
+    assert.equal(await page.locator('#settings-backup-section').isVisible(), true);
+    await page.keyboard.press('Escape');
+    await page.screenshot({ path: path.join(process.env.TEMP || root, 'dashboard-performance.png') });
+    assert.deepEqual(errors, [], 'No runtime errors');
+    await page.evaluate(() => {
+      localStorage.setItem('dashboard_single_widget_settings', JSON.stringify({ 'widget-notes': { text: 'Performance check notes' } }));
+      localStorage.setItem('dashboard_single_button_layout', JSON.stringify({ 'widget-notes': { x: 20, y: 450, w: 3.5, h: 2.5 } }));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.dashboardReady > 0);
+    assert.ok((await page.locator('[data-id="widget-notes"]').innerText()).includes('Performance check notes')
+      || (await page.locator('[data-id="widget-notes"] textarea').inputValue()) === 'Performance check notes');
+    await page.locator('[data-id="widget-notes"] .one-button-notes-editor').fill('Notes edited in the browser');
+    await page.locator('#single-button-edit-btn').click();
+    await page.locator('[data-id="widget-notes"] .single-settings-handle').click();
+    await page.locator('#widget-settings-modal.open').waitFor();
+    await page.locator('#widget-settings-body input[data-setting="title"]').fill('Saved notes');
+    await page.locator('#widget-settings-body input[data-setting="title"]').dispatchEvent('change');
+    await page.locator('#widget-settings-close-btn').click();
+    await page.locator('#single-button-add-btn').click();
+    await page.locator('.widget-picker-item[data-widget-type="ai"]').click();
+    await page.locator('#single-button-edit-btn').click();
+    await page.locator('.one-button-ai-input').fill('Performance test');
+    await page.locator('.one-button-ai-form').evaluate(form => form.requestSubmit());
+    await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Add your Gemini API key'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Mobile has no horizontal overflow');
+    await page.locator('#settings-icon').click();
+    await page.locator('#settings-panel.open').waitFor();
+    assert.ok(await page.locator('.settings-sections').evaluate(el => el.getBoundingClientRect().width > 250), 'Mobile Settings keeps a usable content column');
+    assert.ok(await page.locator('.design-item-text').first().evaluate(el => el.getBoundingClientRect().right <= innerWidth), 'Saved design text stays inside the phone viewport');
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await measure('offline');
+    assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
+    assert.ok((await page.evaluate(() => localStorage.getItem('dashboard_single_widget_settings'))).includes('Saved notes'));
+    await page.locator('#settings-icon').click();
+    await page.locator('#settings-panel.open').waitFor();
+    await page.keyboard.press('Escape');
+    // Cache a response in real IndexedDB, then prove it survives a page reload.
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('dashboard-cache', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('responses');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('responses', 'readwrite');
+        tx.objectStore('responses').put({ savedAt: Date.now(), data: {
+          latitude: 51.5, longitude: -0.1, current_weather: { temperature: 19, weathercode: 0, is_day: 1, windspeed: 4 }
+        } }, 'weather');
+        tx.oncomplete = resolve;
+        tx.onerror = reject;
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => [...document.querySelectorAll('.weather-temp')].some(el => el.textContent.includes('19')));
+    assert.ok((await page.locator('[data-id="widget-weather"]').innerText()).includes('Saved weather'));
+    assert.equal(await page.locator('#fatal-error-overlay').count(), 0);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(1000);
+    await context.setOffline(false);
+    upgrade = 59;
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await page.waitForFunction(() => document.querySelector('script[src*="v=59"]') && window.dashboardReady > 0);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(1000);
+    assert.ok((await page.evaluate(() => caches.keys())).some(key => key.startsWith('dashboard-x-v59-') && key.endsWith('-shell')), 'New release installed');
+    const updatedNavigations = navigations;
+    await page.waitForTimeout(500);
+    assert.equal(navigations, updatedNavigations, 'Update reload settles');
+    upgrade = 60;
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await page.waitForFunction(() => document.querySelector('script[src*="v=60"]') && window.dashboardReady > 0);
+    assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
+    await page.locator('#settings-icon').click();
+    await page.locator('#settings-panel.open').waitFor();
+    await page.locator('#import-settings-input').setInputFiles(path.join(__dirname, 'fixtures/custom-dashboard.json'));
+    await page.locator('[data-id="widget-text-audit"]').waitFor();
+    assert.equal(await page.locator('.one-button-widget .searchbox').count(), 0, 'Imported removed search stays removed');
+    assert.ok((await page.locator('[data-id="widget-text-audit"]').innerText()).includes('Restored dashboard'));
+    assert.deepEqual(errors, [], 'No runtime errors after upgrades and saved layout restoration');
+    const failureContext = await browser.newContext({ serviceWorkers: 'block' });
+    let failSettings = true;
+    await failureContext.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin || (failSettings && /\/chunks\/settings-/.test(url.pathname))) return route.abort();
+      return route.continue();
+    });
+    const failurePage = await failureContext.newPage();
+    failurePage.setDefaultTimeout(10000);
+    await failurePage.goto(origin, { waitUntil: 'domcontentloaded' });
+    await failurePage.locator('#settings-icon').click();
+    await failurePage.locator('#feature-load-status button').waitFor();
+    assert.equal(await failurePage.locator('#fatal-error-overlay').count(), 0, 'Missing optional chunk cannot break the dashboard');
+    await failurePage.locator('.one-button-widget .searchbox').fill('Search still works');
+    failSettings = false;
+    await failurePage.locator('#feature-load-status button').click();
+    await failurePage.waitForLoadState('domcontentloaded');
+    await failurePage.locator('#settings-icon').click();
+    await failurePage.locator('#settings-panel.open').waitFor();
+    await failureContext.close();
+    console.log('Deferred modules, Settings/editor/AI, saved notes, cached weather, offline/mobile, repeated updates and chunk failure recovery passed.');
+  } finally {
+    await browser.close();
+    server.close();
+    server.closeAllConnections();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

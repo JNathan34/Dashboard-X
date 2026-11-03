@@ -18,6 +18,29 @@
   --icon-label-color: var(--white);
 }
 
+#feature-load-status {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10000;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: #202025;
+  color: #fff;
+  max-width: calc(100vw - 32px);
+  box-shadow: 0 5px 24px #0008;
+}
+
+#feature-load-status button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
 /* GLOBAL RESET */
 * {
   margin: 0;
@@ -1724,6 +1747,10 @@ body.one-button-mode #apps .one-button-calendar-widget.fullscreen {
     flex-direction: column;
     align-items: stretch;
   }
+  .design-item-left {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .design-item-actions {
     justify-content: flex-end;
   }
@@ -1954,6 +1981,7 @@ body.one-button-mode #apps .one-button-calendar-widget.fullscreen {
 }
 
 .background-option {
+  position: relative;
   width: 100%;
   padding-top: 56.25%; /* 16:9 Aspect Ratio */
   border-radius: 8px;
@@ -1962,6 +1990,16 @@ body.one-button-mode #apps .one-button-calendar-widget.fullscreen {
   cursor: pointer;
   border: 3px solid transparent;
   transition: border-color 0.2s ease;
+}
+
+.background-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+  pointer-events: none;
 }
 
 .shuffle-card {
@@ -2664,6 +2702,10 @@ body.one-button-mode .one-button-widget.launcher-collapsed {
     grid-template-rows: auto auto;
     grid-template-areas: "left close" "search search";
     gap: 14px;
+  }
+
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .settings-nav {

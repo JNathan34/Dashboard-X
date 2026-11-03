@@ -1,3 +1,5 @@
+import { readWeatherCache, writeWeatherCache } from './features/browser-cache.js';
+
 // =================================================================================
 // CONFIGURATION
 // =================================================================================
@@ -553,7 +555,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const widgetSettingsBody = document.getElementById('widget-settings-body');
   const colorOptionsContainer = document.getElementById('color-options');
   const backgroundOptionsContainer = document.getElementById('background-options');
-  
+
   const newBgUrlInput = document.getElementById('new-bg-url');
   const addBgUrlBtn = document.getElementById('add-bg-url-btn');
   const uploadBgBtn = document.getElementById('upload-bg-btn');
@@ -597,6 +599,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let appsLoop, sitesList, aiChatWidget, calendarWidget, aiChatMessages, aiChatForm, aiChatInput, aiModelSelect;
 
   let currentSettings = {};
+  let initialSettingsLoaded = false;
   let classicSitesEditMode = false;
   let classicAppsEditMode = false;
   let classicAppsDrag = null;
@@ -632,6 +635,75 @@ document.addEventListener('DOMContentLoaded', () => {
   const loadStoredSettings = (key) => safeParseJson(localStorage.getItem(key) || 'null', {});
 
   const externalScriptLoads = new Map();
+
+  // Optional features share live state and load independently of first paint.
+  function reportFeatureError(name, error) {
+    console.error(`${name} could not load`, error);
+    let status = document.getElementById('feature-load-status');
+    if (!status) {
+      status = document.createElement('div');
+      status.id = 'feature-load-status';
+      status.setAttribute('role', 'status');
+      document.body.appendChild(status);
+    }
+    status.textContent = `${name} could not load. Check your connection, then `;
+    const reload = document.createElement('button');
+    reload.type = 'button';
+    reload.textContent = 'Reload';
+    reload.addEventListener('click', () => location.reload());
+    status.appendChild(reload);
+  }
+
+  function createDeferredManager(label, importer, exportName, initialState, methods) {
+    const manager = { ...initialState };
+    let pending;
+    const ensureLoaded = () => pending ||= importer().then(module => {
+      const implementation = module.createFeature(featureRuntime)[exportName];
+      // Retain existing DOM references and authorization state.
+      Object.entries(implementation).forEach(([key, value]) => {
+        if (typeof value === 'function') manager[key] = value;
+      });
+      return manager;
+    }).catch(error => { pending = null; throw error; });
+    methods.forEach(name => {
+      manager[name] = (...args) => {
+        if (name === 'scheduleSave' && !manager.accessToken) return;
+        if (exportName === 'AI_Chat' && name === 'init' && !aiChatForm) return;
+        return ensureLoaded().then(() => manager[name](...args)).catch(error => reportFeatureError(label, error));
+      };
+    });
+    manager.ensureLoaded = ensureLoaded;
+    return manager;
+  }
+
+  const editorFeatureLoads = new Map();
+  function loadEditorFeature(name) {
+    if (editorFeatureLoads.has(name)) return editorFeatureLoads.get(name);
+    const importer = name === 'ai' ? () => import('./features/ai.js') : () => import('./features/widget-settings.js');
+    const pending = importer().then(module => {
+      Object.assign(OneButtonEditor, module.createFeature(featureRuntime).methods);
+    }).catch(error => { editorFeatureLoads.delete(name); throw error; });
+    editorFeatureLoads.set(name, pending);
+    return pending;
+  }
+
+  let settingsReady;
+  let settingsApi;
+  function ensureSettingsReady() {
+    return settingsReady ||= import('./features/settings.js').then(module => {
+      settingsApi = module.createSettings(featureRuntime);
+      return settingsApi.setupSettings();
+    }).catch(error => { settingsReady = null; throw error; });
+  }
+
+  function openSettings() {
+    settingsIcon.setAttribute('aria-busy', 'true');
+    return ensureSettingsReady().then(open => {
+      document.getElementById('feature-load-status')?.remove();
+      return open();
+    }).catch(error => reportFeatureError('Settings', error))
+      .finally(() => settingsIcon.removeAttribute('aria-busy'));
+  }
 
   const loadExternalScriptOnce = (src, globalName) => {
     if (globalName && typeof window[globalName] !== 'undefined') {
@@ -917,6 +989,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const migrateToUnifiedDashboard = () => {
     const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
+    // Completed migrations do not need to re-read old layouts and images or
+    // rewrite nine timestamps every time a new tab opens.
+    const existingSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
+    if (localStorage.getItem('dashboard_unified_migration_v9')
+      && globalSettings.dashboardMode === 'widgets' && existingSites.length === 0
+      && localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) !== null) return;
     const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
     const widgetSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
     const classicApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
@@ -1933,20 +2011,7 @@ document.addEventListener('DOMContentLoaded', () => {
       this.settingsBound = true;
     },
 
-    openWidgetSettingsPanel(widgetEl) {
-      const targetWidget = widgetEl || null;
-      const widgetId = String(targetWidget?.dataset?.id || '').trim();
-      const widgetType = this.inferWidgetType(targetWidget);
-      if (!widgetId || !widgetType || !widgetSettingsModal || !widgetSettingsBody) return;
-
-      if (this.deleteMode) this.setDeleteMode(false);
-      settingsPanel?.classList.remove('open');
-      this.closeAddWidgetPanel();
-      this.activeSettingsWidgetId = widgetId;
-      this.renderWidgetSettingsPanel(widgetId, widgetType);
-      widgetSettingsModal.classList.add('open');
-      widgetSettingsModal.setAttribute('aria-hidden', 'false');
-    },
+    openWidgetSettingsPanel(...args) { return loadEditorFeature('widget-settings').then(() => this.openWidgetSettingsPanel(...args)).catch(error => reportFeatureError('widget-settings', error)); },
 
     closeWidgetSettingsPanel() {
       if (!widgetSettingsModal) return;
@@ -1975,824 +2040,9 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     },
 
-    renderWidgetSettingsPanel(widgetId, widgetType) {
-      if (!widgetSettingsBody || !widgetSettingsTitle) return;
-      const label = this.getWidgetLabel(widgetId, widgetType);
-      const settings = this.getWidgetSettings(widgetId, widgetType);
-      const aiModelOptions = Object.entries(CONFIG.AI_MODELS)
-        .map(([value, name]) => `<option value="${value}">${name}</option>`)
-        .join('');
-      const globalAiModelName = CONFIG.AI_MODELS[currentSettings.aiModel] || currentSettings.aiModel || 'Default';
-      widgetSettingsTitle.textContent = `${label} Settings`;
+    renderWidgetSettingsPanel(...args) { return loadEditorFeature('widget-settings').then(() => this.renderWidgetSettingsPanel(...args)).catch(error => reportFeatureError('widget-settings', error)); },
 
-      if (widgetType === 'app') {
-        const app = APPS.find((item) => String(item?.id || '').trim() === widgetId)
-          || (widgetId === ONE_BUTTON_DEFAULT_APP.id ? ONE_BUTTON_DEFAULT_APP : null);
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Name</label>
-              <input type="text" class="settings-input" data-app-setting="name" placeholder="e.g. YouTube">
-            </div>
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>URL</label>
-              <input type="text" class="settings-input" data-app-setting="url" placeholder="https://youtube.com">
-              <p class="widget-settings-note">Tip: you can type youtube.com</p>
-            </div>
-          </div>
-          <div class="widget-settings-divider"></div>
-          <div class="widget-settings-group">
-            <label>Icon Source</label>
-            <select class="settings-input" data-setting="iconSource">
-              <option value="default">Default</option>
-              <option value="website">Website Icon</option>
-              <option value="text">Text</option>
-              <option value="custom">Custom Icon</option>
-            </select>
-          </div>
-          <div class="widget-settings-group" data-icon-source="custom">
-            <label>Icon Class / Image URL</label>
-            <input type="text" class="settings-input" data-setting="customIcon" placeholder="uil-youtube or https://.../icon.png">
-            <div class="widget-settings-inline">
-              <button type="button" class="settings-btn" id="widget-settings-icon-upload-btn">Upload Icon</button>
-              <input type="file" id="widget-settings-icon-file" accept="image/*,.svg" style="display:none;">
-            </div>
-            <p class="widget-settings-note widget-settings-app-target">Target: ${this.escapeAiHtml(app?.name || 'App shortcut')}</p>
-          </div>
-          <div class="widget-settings-group" data-icon-source="text">
-            <label>Icon Text</label>
-            <input type="text" class="settings-input" data-setting="iconText" placeholder="YT">
-            <p class="widget-settings-note">Use letters, numbers, or emoji. Leave blank to auto-generate.</p>
-          </div>
-          <div class="widget-settings-group">
-            <label>Icon Scale</label>
-            <input type="range" min="0.6" max="1.8" step="0.05" data-setting="iconScale">
-          </div>
-          <div class="widget-settings-divider"></div>
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Label Text</label>
-              <input type="text" class="settings-input" data-setting="labelText" placeholder="(use app name)">
-              <p class="widget-settings-note">Leave blank to use the app name.</p>
-            </div>
-            <div class="widget-settings-group">
-              <label>Label Visibility</label>
-              <select class="settings-input" data-setting="labelVisibility">
-                <option value="global">Use Global</option>
-                <option value="always">Always</option>
-                <option value="hover">On Hover</option>
-                <option value="hidden">Hidden</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Label Bubble</label>
-              <select class="settings-input" data-setting="labelBubble">
-                <option value="global">Use Global</option>
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Label Size</label>
-              <select class="settings-input" data-setting="labelSizeMode">
-                <option value="global">Use Global</option>
-                <option value="custom">Custom</option>
-              </select>
-              <input type="range" min="0.55" max="1.1" step="0.01" data-setting="labelSize">
-            </div>
-            <div class="widget-settings-group">
-              <label>Label Color</label>
-              <select class="settings-input" data-setting="labelColorMode">
-                <option value="global">Use Global</option>
-                <option value="custom">Custom</option>
-              </select>
-              <input type="color" class="settings-input widget-color-input" data-setting="labelColor">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'time') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Time Format</label>
-              <select class="settings-input" data-setting="timeFormat">
-                <option value="global">Use Global</option>
-                <option value="12">12 hour</option>
-                <option value="24">24 hour</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Show Seconds</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showSeconds">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group">
-              <label>Show Date</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showDate">
-                <span>Enabled</span>
-              </label>
-              <p class="widget-settings-note">Adds a date line below the time.</p>
-            </div>
-            <div class="widget-settings-group">
-              <label>Date Format</label>
-              <select class="settings-input" data-setting="dateFormat">
-                <option value="long">Long</option>
-                <option value="short">Short</option>
-                <option value="numeric">Numeric</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font</label>
-              <select class="settings-input" data-setting="fontFamily">
-                <option value="inherit">Default</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Arial, sans-serif">Arial</option>
-                <option value="'Segoe UI', sans-serif">Segoe UI</option>
-                <option value="'Courier New', monospace">Courier</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font Size (rem)</label>
-              <input type="number" min="0" max="8" step="0.1" class="settings-input" data-setting="fontSize" placeholder="Auto">
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="color">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'date') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Date Format</label>
-              <select class="settings-input" data-setting="dateFormat">
-                <option value="long">Long</option>
-                <option value="short">Short</option>
-                <option value="numeric">Numeric</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font</label>
-              <select class="settings-input" data-setting="fontFamily">
-                <option value="inherit">Default</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Arial, sans-serif">Arial</option>
-                <option value="'Segoe UI', sans-serif">Segoe UI</option>
-                <option value="'Courier New', monospace">Courier</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font Size (rem)</label>
-              <input type="number" min="0" max="6" step="0.1" class="settings-input" data-setting="fontSize" placeholder="Auto">
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="color">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'analog') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Show Seconds Hand</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showSeconds">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group">
-              <label>Show Numbers</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showNumbers">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group">
-              <label>Accent Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="accentColor">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'ai') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="AI Chat">
-            </div>
-            <div class="widget-settings-group">
-              <label>Input Placeholder</label>
-              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Ask something...">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-            <div class="widget-settings-group">
-              <label>Model</label>
-              <select class="settings-input" data-setting="model">
-                <option value="">Use Global (${globalAiModelName})</option>
-                ${aiModelOptions}
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Typing Speed (ms)</label>
-              <input type="range" min="8" max="60" step="2" data-setting="typingSpeed">
-            </div>
-            <div class="widget-settings-group">
-              <label>Chat History</label>
-              <button type="button" class="settings-btn" id="widget-settings-ai-clear-chat-btn">Clear all chats</button>
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'image') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Image URL or Data URL</label>
-              <input type="text" class="settings-input" data-setting="imageUrl" placeholder="https://.../image.png">
-              <div class="widget-settings-inline">
-                <button type="button" class="settings-btn" id="widget-settings-image-upload-btn">Upload Image</button>
-                <input type="file" id="widget-settings-image-file" accept="image/*,.svg" multiple style="display:none;">
-              </div>
-            </div>
-            <div class="widget-settings-group">
-              <label>Carousel</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="carouselEnabled">
-                <span>Enabled</span>
-              </label>
-              <p class="widget-settings-note">Cycles through a list of images automatically.</p>
-            </div>
-            <div class="widget-settings-group">
-              <label>Carousel Interval (sec)</label>
-              <input type="range" min="2" max="60" step="1" data-setting="carouselIntervalSec">
-            </div>
-            <div class="widget-settings-group">
-              <label>Shuffle</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="carouselShuffle">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group" style="grid-column: 1 / -1;" data-image-carousel>
-              <label>Carousel Images (one per line)</label>
-              <textarea class="settings-input" data-setting="imageUrls" rows="5" placeholder="https://.../1.jpg&#10;https://.../2.jpg"></textarea>
-            </div>
-            <div class="widget-settings-group">
-              <label>Fit Mode</label>
-              <select class="settings-input" data-setting="imageFit">
-                <option value="cover">Cover</option>
-                <option value="contain">Contain</option>
-                <option value="fill">Fill</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Image Opacity</label>
-              <input type="range" min="0.2" max="1" step="0.05" data-setting="imageOpacity">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'text') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Text Content</label>
-              <textarea class="settings-input" data-setting="text" rows="4" placeholder="Type your text..."></textarea>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font</label>
-              <select class="settings-input" data-setting="fontFamily">
-                <option value="inherit">Default</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Arial, sans-serif">Arial</option>
-                <option value="'Segoe UI', sans-serif">Segoe UI</option>
-                <option value="'Courier New', monospace">Courier</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Font Size</label>
-              <input type="range" min="0.7" max="2.4" step="0.05" data-setting="fontSize">
-            </div>
-            <div class="widget-settings-group">
-              <label>Weight</label>
-              <select class="settings-input" data-setting="fontWeight">
-                <option value="400">Regular</option>
-                <option value="500">Medium</option>
-                <option value="600">Semi Bold</option>
-                <option value="700">Bold</option>
-                <option value="800">Extra Bold</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Align</label>
-              <select class="settings-input" data-setting="textAlign">
-                <option value="left">Left</option>
-                <option value="center">Center</option>
-                <option value="right">Right</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'notes') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Notes">
-            </div>
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Placeholder</label>
-              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Write a note...">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-              <p class="widget-settings-note">Scales text inside the widget.</p>
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'todo') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="To-do">
-            </div>
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Placeholder</label>
-              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Add a task...">
-            </div>
-            <div class="widget-settings-group">
-              <label>Show Completed</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showCompleted">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'timer') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Stopwatch">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'countdown') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Timer">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'alarm') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Alarm">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'calculator') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Widget Title</label>
-              <input type="text" class="settings-input" data-setting="title" placeholder="Calculator">
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.75" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'search') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Placeholder</label>
-              <input type="text" class="settings-input" data-setting="placeholder" placeholder="Search Google...">
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Size</label>
-              <input type="range" min="0.8" max="1.6" step="0.05" data-setting="fontSize">
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
-            </div>
-            <div class="widget-settings-group">
-              <label>Engine Selector</label>
-              <select class="settings-input" data-setting="showEngineSelector">
-                <option value="global">Use Global</option>
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
-              <p class="widget-settings-note">Shows the Google/Bing/DuckDuckGo switcher inside the search bar.</p>
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'weather') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Temperature Unit</label>
-              <select class="settings-input" data-setting="temperatureUnit">
-                <option value="c">Celsius</option>
-                <option value="f">Fahrenheit</option>
-              </select>
-            </div>
-            <div class="widget-settings-group">
-              <label>Widget Style</label>
-              <select class="settings-input" data-setting="view">
-                <option value="summary">Summary</option>
-                <option value="hourly">Hourly</option>
-                <option value="forecast">Forecast</option>
-              </select>
-              <p class="widget-settings-note">Hourly and forecast views work best in a taller widget.</p>
-            </div>
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.7" max="1.6" step="0.05" data-setting="fontScale">
-            </div>
-            <div class="widget-settings-group">
-              <label>Text Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="textColor">
-            </div>
-            <div class="widget-settings-group">
-              <label>Auto Details by Size</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="autoDetailBySize">
-                <span>Enabled</span>
-              </label>
-            </div>
-            <div class="widget-settings-group">
-              <label>Fixed Detail Level</label>
-              <select class="settings-input" data-setting="detailLevel">
-                <option value="compact">Compact</option>
-                <option value="normal">Normal</option>
-                <option value="detailed">Detailed</option>
-              </select>
-              <p class="widget-settings-note">Used when auto size mode is off.</p>
-            </div>
-          </div>
-        `;
-      } else if (widgetType === 'calendar') {
-        widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
-            <div class="widget-settings-group">
-              <label>Content Scale</label>
-              <input type="range" min="0.8" max="1.35" step="0.05" data-setting="fontScale">
-            </div>
-            <div class="widget-settings-group">
-              <label>Accent Color</label>
-              <input type="color" class="settings-input widget-color-input" data-setting="accentColor">
-            </div>
-            ${widgetId === ONE_BUTTON_CALENDAR_WIDGET_ID ? `
-            <div class="widget-settings-group">
-              <label>Show Search Bar</label>
-              <label class="widget-settings-check">
-                <input type="checkbox" data-setting="showSearch">
-                <span>Enabled</span>
-              </label>
-            </div>
-            ` : `
-            <div class="widget-settings-group">
-              <label>Search Bar</label>
-              <p class="widget-settings-note">Search is controlled by the primary calendar widget.</p>
-            </div>
-            `}
-          </div>
-        `;
-      } else {
-        widgetSettingsBody.innerHTML = '<p class="widget-settings-note">No custom settings available for this widget.</p>';
-      }
-
-      widgetSettingsBody.insertAdjacentHTML('beforeend', this.buildCommonAppearanceSettingsMarkup());
-      widgetSettingsBody.insertAdjacentHTML('beforeend', `
-        <div class="widget-settings-actions">
-          <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset Widget Settings</button>
-          ${this.canDeleteWidget(widgetId, widgetType)
-            ? `<button type="button" class="settings-btn danger-btn widget-settings-delete-btn" id="widget-settings-delete-btn">Delete Widget</button>`
-            : ''}
-        </div>
-      `);
-
-      this.bindWidgetSettingsFormEvents(widgetId, widgetType, settings);
-    },
-
-    bindWidgetSettingsFormEvents(widgetId, widgetType, settings) {
-      if (!widgetSettingsBody) return;
-      const inputs = Array.from(widgetSettingsBody.querySelectorAll('[data-setting]'));
-      inputs.forEach((input) => {
-        const key = input.getAttribute('data-setting');
-        if (!key) return;
-
-        const value = settings[key];
-        if (input instanceof HTMLInputElement) {
-          if (input.type === 'checkbox') {
-            input.checked = value === true;
-          } else if (input.type === 'color') {
-            input.value = /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#ffffff';
-          } else if (input.type === 'range' || input.type === 'number') {
-            input.value = Number.isFinite(Number(value)) ? String(value) : '';
-          } else {
-            input.value = value == null ? '' : String(value);
-          }
-        } else if (input instanceof HTMLTextAreaElement) {
-          input.value = value == null ? '' : String(value);
-        } else if (input instanceof HTMLSelectElement) {
-          input.value = value == null ? input.value : String(value);
-        }
-
-        const eventName = (
-          (input instanceof HTMLInputElement && (input.type === 'range' || input.type === 'color' || input.type === 'text'))
-          || input instanceof HTMLTextAreaElement
-        ) ? 'input' : 'change';
-        input.addEventListener(eventName, () => {
-          let nextValue;
-          if (input instanceof HTMLInputElement && input.type === 'checkbox') {
-            nextValue = input.checked;
-          } else if (input instanceof HTMLInputElement && (input.type === 'range' || input.type === 'number')) {
-            nextValue = input.value === '' ? 0 : Number(input.value);
-          } else {
-            nextValue = input.value;
-          }
-          this.setWidgetSettings(widgetId, { [key]: nextValue }, widgetType);
-        });
-      });
-
-      if (widgetType === 'app') {
-        const iconSourceInput = widgetSettingsBody.querySelector('[data-setting="iconSource"]');
-        const iconSourceGroups = Array.from(widgetSettingsBody.querySelectorAll('[data-icon-source]'));
-        const syncIconSourceUi = () => {
-          const selected = iconSourceInput instanceof HTMLSelectElement
-            ? String(iconSourceInput.value || '').trim().toLowerCase()
-            : '';
-          iconSourceGroups.forEach((group) => {
-            const key = String(group.getAttribute('data-icon-source') || '').trim().toLowerCase();
-            const show = key && key === selected;
-            if (group instanceof HTMLElement) {
-              group.style.display = show ? '' : 'none';
-            }
-          });
-        };
-        if (iconSourceInput instanceof HTMLSelectElement) {
-          iconSourceInput.addEventListener('change', syncIconSourceUi);
-        }
-        syncIconSourceUi();
-
-        const appIndex = APPS.findIndex((app) => String(app?.id || '').trim() === widgetId);
-        if (appIndex !== -1) {
-          const nameInput = widgetSettingsBody.querySelector('[data-app-setting="name"]');
-          const urlInput = widgetSettingsBody.querySelector('[data-app-setting="url"]');
-          const targetNote = widgetSettingsBody.querySelector('.widget-settings-app-target');
-
-          const syncUi = () => {
-            const currentApp = APPS[appIndex];
-            const nextName = String(currentApp?.name || '').trim() || 'App shortcut';
-            if (widgetSettingsTitle) widgetSettingsTitle.textContent = `${nextName} Settings`;
-            if (targetNote instanceof HTMLElement) targetNote.textContent = `Target: ${nextName}`;
-          };
-
-          const applyAppPatch = (patch) => {
-            APPS[appIndex] = { ...APPS[appIndex], ...patch };
-            saveLinks();
-            rerenderAllLinks();
-            syncUi();
-          };
-
-          if (nameInput instanceof HTMLInputElement) {
-            nameInput.value = String(APPS[appIndex]?.name || '');
-            nameInput.addEventListener('change', () => {
-              const nextName = nameInput.value.trim() || 'App shortcut';
-              applyAppPatch({ name: nextName });
-            });
-          }
-
-          if (urlInput instanceof HTMLInputElement) {
-            urlInput.value = String(APPS[appIndex]?.url || '');
-            urlInput.addEventListener('change', () => {
-              const normalized = normalizeDashboardUrl(urlInput.value);
-              if (!normalized) {
-                alert('Please enter a valid URL.');
-                urlInput.value = String(APPS[appIndex]?.url || '');
-                return;
-              }
-              urlInput.value = normalized;
-              applyAppPatch({ url: normalized });
-            });
-          }
-
-          syncUi();
-        }
-
-        const labelSizeModeSelect = widgetSettingsBody.querySelector('[data-setting="labelSizeMode"]');
-        const labelSizeInput = widgetSettingsBody.querySelector('[data-setting="labelSize"]');
-        const labelColorModeSelect = widgetSettingsBody.querySelector('[data-setting="labelColorMode"]');
-        const labelColorInput = widgetSettingsBody.querySelector('[data-setting="labelColor"]');
-        const syncLabelControlState = () => {
-          const sizeMode = labelSizeModeSelect instanceof HTMLSelectElement
-            ? String(labelSizeModeSelect.value || 'global')
-            : 'global';
-          if (labelSizeInput instanceof HTMLInputElement) {
-            labelSizeInput.disabled = sizeMode !== 'custom';
-            labelSizeInput.style.opacity = sizeMode === 'custom' ? '1' : '0.55';
-          }
-
-          const colorMode = labelColorModeSelect instanceof HTMLSelectElement
-            ? String(labelColorModeSelect.value || 'global')
-            : 'global';
-          if (labelColorInput instanceof HTMLInputElement) {
-            labelColorInput.disabled = colorMode !== 'custom';
-            labelColorInput.style.opacity = colorMode === 'custom' ? '1' : '0.55';
-          }
-        };
-        syncLabelControlState();
-        if (labelSizeModeSelect instanceof HTMLSelectElement) {
-          labelSizeModeSelect.addEventListener('change', syncLabelControlState);
-        }
-        if (labelColorModeSelect instanceof HTMLSelectElement) {
-          labelColorModeSelect.addEventListener('change', syncLabelControlState);
-        }
-      }
-
-      const uploadBtn = document.getElementById('widget-settings-icon-upload-btn');
-      const uploadInput = document.getElementById('widget-settings-icon-file');
-      if (uploadBtn && uploadInput && widgetType === 'app') {
-        uploadBtn.addEventListener('click', () => uploadInput.click());
-        uploadInput.addEventListener('change', async (event) => {
-          const file = event.target?.files?.[0];
-          if (!file) return;
-          try {
-            const dataUrl = await readIconFileAsDataUrl(file);
-            const iconInput = widgetSettingsBody.querySelector('[data-setting="customIcon"]');
-            const iconSourceInput = widgetSettingsBody.querySelector('[data-setting="iconSource"]');
-            if (iconInput instanceof HTMLInputElement) {
-              iconInput.value = dataUrl;
-            }
-            if (iconSourceInput instanceof HTMLSelectElement) {
-              iconSourceInput.value = 'custom';
-            }
-            this.setWidgetSettings(widgetId, { iconSource: 'custom', customIcon: dataUrl }, widgetType);
-          } catch (error) {
-            alert(error.message || 'Unable to use this icon file.');
-          } finally {
-            uploadInput.value = '';
-          }
-        });
-      }
-
-      if (widgetType === 'image') {
-        const carouselToggle = widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
-        const carouselGroup = widgetSettingsBody.querySelector('[data-image-carousel]');
-        const syncCarouselUi = () => {
-          const enabled = carouselToggle instanceof HTMLInputElement ? carouselToggle.checked === true : false;
-          if (carouselGroup instanceof HTMLElement) {
-            carouselGroup.style.display = enabled ? '' : 'none';
-          }
-        };
-        if (carouselToggle instanceof HTMLInputElement) {
-          carouselToggle.addEventListener('change', syncCarouselUi);
-        }
-        syncCarouselUi();
-      }
-
-      const imageUploadBtn = document.getElementById('widget-settings-image-upload-btn');
-      const imageUploadInput = document.getElementById('widget-settings-image-file');
-      if (imageUploadBtn && imageUploadInput && widgetType === 'image') {
-        imageUploadBtn.addEventListener('click', () => imageUploadInput.click());
-        imageUploadInput.addEventListener('change', async (event) => {
-          const fileList = event.target?.files;
-          const files = Array.from(fileList || []).filter(Boolean);
-          if (files.length === 0) return;
-          try {
-            const uploaded = [];
-            for (const file of files) {
-              // eslint-disable-next-line no-await-in-loop
-              const dataUrl = await readIconFileAsDataUrl(file);
-              if (dataUrl) uploaded.push(dataUrl);
-            }
-            if (uploaded.length === 0) return;
-
-            const firstUrl = uploaded[0];
-            const imageUrlInput = widgetSettingsBody.querySelector('[data-setting="imageUrl"]');
-            if (imageUrlInput instanceof HTMLInputElement) {
-              imageUrlInput.value = firstUrl;
-            }
-            const current = this.getWidgetSettings(widgetId, widgetType);
-            const willEnableCarousel = current.carouselEnabled === true || uploaded.length > 1;
-            const existing = String(current.imageUrls || '').trim();
-            const uploadBlock = uploaded.join('\n').trim();
-
-            const nextList = willEnableCarousel
-              ? `${existing ? `${existing}\n` : ''}${uploadBlock}`.trim()
-              : existing;
-
-            if (willEnableCarousel) {
-              this.setWidgetSettings(widgetId, { carouselEnabled: true, imageUrl: firstUrl, imageUrls: nextList }, widgetType);
-              const widgetEl = this.getWidgetById(widgetId);
-              if (widgetEl instanceof HTMLElement) widgetEl.dataset.carouselIndex = '0';
-
-              const carouselToggle = widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
-              if (carouselToggle instanceof HTMLInputElement && carouselToggle.checked !== true) {
-                carouselToggle.checked = true;
-                carouselToggle.dispatchEvent(new Event('change', { bubbles: true }));
-              }
-            } else {
-              this.setWidgetSettings(widgetId, { imageUrl: firstUrl }, widgetType);
-            }
-          } catch (error) {
-            alert(error.message || 'Unable to use this image file.');
-          } finally {
-            imageUploadInput.value = '';
-          }
-        });
-      }
-
-      const clearAiChatBtn = document.getElementById('widget-settings-ai-clear-chat-btn');
-      if (clearAiChatBtn && widgetType === 'ai') {
-        clearAiChatBtn.addEventListener('click', () => {
-          this.clearAiAllHistory(widgetId);
-          const widgetEl = this.getWidgetById(widgetId);
-          if (widgetEl) {
-            this.setAiHistoryOpen(widgetEl, false);
-            this.renderAiWidgetHistory(widgetEl);
-          }
-        });
-      }
-
-      if (widgetType === 'weather') {
-        const autoDetailInput = widgetSettingsBody.querySelector('[data-setting="autoDetailBySize"]');
-        const fixedDetailInput = widgetSettingsBody.querySelector('[data-setting="detailLevel"]');
-        const viewSelect = widgetSettingsBody.querySelector('[data-setting="view"]');
-        if (autoDetailInput instanceof HTMLInputElement && fixedDetailInput instanceof HTMLSelectElement) {
-          const syncDetailControlState = () => {
-            const view = viewSelect instanceof HTMLSelectElement ? String(viewSelect.value || 'summary') : 'summary';
-            const isSummary = view === 'summary';
-            autoDetailInput.disabled = !isSummary;
-            autoDetailInput.style.opacity = isSummary ? '1' : '0.55';
-
-            const usingAutoDetail = autoDetailInput.checked;
-            fixedDetailInput.disabled = !isSummary || usingAutoDetail;
-            fixedDetailInput.style.opacity = (!isSummary || usingAutoDetail) ? '0.55' : '1';
-          };
-          syncDetailControlState();
-          autoDetailInput.addEventListener('change', syncDetailControlState);
-          if (viewSelect instanceof HTMLSelectElement) {
-            viewSelect.addEventListener('change', syncDetailControlState);
-          }
-        }
-      }
-
-      const resetBtn = document.getElementById('widget-settings-reset-btn');
-      if (resetBtn) {
-        resetBtn.addEventListener('click', () => {
-          this.clearWidgetSettings(widgetId);
-          this.renderWidgetSettingsPanel(widgetId, widgetType);
-        });
-      }
-
-      const deleteBtn = document.getElementById('widget-settings-delete-btn');
-      if (deleteBtn) {
-        deleteBtn.addEventListener('click', () => {
-          const label = this.getWidgetLabel(widgetId, widgetType);
-          if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
-          this.deleteWidget(widgetId, widgetType);
-        });
-      }
-    },
+    bindWidgetSettingsFormEvents(...args) { return loadEditorFeature('widget-settings').then(() => this.bindWidgetSettingsFormEvents(...args)).catch(error => reportFeatureError('widget-settings', error)); },
 
     bindSimpleSearchInput(searchWidgetEl) {
       if (!searchWidgetEl) return;
@@ -3175,298 +2425,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return html;
     },
 
-    enhanceAiRenderedMessage(containerEl) {
-      if (!(containerEl instanceof HTMLElement)) return;
-
-      containerEl.querySelectorAll('a').forEach((link) => {
-        if (!(link instanceof HTMLAnchorElement)) return;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-      });
-
-      // Normalize code blocks: wrap plain <pre><code>... into the widget code block container
-      containerEl.querySelectorAll('pre').forEach((preEl) => {
-        if (!(preEl instanceof HTMLElement)) return;
-        if (preEl.closest('.one-button-ai-code-block')) return;
-        const codeEl = preEl.querySelector('code');
-        if (!(codeEl instanceof HTMLElement)) return;
-
-        const classMatch = String(codeEl.className || '').match(/language-([^\s]+)/);
-        const language = String(classMatch?.[1] || '').trim().toLowerCase() || 'plaintext';
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'one-button-ai-code-block';
-
-        const meta = document.createElement('div');
-        meta.className = 'one-button-ai-code-meta';
-        const label = document.createElement('span');
-        label.textContent = language;
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'one-button-ai-copy-code-btn';
-        copyBtn.textContent = 'Copy';
-        meta.appendChild(label);
-        meta.appendChild(copyBtn);
-
-        wrapper.appendChild(meta);
-        preEl.parentNode?.insertBefore(wrapper, preEl);
-        wrapper.appendChild(preEl);
-      });
-
-      containerEl.querySelectorAll('pre code').forEach((codeEl) => {
-        try {
-          if (typeof hljs !== 'undefined') hljs.highlightElement(codeEl);
-        } catch (error) {
-          // ignore highlight errors
-        }
-
-        // Keep code copyable as plain text while making any complete web URLs
-        // inside syntax-highlighted spans directly clickable.
-        const textNodes = [];
-        const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
-        let currentNode = walker.nextNode();
-        while (currentNode) {
-          if (!currentNode.parentElement?.closest('a')) textNodes.push(currentNode);
-          currentNode = walker.nextNode();
-        }
-        textNodes.forEach((textNode) => {
-          const source = String(textNode.nodeValue || '');
-          const urlPattern = /https?:\/\/[^\s<>"'`\]\)]+/gi;
-          if (!urlPattern.test(source)) return;
-          urlPattern.lastIndex = 0;
-          const fragment = document.createDocumentFragment();
-          let cursor = 0;
-          let match;
-          while ((match = urlPattern.exec(source)) !== null) {
-            if (match.index > cursor) fragment.append(document.createTextNode(source.slice(cursor, match.index)));
-            const link = document.createElement('a');
-            link.className = 'one-button-ai-code-link';
-            link.href = match[0];
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.textContent = match[0];
-            fragment.append(link);
-            cursor = match.index + match[0].length;
-          }
-          if (cursor < source.length) fragment.append(document.createTextNode(source.slice(cursor)));
-          textNode.parentNode?.replaceChild(fragment, textNode);
-        });
-      });
-
-      containerEl.querySelectorAll('table').forEach((tableEl) => {
-        if (!(tableEl instanceof HTMLTableElement) || tableEl.closest('.one-button-ai-table-block')) return;
-        const wrapper = document.createElement('div');
-        wrapper.className = 'one-button-ai-table-block';
-        const toolbar = document.createElement('div');
-        toolbar.className = 'one-button-ai-table-toolbar';
-        const label = document.createElement('span');
-        label.textContent = 'Table';
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'one-button-ai-copy-table-btn';
-        copyBtn.textContent = 'Copy';
-        copyBtn.setAttribute('aria-label', 'Copy table');
-        toolbar.append(label, copyBtn);
-        tableEl.parentNode?.insertBefore(wrapper, tableEl);
-        wrapper.append(toolbar, tableEl);
-      });
-
-      containerEl.querySelectorAll('img').forEach((imageEl) => {
-        if (!(imageEl instanceof HTMLImageElement) || imageEl.closest('.one-button-ai-image-block')) return;
-        imageEl.loading = 'lazy';
-        imageEl.decoding = 'async';
-        const wrapper = document.createElement('figure');
-        wrapper.className = 'one-button-ai-image-block';
-        const toolbar = document.createElement('div');
-        toolbar.className = 'one-button-ai-image-toolbar';
-        toolbar.innerHTML = `
-          <button type="button" class="one-button-ai-image-download" aria-label="Download image" title="Download image"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
-          <button type="button" class="one-button-ai-image-fullscreen" aria-label="View image full screen" title="Full screen"><i class="uil uil-expand-arrows-alt" aria-hidden="true"></i><span>Full screen</span></button>
-        `;
-        imageEl.parentNode?.insertBefore(wrapper, imageEl);
-        wrapper.append(imageEl, toolbar);
-      });
-
-      containerEl.querySelectorAll('.one-button-ai-copy-code-btn').forEach((copyBtn) => {
-        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
-        copyBtn.dataset.bound = 'true';
-        copyBtn.addEventListener('click', async () => {
-          const codeEl = copyBtn.closest('.one-button-ai-code-block')?.querySelector('pre code');
-          const codeText = String(codeEl?.textContent || '').trim();
-          if (!codeText) return;
-          try {
-            await navigator.clipboard.writeText(codeText);
-            const originalText = copyBtn.textContent || 'Copy';
-            copyBtn.textContent = 'Copied';
-            setTimeout(() => {
-              copyBtn.textContent = originalText;
-            }, 1200);
-          } catch (error) {
-            // ignore clipboard errors
-          }
-        });
-      });
-
-      containerEl.querySelectorAll('.one-button-ai-copy-table-btn').forEach((copyBtn) => {
-        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
-        copyBtn.dataset.bound = 'true';
-        copyBtn.addEventListener('click', async (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const tableEl = copyBtn.closest('.one-button-ai-table-block')?.querySelector('table');
-          if (!(tableEl instanceof HTMLTableElement)) return;
-          const tableText = Array.from(tableEl.rows).map((row) =>
-            Array.from(row.cells).map((cell) => String(cell.textContent || '').trim().replace(/\s+/g, ' ')).join('\t')
-          ).join('\n');
-          if (!tableText) return;
-          try {
-            await navigator.clipboard.writeText(tableText);
-            copyBtn.textContent = 'Copied';
-            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
-          } catch (error) {
-            copyBtn.textContent = 'Could not copy';
-            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
-          }
-        });
-      });
-
-      containerEl.querySelectorAll('.one-button-ai-image-download').forEach((downloadBtn) => {
-        if (!(downloadBtn instanceof HTMLButtonElement) || downloadBtn.dataset.bound === 'true') return;
-        downloadBtn.dataset.bound = 'true';
-        downloadBtn.addEventListener('click', async (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const imageEl = downloadBtn.closest('.one-button-ai-image-block')?.querySelector('img');
-          const source = imageEl instanceof HTMLImageElement ? String(imageEl.currentSrc || imageEl.src || '') : '';
-          if (!source) return;
-          let filename = 'ai-image.jpg';
-          try {
-            const pathname = new URL(source, location.href).pathname;
-            const candidate = decodeURIComponent(pathname.split('/').filter(Boolean).pop() || '');
-            if (candidate && /\.[a-z0-9]{2,5}$/i.test(candidate)) filename = candidate;
-          } catch (error) {
-            // Keep the safe default filename.
-          }
-          try {
-            const response = await fetch(source);
-            if (!response.ok) throw new Error('Image download failed');
-            const blobUrl = URL.createObjectURL(await response.blob());
-            const anchor = document.createElement('a');
-            anchor.href = blobUrl;
-            anchor.download = filename;
-            anchor.click();
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-          } catch (error) {
-            const anchor = document.createElement('a');
-            anchor.href = source;
-            anchor.download = filename;
-            anchor.target = '_blank';
-            anchor.rel = 'noopener noreferrer';
-            anchor.click();
-          }
-        });
-      });
-
-      containerEl.querySelectorAll('.one-button-ai-image-fullscreen').forEach((fullscreenBtn) => {
-        if (!(fullscreenBtn instanceof HTMLButtonElement) || fullscreenBtn.dataset.bound === 'true') return;
-        fullscreenBtn.dataset.bound = 'true';
-        fullscreenBtn.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const wrapper = fullscreenBtn.closest('.one-button-ai-image-block');
-          if (!(wrapper instanceof HTMLElement)) return;
-          const imageEl = wrapper.querySelector('img');
-          const source = imageEl instanceof HTMLImageElement ? String(imageEl.currentSrc || imageEl.src || '') : '';
-          if (!source) return;
-
-          document.querySelector('.one-button-ai-image-lightbox')?.remove();
-          const lightbox = document.createElement('div');
-          lightbox.className = 'one-button-ai-image-lightbox';
-          lightbox.setAttribute('role', 'dialog');
-          lightbox.setAttribute('aria-modal', 'true');
-          lightbox.setAttribute('aria-label', 'Image preview');
-          lightbox.innerHTML = `
-            <div class="one-button-ai-image-lightbox-actions">
-              <button type="button" class="one-button-ai-lightbox-download"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
-              <button type="button" class="one-button-ai-lightbox-zoom-out" aria-label="Zoom out" title="Zoom out"><i class="uil uil-minus" aria-hidden="true"></i></button>
-              <button type="button" class="one-button-ai-lightbox-zoom-reset" aria-label="Reset zoom" title="Reset zoom"><span>100%</span></button>
-              <button type="button" class="one-button-ai-lightbox-zoom-in" aria-label="Zoom in" title="Zoom in"><i class="uil uil-plus" aria-hidden="true"></i></button>
-              <button type="button" class="one-button-ai-lightbox-close"><i class="uil uil-times" aria-hidden="true"></i><span>Close</span></button>
-            </div>
-            <div class="one-button-ai-image-lightbox-viewport"><img alt="${this.escapeAiHtml(imageEl.alt || 'AI response image')}"></div>
-          `;
-          const previewImage = lightbox.querySelector('img');
-          if (previewImage instanceof HTMLImageElement) previewImage.src = source;
-          const viewport = lightbox.querySelector('.one-button-ai-image-lightbox-viewport');
-          const zoomLabel = lightbox.querySelector('.one-button-ai-lightbox-zoom-reset span');
-          let zoom = 1;
-          let panX = 0;
-          let panY = 0;
-          let dragStart = null;
-          const applyImageTransform = () => {
-            if (!(previewImage instanceof HTMLImageElement)) return;
-            previewImage.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-            previewImage.classList.toggle('is-zoomed', zoom > 1);
-            if (zoomLabel instanceof HTMLElement) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-          };
-          const setZoom = (nextZoom) => {
-            zoom = Math.max(1, Math.min(6, Number(nextZoom) || 1));
-            if (zoom === 1) {
-              panX = 0;
-              panY = 0;
-            }
-            applyImageTransform();
-          };
-          lightbox.querySelector('.one-button-ai-lightbox-zoom-in')?.addEventListener('click', () => setZoom(zoom + 0.5));
-          lightbox.querySelector('.one-button-ai-lightbox-zoom-out')?.addEventListener('click', () => setZoom(zoom - 0.5));
-          lightbox.querySelector('.one-button-ai-lightbox-zoom-reset')?.addEventListener('click', () => setZoom(1));
-          viewport?.addEventListener('wheel', (wheelEvent) => {
-            wheelEvent.preventDefault();
-            setZoom(zoom + (wheelEvent.deltaY < 0 ? 0.25 : -0.25));
-          }, { passive: false });
-          previewImage?.addEventListener('dblclick', () => setZoom(zoom > 1 ? 1 : 2));
-          previewImage?.addEventListener('pointerdown', (pointerEvent) => {
-            if (zoom <= 1 || !(previewImage instanceof HTMLImageElement)) return;
-            dragStart = { x: pointerEvent.clientX, y: pointerEvent.clientY, panX, panY };
-            previewImage.setPointerCapture?.(pointerEvent.pointerId);
-            previewImage.classList.add('is-panning');
-            pointerEvent.preventDefault();
-          });
-          previewImage?.addEventListener('pointermove', (pointerEvent) => {
-            if (!dragStart) return;
-            panX = dragStart.panX + (pointerEvent.clientX - dragStart.x);
-            panY = dragStart.panY + (pointerEvent.clientY - dragStart.y);
-            applyImageTransform();
-          });
-          const endImagePan = () => {
-            dragStart = null;
-            previewImage?.classList.remove('is-panning');
-          };
-          previewImage?.addEventListener('pointerup', endImagePan);
-          previewImage?.addEventListener('pointercancel', endImagePan);
-          const handleLightboxKey = (keyEvent) => {
-            if (keyEvent.key === 'Escape') closeLightbox();
-          };
-          const closeLightbox = () => {
-            lightbox.remove();
-            document.body.classList.remove('ai-image-lightbox-open');
-            window.removeEventListener('keydown', handleLightboxKey);
-          };
-          lightbox.querySelector('.one-button-ai-lightbox-close')?.addEventListener('click', closeLightbox);
-          lightbox.querySelector('.one-button-ai-lightbox-download')?.addEventListener('click', () => {
-            const originalDownload = wrapper.querySelector('.one-button-ai-image-download');
-            if (originalDownload instanceof HTMLButtonElement) originalDownload.click();
-          });
-          lightbox.addEventListener('click', (lightboxEvent) => {
-            if (lightboxEvent.target === lightbox || lightboxEvent.target === viewport) closeLightbox();
-          });
-          window.addEventListener('keydown', handleLightboxKey);
-          document.body.appendChild(lightbox);
-          document.body.classList.add('ai-image-lightbox-open');
-          lightbox.querySelector('.one-button-ai-lightbox-close')?.focus();
-        });
-      });
-    },
+    enhanceAiRenderedMessage(...args) { return loadEditorFeature('ai').then(() => this.enhanceAiRenderedMessage(...args)).catch(error => reportFeatureError('ai', error)); },
 
     normalizeAiMessages(messages, maxItems = 120) {
       const normalized = Array.isArray(messages)
@@ -3980,192 +2939,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    async sendAiWidgetPrompt(widgetEl, prompt) {
-      if (!(widgetEl instanceof HTMLElement)) return;
-      const widgetId = String(widgetEl.dataset.id || '').trim();
-      if (!widgetId || !prompt) return;
-
-      const apiKey = String(currentSettings.geminiApiKey || '').trim();
-      if (!apiKey) {
-        const history = this.getAiWidgetHistory(widgetId);
-        this.setAiWidgetHistory(widgetId, [...history, { role: 'assistant', content: 'Add your Gemini API key in settings first.' }]);
-        return;
-      }
-
-      const selectedModel = this.getAiSelectedModel(widgetId);
-      const settings = this.getWidgetSettings(widgetId, 'ai');
-      const typingSpeed = Math.max(8, Math.min(60, Number(settings.typingSpeed) || 16));
-      const { state, conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
-      if (!conversation) return;
-      const conversationId = conversation.id;
-
-      conversation.messages = this.normalizeAiMessages([...conversation.messages, { role: 'user', content: prompt }], 140);
-      conversation.updatedAt = new Date().toISOString();
-      conversation.title = this.buildAiConversationPreview(conversation);
-      this.saveAiConversationState(widgetId, state);
-      this.renderAiWidgetHistory(widgetEl);
-
-      const messagesEl = widgetEl.querySelector('.one-button-ai-messages');
-      const sendBtn = widgetEl.querySelector('.one-button-ai-send');
-      const inputEl = widgetEl.querySelector('.one-button-ai-input');
-      const clearBtn = widgetEl.querySelector('.one-button-ai-clear-btn');
-      const newBtn = widgetEl.querySelector('.one-button-ai-new-btn');
-      const historyBtn = widgetEl.querySelector('.one-button-ai-history-btn');
-      const modelSelectEl = widgetEl.querySelector('.one-button-ai-model-select');
-      if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = true;
-      if (inputEl instanceof HTMLTextAreaElement) inputEl.disabled = true;
-      if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = true;
-      if (newBtn instanceof HTMLButtonElement) newBtn.disabled = true;
-      if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = true;
-      if (modelSelectEl instanceof HTMLSelectElement) modelSelectEl.disabled = true;
-      widgetEl.classList.add('ai-widget-loading');
-      const typingToken = `typing-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      this.aiTypingTokens[widgetId] = typingToken;
-
-      let typingRow = null;
-      let typingBubble = null;
-      let autoFollowTyping = messagesEl instanceof HTMLElement && isScrollNearBottom(messagesEl, 24);
-      const disableTypingAutoFollow = () => {
-        autoFollowTyping = false;
-      };
-      if (messagesEl instanceof HTMLElement) {
-        messagesEl.addEventListener('wheel', disableTypingAutoFollow, { passive: true });
-        messagesEl.addEventListener('touchstart', disableTypingAutoFollow, { passive: true });
-        messagesEl.addEventListener('pointerdown', disableTypingAutoFollow, { passive: true });
-      }
-      if (messagesEl instanceof HTMLElement) {
-        typingRow = document.createElement('article');
-        typingRow.className = 'one-button-ai-msg is-assistant is-typing';
-        typingBubble = document.createElement('div');
-        typingBubble.className = 'one-button-ai-msg-bubble';
-        typingBubble.innerHTML = `<span class="one-button-ai-thinking"><span class="one-button-ai-thinking-label">AI is thinking</span><span class="one-button-ai-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>`;
-        typingRow.appendChild(typingBubble);
-        messagesEl.appendChild(typingRow);
-        if (autoFollowTyping) {
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-        }
-      }
-
-      try {
-        const conversationForApi = conversation.messages.slice(-20).map((entry) => ({
-          role: entry.role === 'user' ? 'user' : 'model',
-          parts: [{ text: entry.content }],
-        }));
-
-        const makeRequest = async (modelName) => fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: conversationForApi,
-              generationConfig: { temperature: 0.7 },
-            }),
-          }
-        );
-
-        let response = await makeRequest(selectedModel);
-        if (!response.ok && (response.status === 404 || response.status === 400) && selectedModel !== 'gemini-2.0-flash') {
-          response = await makeRequest('gemini-2.0-flash');
-        }
-
-        if (!response.ok) {
-          let errorText = `Request failed (${response.status})`;
-          try {
-            const errorJson = await response.json();
-            if (errorJson?.error?.message) errorText = String(errorJson.error.message);
-          } catch (error) {
-            // ignore parsing error
-          }
-          throw new Error(errorText);
-        }
-
-        const data = await response.json();
-        const assistantText = String(
-          data?.candidates?.[0]?.content?.parts
-            ?.map((part) => String(part?.text || ''))
-            .join('\n')
-            .trim()
-          || 'No response received.'
-        );
-
-        if (messagesEl instanceof HTMLElement && typingBubble instanceof HTMLElement) {
-          typingBubble.innerHTML = '';
-          let cursor = 0;
-          const step = Math.max(1, Math.min(14, Math.ceil(assistantText.length / 120)));
-          while (cursor < assistantText.length && this.aiTypingTokens[widgetId] === typingToken) {
-            const preservedScrollTop = messagesEl.scrollTop;
-            cursor = Math.min(assistantText.length, cursor + step);
-            const partial = assistantText.slice(0, cursor);
-            // Use the same Markdown pipeline for every frame. Alternating
-            // renderers changes line metrics and causes the chat to flicker.
-            typingBubble.innerHTML = this.renderAiMarkdown(partial);
-            if (autoFollowTyping) {
-              messagesEl.scrollTop = messagesEl.scrollHeight;
-            } else {
-              // Respect manual scrolling while the response continues below.
-              messagesEl.scrollTop = preservedScrollTop;
-            }
-            await new Promise((resolve) => setTimeout(resolve, typingSpeed));
-          }
-        }
-
-        if (typingRow instanceof HTMLElement) typingRow.remove();
-
-        if (this.aiTypingTokens[widgetId] !== typingToken) return;
-
-        const latestState = this.getAiConversationState(widgetId);
-        const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
-        if (targetConversation) {
-          targetConversation.messages = this.normalizeAiMessages(
-            [...targetConversation.messages, { role: 'assistant', content: assistantText }],
-            140
-          );
-          targetConversation.updatedAt = new Date().toISOString();
-          targetConversation.title = this.buildAiConversationPreview(targetConversation);
-          this.saveAiConversationState(widgetId, latestState);
-        }
-      } catch (error) {
-        if (this.aiTypingTokens[widgetId] !== typingToken) return;
-        const message = String(error?.message || 'AI request failed.');
-        const latestState = this.getAiConversationState(widgetId);
-        const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
-        if (targetConversation) {
-          targetConversation.messages = this.normalizeAiMessages(
-            [...targetConversation.messages, { role: 'assistant', content: `Error: ${message}` }],
-            140
-          );
-          targetConversation.updatedAt = new Date().toISOString();
-          targetConversation.title = this.buildAiConversationPreview(targetConversation);
-          this.saveAiConversationState(widgetId, latestState);
-        }
-      } finally {
-        if (this.aiTypingTokens[widgetId] === typingToken) {
-          delete this.aiTypingTokens[widgetId];
-        }
-        if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = false;
-        if (inputEl instanceof HTMLTextAreaElement) {
-          inputEl.disabled = false;
-          inputEl.focus();
-        }
-        if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = false;
-        if (newBtn instanceof HTMLButtonElement) newBtn.disabled = false;
-        if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = false;
-        if (modelSelectEl instanceof HTMLSelectElement) modelSelectEl.disabled = false;
-        widgetEl.classList.remove('ai-widget-loading');
-        const preserveManualScroll = messagesEl instanceof HTMLElement && !autoFollowTyping;
-        const preservedScrollTop = messagesEl instanceof HTMLElement ? messagesEl.scrollTop : 0;
-        if (messagesEl instanceof HTMLElement) {
-          messagesEl.removeEventListener('wheel', disableTypingAutoFollow);
-          messagesEl.removeEventListener('touchstart', disableTypingAutoFollow);
-          messagesEl.removeEventListener('pointerdown', disableTypingAutoFollow);
-        }
-        this.renderAiWidgetHistory(widgetEl);
-        if (preserveManualScroll && messagesEl instanceof HTMLElement) {
-          messagesEl.scrollTop = preservedScrollTop;
-        }
-      }
-    },
+    sendAiWidgetPrompt(...args) { return loadEditorFeature('ai').then(() => this.sendAiWidgetPrompt(...args)).catch(error => reportFeatureError('ai', error)); },
 
     fitAiInputHeight(widgetEl) {
       if (!(widgetEl instanceof HTMLElement)) return;
@@ -8524,8 +7298,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // CLOUD SYNC MANAGER (Google Drive)
   // ------------------------------
-  const CloudManager = {
-    tokenClient: null,
+  const CloudManager = createDeferredManager('Google account', () => import('./features/cloud.js'), 'CloudManager', {tokenClient: null,
     accessToken: null,
     saveFileId: null,
     saveTimeout: null,
@@ -8536,505 +7309,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncBtnEl: null,
     uploadBtnEl: null,
     uploadProgressEl: null,
-    tokenExpiryTimer: null,
-
-    setUploadState(state = 'idle', message = '') {
-      const button = this.uploadBtnEl;
-      const progress = this.uploadProgressEl;
-      if (!button || !progress) return;
-
-      const icon = button.querySelector('i');
-      const title = button.querySelector('strong');
-      button.classList.toggle('is-busy', state === 'busy');
-      button.classList.toggle('is-success', state === 'success');
-      button.classList.toggle('is-error', state === 'error');
-      button.disabled = state === 'busy';
-      progress.dataset.state = state;
-      progress.hidden = state === 'idle';
-      progress.querySelector('.cloud-upload-progress-label').textContent = message;
-
-      if (icon) icon.className = state === 'busy'
-        ? 'uil uil-spinner-alt spinning'
-        : state === 'success'
-          ? 'uil uil-check-circle'
-          : state === 'error'
-            ? 'uil uil-exclamation-circle'
-            : 'uil uil-cloud-upload';
-      if (title) title.textContent = state === 'busy' ? 'Uploading…' : state === 'success' ? 'Uploaded' : 'Upload';
-    },
-
-    init() {
-      // Always render the initial UI state for the cloud features.
-      const storedUser = localStorage.getItem('google_user_info');
-      if (storedUser) {
-        try {
-          const user = JSON.parse(storedUser);
-          this.updateUI(true, user);
-        } catch (e) {
-          console.error('Error parsing stored user:', e);
-          this.updateUI(false); // Fallback to signed-out state
-        }
-      } else {
-        this.updateUI(false);
-      }
-
-      // If API keys are missing, we can't initialize the cloud sync functionality.
-      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) return;
-
-      // Sanitize keys (remove accidental spaces)
-      CONFIG.GOOGLE.CLIENT_ID = CONFIG.GOOGLE.CLIENT_ID.trim();
-      CONFIG.GOOGLE.API_KEY = CONFIG.GOOGLE.API_KEY.trim();
-
-      // Check for stored token
-      const storedToken = localStorage.getItem('google_access_token');
-      const storedExpiry = Number(localStorage.getItem('google_token_expiry'));
-      if (storedToken && Number.isFinite(storedExpiry) && storedExpiry > Date.now() + 30_000) {
-        this.accessToken = storedToken;
-        this.scheduleAuthorizationExpiry(storedExpiry);
-      } else if (storedToken) {
-        localStorage.removeItem('google_access_token');
-        localStorage.removeItem('google_token_expiry');
-      }
-      if (storedUser && !this.accessToken) {
-        this.markAuthorizationExpired();
-      }
-
-      // Load Google Scripts dynamically
-      const scriptApi = document.createElement('script');
-      scriptApi.src = "https://apis.google.com/js/api.js";
-      scriptApi.onload = () => gapi.load('client', async () => {
-        await this.initGapiClient();
-        if (this.accessToken) {
-          gapi.client.setToken({ access_token: this.accessToken });
-          await this.fetchUserInfo();
-          localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
-          this.log('Connected — choose Upload or Sync');
-        }
-      });
-      document.head.appendChild(scriptApi);
-
-      const scriptGsi = document.createElement('script');
-      scriptGsi.src = "https://accounts.google.com/gsi/client";
-      scriptGsi.onload = this.initGsiClient.bind(this);
-      document.head.appendChild(scriptGsi);
-    },
-
-    async initGapiClient() {
-      try {
-        await gapi.client.init({
-          apiKey: CONFIG.GOOGLE.API_KEY,
-          discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest', 'https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'],
-        });
-      } catch (e) {
-        console.error('GAPI Init Error:', e);
-      }
-    },
-
-    initGsiClient() {
-      this.tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: CONFIG.GOOGLE.CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events.readonly',
-        callback: (resp) => {
-          if (resp.error) {
-            console.error('Auth Error:', resp);
-            return;
-          }
-          this.accessToken = resp.access_token;
-          
-          // Save persistence
-          const expiry = Date.now() + (resp.expires_in * 1000);
-          localStorage.setItem('google_access_token', resp.access_token);
-          localStorage.setItem('google_token_expiry', expiry);
-          this.scheduleAuthorizationExpiry(expiry);
-
-          // Set token for gapi calls so syncFromCloud works
-          if (window.gapi?.client) gapi.client.setToken(resp);
-          this.fetchUserInfo().then(() => {
-            localStorage.removeItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
-            this.log('Connected — choose Upload or Sync');
-          });
-          CalendarManager.init(); // Refresh calendar with new token
-        },
-      });
-    },
-
-    handleAuthClick() {
-      if (!CONFIG.GOOGLE.CLIENT_ID || !CONFIG.GOOGLE.API_KEY) {
-        return alert("Google API Configuration missing. Please enter your CLIENT_ID and API_KEY in the script.js file.");
-      }
-      if (!this.tokenClient) {
-        return alert("Google Services are still loading or failed to load. Check the browser console for errors.");
-      }
-
-      if (this.accessToken) {
-        this.signOut();
-      } else {
-        // Reuse the known Google account and existing consent where possible.
-        // Google still requires this request to originate from a user click.
-        let hint = '';
-        try {
-          hint = JSON.parse(localStorage.getItem('google_user_info') || '{}')?.email || '';
-        } catch (error) {
-          hint = '';
-        }
-        this.tokenClient.requestAccessToken({ prompt: '', ...(hint ? { hint } : {}) });
-      }
-    },
-
-    markAuthorizationExpired() {
-      if (this.statusEl) {
-        this.statusEl.textContent = 'Google access expired — reconnect to use Calendar and Drive';
-        this.statusEl.style.color = '#ffcc80';
-      }
-      if (this.btnEl) {
-        this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> Reconnect Google';
-        this.btnEl.style.background = '#fff';
-        this.btnEl.style.color = '#1f1f1f';
-        this.btnEl.style.border = 'none';
-      }
-    },
-
-    scheduleAuthorizationExpiry(expiry) {
-      window.clearTimeout(this.tokenExpiryTimer);
-      const delay = Math.max(0, Number(expiry) - Date.now() - 30_000);
-      this.tokenExpiryTimer = window.setTimeout(() => {
-        this.accessToken = null;
-        localStorage.removeItem('google_access_token');
-        localStorage.removeItem('google_token_expiry');
-        if (window.gapi?.client) gapi.client.setToken(null);
-        this.markAuthorizationExpired();
-        CalendarManager.renderError('Google access expired. Select Reconnect Google to continue.');
-      }, Math.min(delay, 2_147_000_000));
-    },
-
-    signOut() {
-      window.clearTimeout(this.tokenExpiryTimer);
-      if (this.accessToken) {
-        try { google.accounts.oauth2.revoke(this.accessToken); } catch(e) {}
-      }
-      if (window.gapi?.client) gapi.client.setToken(null);
-      this.accessToken = null;
-      this.saveFileId = null;
-      
-      localStorage.removeItem('google_access_token');
-      localStorage.removeItem('google_token_expiry');
-      localStorage.removeItem('google_user_info');
-      
-      this.updateUI(false);
-      CalendarManager.renderError("Please sign in to view your calendar.");
-    },
-
-    async fetchUserInfo() {
-      try {
-        const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { 'Authorization': `Bearer ${this.accessToken}` }
-        });
-        if (!res.ok) throw new Error('Token invalid');
-        const data = await res.json();
-        localStorage.setItem('google_user_info', JSON.stringify(data));
-        this.updateUI(true, data);
-      } catch (e) {
-        console.error('User Info Error:', e);
-        if (!localStorage.getItem('google_user_info')) {
-          this.signOut();
-        }
-      }
-    },
-
-    log(msg, isError = false) {
-      if (this.statusEl) {
-        this.statusEl.textContent = msg;
-        this.statusEl.style.color = isError ? '#ff8a80' : (msg.includes('Success') || msg.includes('Saved') || msg.includes('Synced') ? '#81c784' : 'rgba(255,255,255,0.7)');
-        this.statusEl.style.opacity = '1';
-      }
-    },
-
-    updateUI(isSignedIn, user = null) {
-      // Update Status Text
-      if (this.statusEl) {
-         this.statusEl.textContent = isSignedIn ? 'Account connected' : 'Sync settings across devices';
-         this.statusEl.style.color = isSignedIn ? '#81c784' : '';
-         this.statusEl.style.opacity = isSignedIn ? '1' : '0.6';
-      }
-
-      // Update User Card in Settings
-      if (this.userCardEl) {
-        if (isSignedIn && user) {
-            this.userCardEl.style.display = 'flex';
-            this.userCardEl.innerHTML = `
-                <img src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer" style="width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.1);">
-                <div style="overflow: hidden; display: flex; flex-direction: column; justify-content: center;">
-                    <div style="font-weight: 600; font-size: 0.95rem; color: #fff;">${escapeHtml(user.name)}</div>
-                    <div style="font-size: 0.8rem; opacity: 0.6;">${escapeHtml(user.email)}</div>
-                </div>
-            `;
-        } else {
-            this.userCardEl.style.display = 'none';
-        }
-      }
-
-      // Toggle Sync Button & Detailed Status
-      if (this.syncBtnEl) {
-        this.syncBtnEl.style.display = isSignedIn ? 'flex' : 'none';
-      }
-      if (this.uploadBtnEl) {
-        this.uploadBtnEl.style.display = isSignedIn ? 'flex' : 'none';
-      }
-
-      if (this.btnEl) {
-        if (isSignedIn) {
-          this.btnEl.innerHTML = '<i class="uil uil-signout"></i> Sign Out';
-          this.btnEl.style.background = 'rgba(255, 59, 48, 0.1)';
-          this.btnEl.style.color = '#ff453a';
-          this.btnEl.style.border = '1px solid rgba(255, 59, 48, 0.2)';
-        } else {
-          this.btnEl.innerHTML = '<img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> Sign in with Google';
-          this.btnEl.style.background = '#fff';
-          this.btnEl.style.color = '#1f1f1f';
-          this.btnEl.style.border = 'none';
-        }
-      }
-      
-      // Main Page Profile Pic
-      this.renderProfilePic(isSignedIn, user);
-    },
-
-    renderProfilePic(isSignedIn, user) {
-        let picContainer = document.getElementById('user-profile-pic');
-
-        if (!picContainer) {
-            picContainer = document.createElement('div');
-            picContainer.id = 'user-profile-pic';
-            picContainer.style.cssText = 'position: fixed; top: 20px; left: 20px; z-index: 1000; display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.3); backdrop-filter: blur(10px); padding: 5px 15px 5px 5px; border-radius: 30px; border: 1px solid rgba(255,255,255,0.1); transition: all 0.3s; cursor: pointer;';
-            document.body.appendChild(picContainer);
-            
-            picContainer.addEventListener('mouseenter', () => picContainer.style.background = 'rgba(0,0,0,0.5)');
-            picContainer.addEventListener('mouseleave', () => picContainer.style.background = 'rgba(0,0,0,0.3)');
-            
-            picContainer.addEventListener('click', () => {
-                if (!this.accessToken) {
-                    this.handleAuthClick();
-                } else {
-                    if (settingsPanel) {
-                        settingsPanel.classList.add('open');
-                        const content = settingsPanel.querySelector('.settings-panel-content');
-                        if (content) content.scrollTop = content.scrollHeight;
-                    }
-                }
-            });
-        }
-        
-        if (isSignedIn && user) {
-            picContainer.innerHTML = `
-                <img src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer" style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);">
-                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">${escapeHtml(user.name)}</span>
-            `;
-        } else {
-            picContainer.innerHTML = `
-                <div style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center;">
-                    <i class="uil uil-user" style="font-size: 1.2rem; color: #fff;"></i>
-                </div>
-                <span style="font-size: 0.9rem; font-weight: 500; color: rgba(255,255,255,0.9);">Guest</span>
-            `;
-        }
-    },
-
-    scheduleSave() {
-      if (!this.accessToken || this.isRestoring) return;
-      clearTimeout(this.saveTimeout);
-      this.log('Local changes ready to upload');
-    },
-
-    async uploadNow() {
-      if (!this.accessToken) return alert('Sign in with Google first.');
-      if (!confirm('Upload this browser\'s dashboard to Google Drive?\n\nThis replaces the dashboard currently stored in the cloud.')) return;
-      this.setUploadState('busy', 'Preparing your dashboard…');
-      const uploaded = await this.saveToCloud();
-      this.setUploadState(uploaded ? 'success' : 'error', uploaded ? 'Upload complete' : 'Upload failed — try again');
-      if (uploaded) window.setTimeout(() => this.setUploadState('idle'), 3500);
-    },
-
-    async downloadNow() {
-      if (!this.accessToken) return alert('Sign in with Google first.');
-      if (!confirm('Download the dashboard from Google Drive?\n\nThis replaces the dashboard currently saved in this browser. Export a backup first if needed.')) return;
-      await this.syncFromCloud({ force: true });
-    },
-
-    async saveToCloud() {
-      try {
-        this.setUploadState('busy', 'Connecting to Google Drive…');
-        if (!this.saveFileId) {
-          const query = new URLSearchParams({
-            q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
-            spaces: 'appDataFolder',
-            fields: 'files(id,name)',
-          });
-          const lookupController = new AbortController();
-          const lookupTimeout = window.setTimeout(() => lookupController.abort(), 12_000);
-          let lookupResponse;
-          try {
-            lookupResponse = await fetch(`https://www.googleapis.com/drive/v3/files?${query}`, {
-              headers: { Authorization: `Bearer ${this.accessToken}` },
-              signal: lookupController.signal,
-            });
-          } finally {
-            window.clearTimeout(lookupTimeout);
-          }
-          const lookupResult = await lookupResponse.json();
-          if (!lookupResponse.ok) throw { result: lookupResult };
-          const existingFiles = lookupResult.files;
-          if (Array.isArray(existingFiles) && existingFiles.length > 0) {
-            this.saveFileId = existingFiles[0].id;
-          }
-        }
-        const timestamp = Date.now();
-        localStorage.setItem(LOCAL_META_KEYS.LAST_MODIFIED, String(timestamp));
-        const globalSettings = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
-        const classicSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
-        const widgetsSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
-        const classicApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
-        const classicSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
-        const widgetsApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
-        const widgetsSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
-        const widgetSettings = safeParseJson(localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
-        const widgetLayout = safeParseJson(localStorage.getItem(ONE_BUTTON_LAYOUT_KEY) || 'null', {});
-        const designs = loadDashboardDesigns();
-
-        const data = {
-          version: 2,
-          globalSettings,
-          modes: {
-            classic: {
-              settings: classicSettings,
-              apps: classicApps,
-              sites: classicSites,
-            },
-            widgets: {
-              settings: widgetsSettings,
-              apps: widgetsApps,
-              sites: widgetsSites,
-              widgetSettings,
-              widgetLayout,
-              responsiveLayout: localStorage.getItem('dashboard_classic_responsive_layout') === '1',
-            },
-          },
-          chatHistory: safeParseJson(localStorage.getItem('dashboard_chat_histories'), []),
-          designs,
-          timestamp,
-        };
-        
-        const fileContent = JSON.stringify(data);
-        const file = new Blob([fileContent], {type: 'application/json'});
-        const metadata = {
-          name: 'dashboard_save.json',
-          mimeType: 'application/json'
-        };
-
-        if (!this.saveFileId) {
-          metadata.parents = ['appDataFolder'];
-        }
-
-        const form = new FormData();
-        form.append('metadata', new Blob([JSON.stringify(metadata)], {type: 'application/json'}));
-        form.append('file', file);
-
-        const method = this.saveFileId ? 'PATCH' : 'POST';
-        const url = `https://www.googleapis.com/upload/drive/v3/files/${this.saveFileId || ''}?uploadType=multipart`;
-        this.setUploadState('busy', 'Uploading dashboard…');
-
-        const controller = new AbortController();
-        const uploadTimeout = window.setTimeout(() => controller.abort(), 30_000);
-
-        let response;
-        try {
-          response = await fetch(url, {
-            method: method,
-            headers: new Headers({ 'Authorization': 'Bearer ' + this.accessToken }),
-            body: form,
-            signal: controller.signal,
-          });
-        } finally {
-          window.clearTimeout(uploadTimeout);
-        }
-
-        const val = await response.json();
-        if (!response.ok) throw { result: val };
-
-        if (!this.saveFileId && val.id) this.saveFileId = val.id;
-        this.log('Upload complete');
-        return true;
-      } catch (e) {
-        console.error('Cloud Save Error:', e);
-        let msg = 'Save Failed';
-        if (e.result && e.result.error) {
-           msg = e.result.error.message || ('Error ' + e.result.error.code);
-        }
-        this.log(msg, true);
-        return false;
-      }
-    },
-
-    async syncFromCloud(options = {}) {
-      this.log('Checking Cloud...');
-      const force = !!options.force;
-      
-      if (this.syncBtnEl) {
-        const icon = this.syncBtnEl.querySelector('i');
-        if (icon) icon.classList.add('spinning');
-      }
-      
-      try {
-        if (!window.gapi?.client?.drive) await this.initGapiClient();
-        if (!window.gapi?.client?.drive) throw new Error('Google Drive is unavailable. Please try again when Google services have loaded.');
-        const response = await gapi.client.drive.files.list({
-          q: "name = 'dashboard_save.json' and 'appDataFolder' in parents",
-          spaces: 'appDataFolder',
-          fields: 'files(id, name)'
-        });
-        const files = response.result.files;
-        if (files && files.length > 0) {
-          this.saveFileId = files[0].id;
-          const fileRes = await gapi.client.drive.files.get({ fileId: this.saveFileId, alt: 'media' });
-          this.isRestoring = true;
-          
-          let data = fileRes.result;
-          // Handle case where result is a string (sometimes happens with alt=media)
-          if (typeof data === 'string') { try { data = JSON.parse(data); } catch(e){} }
-
-          const remoteTsRaw = data && typeof data === 'object' ? data.timestamp : null;
-          const remoteTs = Number(remoteTsRaw);
-          const localTs = Number(localStorage.getItem(LOCAL_META_KEYS.LAST_MODIFIED) || 0);
-          const remoteHasTs = Number.isFinite(remoteTs) && remoteTs > 0;
-          const localHasTs = Number.isFinite(localTs) && localTs > 0;
-
-          if (!force && remoteHasTs && localHasTs && localTs > remoteTs) {
-            this.isRestoring = false;
-            this.log('Local changes are newer; skipped cloud overwrite');
-            return;
-          }
-
-          applySettingsData(data);
-          this.isRestoring = false;
-          this.log(force ? 'Synced (forced)' : 'Synced successfully');
-        } else {
-          this.log('No cloud save found');
-        }
-      } catch (e) {
-        console.error('Cloud Load Error:', e);
-        let msg = e.message || 'Sync Error';
-        if (e.result && e.result.error) {
-            msg = e.result.error.message || ('Error ' + e.result.error.code);
-        }
-        this.log(msg, true);
-      } finally {
-        this.isRestoring = false;
-        if (this.syncBtnEl) {
-            const icon = this.syncBtnEl.querySelector('i');
-            if (icon) icon.classList.remove('spinning');
-        }
-      }
-    }
-  };
+    tokenExpiryTimer: null}, ["setUploadState","init","initGapiClient","initGsiClient","handleAuthClick","markAuthorizationExpired","scheduleAuthorizationExpiry","signOut","fetchUserInfo","log","updateUI","renderProfilePic","scheduleSave","uploadNow","downloadNow","saveToCloud","syncFromCloud"]);
 
   // ------------------------------
   // CLOCK & DATE
@@ -9129,7 +7404,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateAnalogClockWidgets(dateObj);
 
     if (timeUpdateTimer) clearTimeout(timeUpdateTimer);
-    timeUpdateTimer = setTimeout(updateTime, 1000);
+    if (!document.hidden) timeUpdateTimer = setTimeout(updateTime, 1010 - (Date.now() % 1000));
   }
 
   // ------------------------------
@@ -9166,7 +7441,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return new Promise((resolve) => {
       // JSONP workaround for CORS to allow running from file://
       const callbackName = 'google_suggest_' + Math.random().toString(36).slice(2);
-      
+
       const finish = (suggestions) => {
         clearTimeout(timeout);
         delete window[callbackName];
@@ -9247,7 +7522,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dismissSuggestions();
       return;
     }
-    
+
     if (e.key === "Enter") {
       e.preventDefault();
       if (suggestionIndex > -1 && items[suggestionIndex]) {
@@ -10413,648 +8688,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return { ok: true, degraded: false, error: null };
   }
 
-  function normalizeDesignMode(value) {
-    return normalizeDashboardMode(value || CONFIG.DEFAULT_SETTINGS.dashboardMode);
-  }
-
-  function getDesignModeBadge(design) {
-    return { text: 'Dashboard', className: 'design-badge--advanced' };
-  }
-
-  function escapeSvgText(value) {
-    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-
-  function svgToDataUrl(svg) {
-    const encoded = encodeURIComponent(String(svg || ''))
-      .replace(/%0A/g, '')
-      .replace(/%20/g, ' ')
-      .replace(/%3D/g, '=')
-      .replace(/%3A/g, ':')
-      .replace(/%2F/g, '/')
-      .replace(/%2C/g, ',')
-      .replace(/%3B/g, ';');
-    return `data:image/svg+xml;charset=utf-8,${encoded}`;
-  }
-
-  function getWidgetTypeForPreview(widgetId, widgetSettings = null) {
-    const id = String(widgetId || '').trim();
-    if (!id) return 'unknown';
-    try {
-      if (OneButtonEditor && typeof OneButtonEditor.getWidgetTypeById === 'function') {
-        const t = String(OneButtonEditor.getWidgetTypeById(id) || '').trim();
-        if (t) return t;
-      }
-    } catch (e) { /* ignore */ }
-
-    if (id.startsWith('app-')) return 'app';
-    if (id.includes('weather')) return 'weather';
-    if (id.includes('calendar')) return 'calendar';
-    if (id.includes('search')) return 'search';
-    if (id.includes('ai')) return 'ai';
-    if (id.includes('notes')) return 'notes';
-    if (id.includes('todo')) return 'todo';
-    if (id.includes('timer')) return 'timer';
-    if (id.includes('countdown')) return 'countdown';
-    if (id.includes('calc')) return 'calculator';
-    if (id.includes('analog')) return 'analog';
-    if (id.includes('date')) return 'date';
-    if (id.includes('time')) return 'time';
-
-    const view = String(widgetSettings?.view || '').toLowerCase();
-    if (view === 'forecast' || view === 'hourly' || view === 'summary') return 'weather';
-
-    return 'unknown';
-  }
-
-  function buildDesignPreviewDataUrl(design) {
-    const W = 320;
-    const H = 180;
-    const pad = 14;
-
-    const mode = normalizeDesignMode(design?.data?.settings?.dashboardMode);
-    const widgetLayout = design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object' ? design.data.widgetLayout : null;
-    const widgetSettingsById = design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object' ? design.data.widgetSettings : {};
-    const apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
-    const sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
-
-    const bg = '#0b0b0f';
-    const grid = 'rgba(255,255,255,0.06)';
-    const border = 'rgba(255,255,255,0.14)';
-    const text = 'rgba(255,255,255,0.86)';
-    const sub = 'rgba(255,255,255,0.58)';
-
-    const designBrand = String(design?.data?.settings?.brandColor || currentSettings.brandColor || '#5e81ff').trim() || '#5e81ff';
-    const brand = (alpha) => cssColorToRgba(designBrand, alpha);
-
-    const typeColor = (type) => {
-      switch (type) {
-        case 'search': return brand(0.5);
-        case 'weather': return 'rgba(77,208,225,0.50)';
-        case 'time':
-        case 'date':
-        case 'analog': return 'rgba(186,104,200,0.50)';
-        case 'notes':
-        case 'todo': return 'rgba(129,199,132,0.50)';
-        case 'calendar': return 'rgba(229,115,115,0.50)';
-        case 'ai': return 'rgba(255,183,77,0.50)';
-        case 'app': return 'rgba(255,255,255,0.22)';
-        default: return 'rgba(255,255,255,0.16)';
-      }
-    };
-
-    let shapes = '';
-    let info = '';
-
-    if (mode !== 'classic' && widgetLayout && Object.keys(widgetLayout).length > 0) {
-      const meta = design?.data?.widgetLayoutMeta || {};
-      const stride = Number(meta?.stridePx) || 120;
-      const gap = Number(meta?.gapPx) || 12;
-      const sizePx = (units) => (Math.max(1, Number(units) || 1) * stride) - gap;
-
-      const items = Object.entries(widgetLayout)
-        .map(([id, layout]) => ({
-          id,
-          x: Number(layout?.x) || 0,
-          y: Number(layout?.y) || 0,
-          w: Math.max(1, Number(layout?.w) || 1),
-          h: Math.max(1, Number(layout?.h) || 1),
-        }))
-        .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
-
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      items.forEach((item) => {
-        const ww = sizePx(item.w);
-        const hh = sizePx(item.h);
-        minX = Math.min(minX, item.x);
-        minY = Math.min(minY, item.y);
-        maxX = Math.max(maxX, item.x + ww);
-        maxY = Math.max(maxY, item.y + hh);
-      });
-
-      const contentW = Math.max(1, maxX - minX);
-      const contentH = Math.max(1, maxY - minY);
-      const scale = Math.min((W - pad * 2) / contentW, (H - pad * 2) / contentH, 1.4);
-
-      items.forEach((item) => {
-        const ww = sizePx(item.w);
-        const hh = sizePx(item.h);
-        const x = pad + (item.x - minX) * scale;
-        const y = pad + (item.y - minY) * scale;
-        const w = Math.max(8, ww * scale);
-        const h = Math.max(8, hh * scale);
-        const r = Math.max(6, Math.min(16, Math.round(Math.min(w, h) * 0.09)));
-        const type = getWidgetTypeForPreview(item.id, widgetSettingsById?.[item.id]);
-        const fill = typeColor(type);
-        shapes += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${r}" fill="${fill}" stroke="${border}" stroke-width="1"/>`;
-      });
-
-      info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Widgets: ${items.length}</text>`;
-    } else {
-      if (mode === 'classic') {
-        // Classic mode preview: show a search bar + a 4x2 grid of app tiles (closer to the real classic dashboard).
-        const cols = 4;
-        const rows = 2;
-        const maxTiles = cols * rows;
-        const count = Math.min(maxTiles, Math.max(0, apps.length));
-        const showTiles = Math.max(4, Math.min(maxTiles, count || maxTiles));
-
-        const innerW = W - pad * 2;
-        const searchH = 24;
-        const searchY = pad + 30;
-        shapes += `<rect x="${pad}" y="${searchY}" width="${innerW}" height="${searchH}" rx="12" fill="rgba(255,255,255,0.06)" stroke="${border}" stroke-width="1"/>`;
-        shapes += `<circle cx="${pad + 14}" cy="${searchY + searchH / 2}" r="6" fill="${brand(0.55)}"/>`;
-        shapes += `<rect x="${pad + 26}" y="${searchY + 8}" width="${Math.max(40, innerW * 0.48)}" height="8" rx="4" fill="rgba(255,255,255,0.14)"/>`;
-
-        const gap = 8;
-        const gridTop = searchY + searchH + 16;
-        const footerReserve = 26;
-        const gridBottom = H - footerReserve;
-        const gridAvailH = Math.max(1, gridBottom - gridTop);
-        const tileW = Math.floor((innerW - gap * (cols - 1)) / cols);
-        const tileHFromWidth = Math.floor(tileW * 0.86);
-        const tileHFromHeight = Math.floor((gridAvailH - gap * (rows - 1)) / rows);
-        const tileH = Math.max(22, Math.min(tileHFromWidth, tileHFromHeight));
-        const r = Math.max(10, Math.min(16, Math.round(Math.min(tileW, tileH) * 0.16)));
-
-        for (let i = 0; i < showTiles; i += 1) {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const x = pad + col * (tileW + gap);
-          const y = gridTop + row * (tileH + gap);
-          shapes += `<rect x="${x}" y="${y}" width="${tileW}" height="${tileH}" rx="${r}" fill="rgba(255,255,255,0.08)" stroke="${border}" stroke-width="1"/>`;
-
-          const iconR = Math.max(6, Math.min(10, Math.round(Math.min(tileW, tileH) * 0.22)));
-          const iconCx = x + (tileW / 2);
-          const iconCy = y + Math.max(iconR + 7, Math.round(tileH * 0.42));
-          shapes += `<circle cx="${iconCx.toFixed(2)}" cy="${iconCy.toFixed(2)}" r="${iconR}" fill="${brand(0.55)}"/>`;
-
-          const lineW = Math.max(18, Math.round(tileW * 0.62));
-          const lineH = 5;
-          const lineX = x + (tileW - lineW) / 2;
-          const lineY = y + tileH - 10;
-          shapes += `<rect x="${lineX.toFixed(2)}" y="${lineY.toFixed(2)}" width="${lineW}" height="${lineH}" rx="2.5" fill="rgba(255,255,255,0.14)"/>`;
-        }
-
-        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
-      } else {
-        const tiles = Math.min(12, apps.length || 8);
-        const cols = 6;
-        const tile = 22;
-        const gap = 8;
-        const startX = pad;
-        const startY = pad + 18;
-
-        for (let i = 0; i < tiles; i += 1) {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const x = startX + col * (tile + gap);
-          const y = startY + row * (tile + gap);
-          const label = String(apps[i]?.name || '').trim().slice(0, 1).toUpperCase() || '';
-          shapes += `<rect x="${x}" y="${y}" width="${tile}" height="${tile}" rx="7" fill="rgba(255,255,255,0.10)" stroke="${border}" stroke-width="1"/>`;
-          if (label) {
-            shapes += `<text x="${x + tile / 2}" y="${y + tile / 2 + 4}" fill="${text}" font-size="12" font-weight="700" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${escapeSvgText(label)}</text>`;
-          }
-        }
-
-        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
-      }
-    }
-
-    const badge = getDesignModeBadge(design);
-    const badgeFill = badge.text === 'Advanced' ? brand(0.22) : 'rgba(255,255,255,0.12)';
-    const badgeStroke = badge.text === 'Advanced' ? brand(0.42) : 'rgba(255,255,255,0.16)';
-
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-        <defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="${bg}"/>
-            <stop offset="1" stop-color="#111118"/>
-          </linearGradient>
-        </defs>
-        <rect width="${W}" height="${H}" rx="18" fill="url(#bg)"/>
-        <rect x="${pad - 1}" y="${pad - 1}" width="${W - (pad - 1) * 2}" height="${H - (pad - 1) * 2}" rx="16" fill="none" stroke="${grid}" stroke-width="1"/>
-        <g transform="translate(${W - pad - 24}, ${pad})">
-          <rect width="24" height="22" rx="11" fill="${badgeFill}" stroke="${badgeStroke}" stroke-width="1"/>
-        </g>
-        ${shapes}
-      </svg>
-    `;
-
-    return svgToDataUrl(svg);
-  }
-
-  function buildDesignSnapshot({ includeLinks = true, includeWidgets = true } = {}) {
-    const nowIso = new Date().toISOString();
-    const settingsSnapshot = { ...currentSettings };
-    // Never store sensitive keys or large libraries inside a design snapshot.
-    delete settingsSnapshot.geminiApiKey;
-    delete settingsSnapshot.customBackgrounds;
-
-    const data = {
-      settings: settingsSnapshot,
-    };
-
-    if (includeLinks) {
-      data.apps = Array.isArray(APPS) ? APPS.map((app) => ({ ...app })) : [];
-      data.sites = Array.isArray(SITES) ? SITES.map((site) => ({ ...site })) : [];
-    }
-
-    if (includeWidgets) {
-      data.widgetSettings = OneButtonEditor?.widgetSettingsById ? JSON.parse(JSON.stringify(OneButtonEditor.widgetSettingsById)) : {};
-      data.widgetLayout = OneButtonEditor?.layoutById ? JSON.parse(JSON.stringify(OneButtonEditor.layoutById)) : {};
-      data.responsiveLayout = localStorage.getItem('dashboard_classic_responsive_layout') === '1';
-      data.widgetLayoutMeta = OneButtonEditor
-        ? { stridePx: Number(OneButtonEditor.snapStridePx) || 0, gapPx: Number(OneButtonEditor.snapGapPx) || 0 }
-        : { stridePx: 0, gapPx: 0 };
-    }
-
-    return {
-      id: `design-${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 8)}`,
-      name: '',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      includes: { links: !!includeLinks, widgets: !!includeWidgets },
-      data,
-      preview: '',
-    };
-  }
-
-  function renderDesignsUI() {
-    if (!(designsListEl instanceof HTMLElement)) return;
-
-    const designs = loadDashboardDesigns()
-      .slice()
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-
-    if (designs.length === 0) {
-      designsListEl.innerHTML = `<div class="design-empty">No designs yet. Save your current dashboard as a design above.</div>`;
-      return;
-    }
-
-    const formatUpdated = (iso) => {
-      const d = iso ? new Date(iso) : null;
-      if (!(d instanceof Date) || Number.isNaN(d.getTime())) return 'Saved';
-      return `Saved ${d.toLocaleString()}`;
-    };
-
-    designsListEl.innerHTML = '';
-    designs.forEach((design) => {
-      const row = document.createElement('div');
-      row.className = 'design-item';
-      row.dataset.designId = design.id;
-
-      const left = document.createElement('div');
-      left.className = 'design-item-left';
-      const badge = getDesignModeBadge(design);
-      const includesLinks = design?.includes?.links !== false;
-      const includesWidgets = design?.includes?.widgets !== false;
-      const includesLabel = [
-        includesLinks ? 'Links' : null,
-        includesWidgets ? 'Widgets' : null,
-      ].filter(Boolean).join(' + ') || 'Settings only';
-      const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
-      left.innerHTML = `
-        <div class="design-preview" aria-hidden="true">
-          <img src="${escapeHtml(previewUrl)}" alt="">
-        </div>
-        <div class="design-item-text">
-          <div class="design-item-top">
-            <div class="design-item-name">${escapeHtml(design.name || 'Untitled')}</div>
-            <span class="design-badge ${badge.className}">${badge.text}</span>
-          </div>
-          <div class="design-item-meta">${formatUpdated(design.updatedAt)} • ${includesLabel}</div>
-        </div>
-      `;
-
-      const actions = document.createElement('div');
-      actions.className = 'design-item-actions';
-
-      const applyBtn = document.createElement('button');
-      applyBtn.type = 'button';
-      applyBtn.className = 'settings-btn';
-      applyBtn.innerHTML = '<i class="uil uil-check"></i> Apply';
-
-      const renameBtn = document.createElement('button');
-      renameBtn.type = 'button';
-      renameBtn.className = 'settings-btn';
-      renameBtn.innerHTML = '<i class="uil uil-edit"></i>';
-      renameBtn.title = 'Rename';
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.className = 'settings-btn danger-btn';
-      deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
-      deleteBtn.title = 'Delete';
-
-      actions.appendChild(applyBtn);
-      actions.appendChild(renameBtn);
-      actions.appendChild(deleteBtn);
-
-      row.appendChild(left);
-      row.appendChild(actions);
-      designsListEl.appendChild(row);
-
-      applyBtn.addEventListener('click', () => {
-        const sourceMode = normalizeDashboardMode(design?.data?.settings?.dashboardMode || 'widgets');
-        const nextMode = 'widgets';
-        const needsReload = false;
-        const includesLinks = design?.includes?.links !== false;
-        const includesWidgets = design?.includes?.widgets !== false;
-
-        const confirmParts = [
-          `Apply design "${design.name}"?`,
-          includesLinks ? 'Dashboard shortcuts will be replaced.' : null,
-          includesWidgets && sourceMode === 'widgets' ? 'Widget settings and layout will be replaced.' : null,
-          sourceMode === 'classic' ? 'This older Classic design will be converted into editable widgets.' : null,
-        ].filter(Boolean);
-        if (!confirm(confirmParts.join('\n'))) return;
-
-        const globalExisting = loadStoredSettings(STORAGE_KEYS.GLOBAL_SETTINGS);
-        const classicExistingSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.classic);
-        const widgetsExistingSettings = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS.widgets);
-        const classicExistingApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.classic) || 'null', []);
-        const classicExistingSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.classic) || 'null', []);
-        const widgetsExistingApps = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_APPS.widgets) || 'null', []);
-        const widgetsExistingSites = safeParseJson(localStorage.getItem(STORAGE_KEYS.MODE_SITES.widgets) || 'null', []);
-        const existingWidgetSettings = safeParseJson(localStorage.getItem(ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
-        const existingWidgetLayout = safeParseJson(localStorage.getItem(ONE_BUTTON_LAYOUT_KEY) || 'null', {});
-
-        const designSettings = (design?.data?.settings && typeof design.data.settings === 'object') ? design.data.settings : {};
-        const globalNext = { ...globalExisting };
-        const designModeSettings = {};
-        Object.entries(designSettings).forEach(([key, value]) => {
-          if (GLOBAL_SETTING_KEYS.has(key)) globalNext[key] = value;
-          else designModeSettings[key] = value;
-        });
-        globalNext.dashboardMode = nextMode;
-
-        const modesNext = {
-          classic: {
-            settings: classicExistingSettings,
-            apps: classicExistingApps,
-            sites: classicExistingSites,
-          },
-          widgets: {
-            settings: widgetsExistingSettings,
-            apps: widgetsExistingApps,
-            sites: widgetsExistingSites,
-            widgetSettings: existingWidgetSettings,
-            widgetLayout: existingWidgetLayout,
-            responsiveLayout: localStorage.getItem('dashboard_classic_responsive_layout') === '1',
-          },
-        };
-
-        modesNext.widgets.settings = { ...widgetsExistingSettings, ...designModeSettings };
-        if (includesLinks) {
-          const designApps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
-          const designSites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
-          modesNext.widgets.apps = convertSitesToWidgetApps(designApps, designSites);
-          modesNext.widgets.sites = designSites;
-        }
-        if (includesWidgets && sourceMode === 'widgets') {
-            modesNext.widgets.widgetSettings = (design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object') ? design.data.widgetSettings : {};
-            modesNext.widgets.widgetLayout = (design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object') ? design.data.widgetLayout : {};
-            modesNext.widgets.responsiveLayout = design.data.responsiveLayout === true;
-        } else if (sourceMode === 'classic') {
-          modesNext.widgets.widgetSettings = {};
-          modesNext.widgets.widgetLayout = {};
-        }
-
-        applySettingsData({ version: 2, globalSettings: globalNext, modes: modesNext });
-        if (needsReload) location.reload();
-      });
-
-      renameBtn.addEventListener('click', () => {
-        const nextName = prompt('Rename design:', String(design.name || ''));
-        if (nextName == null) return;
-        const trimmed = String(nextName).trim();
-        if (!trimmed) return;
-        const list = loadDashboardDesigns();
-        const idx = list.findIndex((d) => d.id === design.id);
-        if (idx < 0) return;
-        list[idx] = { ...list[idx], name: trimmed, updatedAt: new Date().toISOString() };
-        saveDashboardDesigns(list);
-        renderDesignsUI();
-      });
-
-      deleteBtn.addEventListener('click', () => {
-        if (!confirm(`Delete design "${design.name}"?`)) return;
-        const list = loadDashboardDesigns().filter((d) => d.id !== design.id);
-        saveDashboardDesigns(list);
-        renderDesignsUI();
-      });
-    });
-  }
-
-  function downloadJson(filename, payload) {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
-    const downloadAnchorNode = document.createElement('a');
-    downloadAnchorNode.setAttribute("href", dataStr);
-    downloadAnchorNode.setAttribute("download", filename);
-    document.body.appendChild(downloadAnchorNode);
-    downloadAnchorNode.click();
-    downloadAnchorNode.remove();
-  }
-
-  function exportDesignsOnly(designs) {
-    const list = Array.isArray(designs) ? designs : loadDashboardDesigns();
-    const payload = {
-      version: 1,
-      designs: sanitizeDashboardDesignList(list),
-      timestamp: Date.now(),
-    };
-    downloadJson("dashboard_designs.json", payload);
-  }
-
-  function ensureDesignExportModal() {
-    if (document.getElementById('design-export-modal')) return;
-
-    const modal = document.createElement('div');
-    modal.id = 'design-export-modal';
-    modal.setAttribute('aria-hidden', 'true');
-    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2100;';
-
-    modal.innerHTML = `
-      <div style="width:min(760px, 94vw); max-height:min(78vh, 640px); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden; display:flex; flex-direction:column;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 16px 12px; border-bottom:1px solid rgba(255,255,255,0.08);">
-          <div style="min-width:0;">
-            <div style="font-weight:800; font-size:1.05rem; letter-spacing:0.2px; color:#fff;">Export Designs</div>
-            <div style="opacity:0.7; font-size:0.85rem; margin-top:4px; color:#fff;">Choose which designs to export.</div>
-          </div>
-          <button type="button" id="design-export-close" class="settings-icon-btn" aria-label="Close export dialog"><i class="uil uil-times"></i></button>
-        </div>
-
-        <div style="padding:14px 16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.08);">
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <button type="button" id="design-export-select-all" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;"><i class="uil uil-check-square" aria-hidden="true"></i> Select all</button>
-            <button type="button" id="design-export-select-none" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;"><i class="uil uil-square" aria-hidden="true"></i> Select none</button>
-          </div>
-          <div style="opacity:0.7; font-size:0.85rem; color:#fff;"><span id="design-export-count">0</span> selected</div>
-        </div>
-
-        <div id="design-export-list" style="padding:12px 16px; overflow:auto; display:grid; gap:10px;"></div>
-
-        <div style="padding:14px 16px; display:flex; gap:10px; justify-content:flex-end; border-top:1px solid rgba(255,255,255,0.08);">
-          <button type="button" id="design-export-cancel" class="settings-btn">Cancel</button>
-          <button type="button" id="design-export-go" class="settings-btn"><i class="uil uil-export" aria-hidden="true"></i> Export selected</button>
-        </div>
-      </div>
-    `;
-
-    modal.addEventListener('click', (event) => {
-      if (event.target === modal) {
-        modal.style.display = 'none';
-        modal.setAttribute('aria-hidden', 'true');
-      }
-    });
-
-    document.body.appendChild(modal);
-  }
-
-  function openDesignExportModal() {
-    ensureDesignExportModal();
-    const modal = document.getElementById('design-export-modal');
-    if (!(modal instanceof HTMLElement)) return;
-
-    const listEl = modal.querySelector('#design-export-list');
-    const countEl = modal.querySelector('#design-export-count');
-    if (!(listEl instanceof HTMLElement) || !(countEl instanceof HTMLElement)) return;
-
-    const designs = loadDashboardDesigns()
-      .slice()
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-
-    listEl.innerHTML = '';
-    if (designs.length === 0) {
-      listEl.innerHTML = '<div style="padding:10px 12px; border-radius:12px; border:1px dashed rgba(255,255,255,0.18); color:rgba(255,255,255,0.70); background:rgba(255,255,255,0.04);">No designs to export yet.</div>';
-    } else {
-      designs.forEach((design) => {
-        const row = document.createElement('label');
-        row.style.cssText = 'display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:14px; border:1px solid rgba(255,255,255,0.10); background:rgba(255,255,255,0.03); cursor:pointer;';
-
-        const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
-        row.innerHTML = `
-          <input type="checkbox" data-design-export-check="${escapeSvgText(design.id)}" checked style="width:18px; height:18px; accent-color: var(--brand-color);">
-          <div style="width:96px; height:54px; border-radius:12px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); background:rgba(0,0,0,0.25); flex:0 0 auto;">
-            <img src="${escapeHtml(previewUrl)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;">
-          </div>
-          <div style="min-width:0; display:flex; flex-direction:column; gap:4px;">
-            <div style="font-weight:800; color:#fff; font-size:0.98rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(design.name || 'Untitled')}</div>
-            <div style="opacity:0.65; color:#fff; font-size:0.82rem;">${getDesignModeBadge(design).text} design</div>
-          </div>
-        `;
-        listEl.appendChild(row);
-      });
-    }
-
-    const updateCount = () => {
-      const checks = Array.from(modal.querySelectorAll('input[type=\"checkbox\"][data-design-export-check]'));
-      const selected = checks.filter((c) => c instanceof HTMLInputElement && c.checked).length;
-      countEl.textContent = String(selected);
-    };
-
-    modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
-      el.addEventListener('change', updateCount);
-    });
-
-    const close = () => {
-      modal.style.display = 'none';
-      modal.setAttribute('aria-hidden', 'true');
-    };
-
-    const closeBtn = modal.querySelector('#design-export-close');
-    const cancelBtn = modal.querySelector('#design-export-cancel');
-    const goBtn = modal.querySelector('#design-export-go');
-    const allBtn = modal.querySelector('#design-export-select-all');
-    const noneBtn = modal.querySelector('#design-export-select-none');
-
-    if (closeBtn instanceof HTMLButtonElement) closeBtn.onclick = close;
-    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.onclick = close;
-
-    if (allBtn instanceof HTMLButtonElement) {
-      allBtn.onclick = () => {
-        modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
-          if (el instanceof HTMLInputElement) el.checked = true;
-        });
-        updateCount();
-      };
-    }
-    if (noneBtn instanceof HTMLButtonElement) {
-      noneBtn.onclick = () => {
-        modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
-          if (el instanceof HTMLInputElement) el.checked = false;
-        });
-        updateCount();
-      };
-    }
-
-    if (goBtn instanceof HTMLButtonElement) {
-      goBtn.onclick = () => {
-        const selectedIds = new Set(
-          Array.from(modal.querySelectorAll('input[type="checkbox"][data-design-export-check]'))
-            .filter((el) => el instanceof HTMLInputElement && el.checked)
-            .map((el) => String(el.dataset.designExportCheck || '').trim())
-            .filter(Boolean)
-        );
-
-        const selectedDesigns = designs.filter((d) => selectedIds.has(String(d.id)));
-        if (selectedDesigns.length === 0) {
-          alert('Select at least one design to export.');
-          return;
-        }
-        exportDesignsOnly(selectedDesigns);
-        close();
-      };
-    }
-
-    updateCount();
-    modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
-  }
-
-  function importDesignsOnly(event) {
-    const file = event?.target?.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const imported = JSON.parse(e.target.result);
-        const incoming = Array.isArray(imported) ? imported : (Array.isArray(imported?.designs) ? imported.designs : null);
-        if (!Array.isArray(incoming)) {
-          alert('Invalid designs file.');
-          return;
-        }
-
-        const existing = loadDashboardDesigns();
-        const byId = new Map(existing.map((d) => [String(d.id), d]));
-        const sanitizedIncoming = sanitizeDashboardDesignList(incoming);
-        sanitizedIncoming.forEach((d) => {
-          byId.set(String(d.id), d);
-        });
-        const merged = Array.from(byId.values())
-          .slice()
-          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-          .slice(0, 25);
-
-        saveDashboardDesigns(merged);
-        if (settingsPanel?.classList?.contains('open')) {
-          renderDesignsUI();
-        }
-        alert(`Imported ${sanitizedIncoming.length} design(s).`);
-      } catch (err) {
-        alert('Invalid designs file.');
-      } finally {
-        event.target.value = '';
-      }
-    };
-    reader.readAsText(file);
-  }
-
   function updateSettingsBatch(patch, { save = true } = {}) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return;
 
@@ -11077,825 +8710,30 @@ document.addEventListener('DOMContentLoaded', () => {
     if (save) saveAllSettings();
   }
 
-  function initSettingsSearchUI() {
-    if (!(settingsPanel instanceof HTMLElement)) return;
-    if (!(settingsSearchInput instanceof HTMLInputElement)) return;
-    if (settingsSearchInput.dataset.bound === 'true') return;
-
-    const searchWrapper = settingsSearchInput.closest('.settings-search');
-
-    const applyQuery = (query) => {
-      const q = String(query || '').trim().toLowerCase();
-      const sections = Array.from(settingsPanel.querySelectorAll('.settings-section'));
-
-      let visibleCount = 0;
-      sections.forEach((section) => {
-        const haystack = String(section.textContent || '').toLowerCase();
-        const match = !q || haystack.includes(q);
-        section.classList.toggle('settings-section-hidden', !match);
-        if (match) visibleCount += 1;
-      });
-
-      const navItems = Array.from(settingsPanel.querySelectorAll('.settings-nav-item[data-settings-target]'));
-      navItems.forEach((btn) => {
-        const target = String(btn.dataset.settingsTarget || '').trim();
-        const section = target ? document.getElementById(target) : null;
-        const isDisplayed = section instanceof HTMLElement
-          && section.offsetParent !== null
-          && section.getClientRects().length > 0;
-        const hidden = !isDisplayed || (section ? section.classList.contains('settings-section-hidden') : false);
-        btn.hidden = hidden === true;
-      });
-
-      if (searchWrapper instanceof HTMLElement) {
-        searchWrapper.dataset.hasQuery = q ? 'true' : 'false';
+  // Keep wallpaper browsing out of startup's network queue. The full-size URL
+  // stays on the card for selection; only its preview is resized.
+  const setSettingsPreview = (thumb, background) => {
+    let preview = background;
+    try {
+      const url = new URL(background);
+      if (url.hostname === 'images.unsplash.com') {
+        url.searchParams.set('w', '360');
+        url.searchParams.set('q', '60');
+        preview = url.href;
       }
-      if (settingsSearchEmpty instanceof HTMLElement) {
-        settingsSearchEmpty.hidden = !q || visibleCount > 0;
-      }
-    };
-
-    const clear = ({ focus = true } = {}) => {
-      settingsSearchInput.value = '';
-      applyQuery('');
-      if (focus) settingsSearchInput.focus();
-    };
-
-    settingsSearchInput.addEventListener('input', (e) => applyQuery(e.target.value));
-    if (settingsSearchClearBtn instanceof HTMLButtonElement) {
-      settingsSearchClearBtn.addEventListener('click', () => clear({ focus: true }));
-    }
-
-    // Initialize state
-    applyQuery(settingsSearchInput.value);
-
-    settingsSearchApplyQuery = applyQuery;
-    settingsSearchClearQuery = clear;
-    settingsSearchInput.dataset.bound = 'true';
-  }
-
-  function initSettingsNavUI() {
-    if (!(settingsNav instanceof HTMLElement)) return;
-    if (settingsNav.dataset.bound === 'true') return;
-    if (!(settingsPanelContent instanceof HTMLElement)) return;
-
-    const navItems = Array.from(settingsNav.querySelectorAll('.settings-nav-item[data-settings-target]'));
-    const navTargetIds = new Set(navItems.map((btn) => String(btn.dataset.settingsTarget || '').trim()).filter(Boolean));
-    const headerEl = settingsPanelContent.querySelector('.settings-panel-header');
-    let navSelectionLockUntil = 0;
-
-    const setActive = (activeId) => {
-      navItems.forEach((btn) => {
-        const isActive = String(btn.dataset.settingsTarget || '') === activeId;
-        btn.classList.toggle('is-active', isActive);
-        if (isActive) btn.setAttribute('aria-current', 'true');
-        else btn.removeAttribute('aria-current');
-      });
-    };
-
-    const scrollToSection = (sectionId) => {
-      const section = document.getElementById(sectionId);
-      if (!(section instanceof HTMLElement)) return;
-
-      // Account for the sticky header so the section title doesn't end up hidden underneath it.
-      const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
-      const sectionRect = section.getBoundingClientRect();
-      const containerRect = settingsPanelContent.getBoundingClientRect();
-      const absoluteTop = sectionRect.top - containerRect.top + settingsPanelContent.scrollTop;
-      const targetTop = Math.max(0, absoluteTop - headerHeight - 14);
-
-      settingsPanelContent.scrollTo({ top: targetTop, behavior: 'smooth' });
-      setActive(sectionId);
-    };
-
-    navItems.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const sectionId = String(btn.dataset.settingsTarget || '').trim();
-        if (!sectionId) return;
-        // Smooth scrolling near the bottom may be clamped before a short
-        // section reaches the marker. Keep the user's chosen item active
-        // until that programmatic scroll has settled.
-        navSelectionLockUntil = Date.now() + 900;
-        scrollToSection(sectionId);
-      });
-    });
-
-    let ticking = false;
-    const updateActiveFromScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        if (Date.now() < navSelectionLockUntil) return;
-        const visibleSections = Array.from(settingsPanel.querySelectorAll('.settings-section')).filter(
-          (el) => el instanceof HTMLElement
-            && navTargetIds.has(String(el.id || '').trim())
-            && !el.classList.contains('settings-section-hidden')
-            && el.offsetParent !== null
-            && el.getClientRects().length > 0
-        );
-        if (visibleSections.length === 0) return;
-
-        // The final section often cannot scroll far enough for its heading to
-        // cross the normal marker. At the true bottom, explicitly select it.
-        const remainingScroll = settingsPanelContent.scrollHeight
-          - settingsPanelContent.clientHeight
-          - settingsPanelContent.scrollTop;
-        if (remainingScroll <= 3) {
-          const finalSection = visibleSections[visibleSections.length - 1];
-          if (finalSection?.id) setActive(finalSection.id);
-          return;
-        }
-
-        // Pick the last section whose top is above the container's scroll marker.
-        const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
-        const containerRect = settingsPanelContent.getBoundingClientRect();
-        const scrollTop = settingsPanelContent.scrollTop;
-        const marker = scrollTop + headerHeight + 28;
-
-        let current = visibleSections[0];
-        visibleSections.forEach((section) => {
-          const rect = section.getBoundingClientRect();
-          const absoluteTop = rect.top - containerRect.top + scrollTop;
-          if (absoluteTop <= marker) current = section;
-        });
-        if (current?.id) setActive(current.id);
-      });
-    };
-
-    settingsPanelContent.addEventListener('scroll', updateActiveFromScroll, { passive: true });
-    window.addEventListener('resize', updateActiveFromScroll, { passive: true });
-
-    settingsNav.dataset.bound = 'true';
-    updateActiveFromScroll();
-  }
-
-  function setupSettings() {
-    // Populate static options
-    CONFIG.COLOR_OPTIONS.forEach(color => {
-      if (!colorOptionsContainer) return;
-      const swatch = document.createElement('div');
-      swatch.className = 'color-option';
-      swatch.style.backgroundColor = color;
-      swatch.dataset.color = color;
-      swatch.addEventListener('click', () => updateSetting('brandColor', color));
-      colorOptionsContainer.appendChild(swatch);
-    });
-
-    // Add Custom Color Picker
-    if (colorOptionsContainer) {
-      const customPicker = document.createElement('div');
-      customPicker.className = 'color-option';
-      customPicker.style.background = 'rgba(255,255,255,0.1)';
-      customPicker.style.display = 'flex';
-      customPicker.style.alignItems = 'center';
-      customPicker.style.justifyContent = 'center';
-      customPicker.innerHTML = '<i class="uil uil-palette" style="font-size: 1.8rem;"></i>';
-      customPicker.style.position = 'relative';
-      customPicker.title = 'Custom Color';
-      
-      const colorInput = document.createElement('input');
-      colorInput.type = 'color';
-      colorInput.style.cssText = 'opacity: 0; position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: pointer;';
-      colorInput.value = currentSettings.brandColor;
-      colorInput.addEventListener('input', (e) => updateSetting('brandColor', e.target.value));
-      
-      customPicker.appendChild(colorInput);
-      colorOptionsContainer.appendChild(customPicker);
-    }
-
-    const initialBgCount = 11;
-    DEFAULTS.BACKGROUND_IMAGES.forEach((bg, index) => {
-      if (!backgroundOptionsContainer) return;
-      const thumb = document.createElement('div');
-      thumb.className = 'background-option';
-      thumb.style.backgroundImage = `url(${bg})`;
-      thumb.dataset.bg = bg;
-      thumb.addEventListener('click', () => {
-        updateSetting('bgMode', 'static');
-        updateSetting('background', bg);
-      });
-      
-      if (index >= initialBgCount) {
-        thumb.style.display = 'none';
-        thumb.classList.add('hidden-bg-option');
-      }
-      
-      backgroundOptionsContainer.appendChild(thumb);
-    });
-
-    if (DEFAULTS.BACKGROUND_IMAGES.length > initialBgCount) {
-      const expandBtn = document.createElement('button');
-      expandBtn.id = 'bg-expand-btn';
-      expandBtn.innerHTML = `<i class="uil uil-angle-down"></i> Show ${DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
-      expandBtn.style.cssText = 'grid-column: 1 / -1; padding: 12px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 8px; cursor: pointer; margin-top: 10px; font-size: 0.9rem; transition: all 0.2s;';
-      expandBtn.addEventListener('mouseenter', () => expandBtn.style.background = 'rgba(255,255,255,0.15)');
-      expandBtn.addEventListener('mouseleave', () => expandBtn.style.background = 'rgba(255,255,255,0.08)');
-      
-      let isExpanded = false;
-      expandBtn.addEventListener('click', () => {
-        isExpanded = !isExpanded;
-        expandBtn.innerHTML = isExpanded 
-          ? `<i class="uil uil-angle-up"></i> Show Less` 
-          : `<i class="uil uil-angle-down"></i> Show ${DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
-
-        document.querySelectorAll('.hidden-bg-option').forEach(el => {
-          el.style.display = isExpanded ? '' : 'none';
-          if (isExpanded) el.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-        });
-      });
-      backgroundOptionsContainer.appendChild(expandBtn);
-    }
-
-    // Add the special shuffle card
-    if (backgroundOptionsContainer) {
-      const shuffleCard = document.createElement('div');
-      shuffleCard.className = 'background-option shuffle-card';
-      shuffleCard.dataset.bg = 'shuffle';
-      shuffleCard.title = 'Shuffle Background on Refresh';
-      shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
-      shuffleCard.addEventListener('click', () => {
-        updateSetting('bgMode', 'shuffle');
-        updateSetting('background', 'shuffle');
-        setRandomBackgroundImage();
-      });
-      backgroundOptionsContainer.prepend(shuffleCard);
-    }
-
-    initSettingsSearchUI();
-    initSettingsNavUI();
-
-    if (exportDesignsBtn instanceof HTMLButtonElement && exportDesignsBtn.dataset.bound !== 'true') {
-      exportDesignsBtn.addEventListener('click', openDesignExportModal);
-      exportDesignsBtn.dataset.bound = 'true';
-    }
-    if (importDesignsInput instanceof HTMLInputElement && importDesignsInput.dataset.bound !== 'true') {
-      importDesignsInput.addEventListener('change', importDesignsOnly);
-      importDesignsInput.dataset.bound = 'true';
-    }
-
-    if (designSaveBtn instanceof HTMLButtonElement && designSaveBtn.dataset.bound !== 'true') {
-      designSaveBtn.addEventListener('click', () => {
-        const name = String(designNameInput?.value || '').trim();
-        if (!name) {
-          alert('Please enter a design name.');
-          return;
-        }
-
-        const includeLinks = designIncludeLinksToggle ? (designIncludeLinksToggle.checked === true) : true;
-        const includeWidgets = designIncludeWidgetsToggle ? (designIncludeWidgetsToggle.checked === true) : true;
-        const snapshot = buildDesignSnapshot({ includeLinks, includeWidgets });
-        snapshot.name = name;
-        snapshot.preview = buildDesignPreviewDataUrl(snapshot);
-
-        const list = loadDashboardDesigns();
-        const existingIdx = list.findIndex((d) => String(d.name || '').trim().toLowerCase() === name.toLowerCase());
-        if (existingIdx >= 0) {
-          const ok = confirm(`Overwrite existing design "${list[existingIdx].name}"?`);
-          if (!ok) return;
-          snapshot.id = list[existingIdx].id;
-          snapshot.createdAt = list[existingIdx].createdAt || snapshot.createdAt;
-          snapshot.updatedAt = new Date().toISOString();
-          list[existingIdx] = snapshot;
-        } else {
-          list.push(snapshot);
-        }
-
-        // Keep the list bounded.
-        const max = 25;
-        const trimmed = list
-          .slice()
-          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-          .slice(0, max);
-        const saveResult = saveDashboardDesigns(trimmed);
-        if (!saveResult?.ok) {
-          alert(
-            saveResult?.degraded
-              ? 'Saved, but had to remove preview images to fit storage.'
-              : 'Could not save this design (storage limit reached). Try turning off “Include apps & websites” and/or “Include widgets & layout”, or remove large custom backgrounds.'
-          );
-        }
-
-        if (designNameInput instanceof HTMLInputElement) designNameInput.value = '';
-        renderDesignsUI();
-      });
-      designSaveBtn.dataset.bound = 'true';
-    }
-
-    // Event Listeners
-    settingsIcon.addEventListener('click', () => {
-      renderLinkManagementUI();
-      renderDesignsUI();
-      if (settingsPanelContent) settingsPanelContent.scrollTop = 0;
-      OneButtonEditor.closeWidgetSettingsPanel();
-      settingsPanel.classList.add('open');
-      settingsPanel.setAttribute('aria-hidden', 'false');
-      if (typeof settingsSearchApplyQuery === 'function') settingsSearchApplyQuery(settingsSearchInput?.value || '');
-      if (settingsSearchInput instanceof HTMLInputElement) settingsSearchInput.focus();
-    });
-
-    const closeSettings = () => {
-      settingsPanel.classList.remove('open');
-      settingsPanel.setAttribute('aria-hidden', 'true');
-
-      if (typeof settingsSearchClearQuery === 'function') settingsSearchClearQuery({ focus: false });
-
-      const expandBtn = document.getElementById('bg-expand-btn');
-      if (expandBtn && expandBtn.innerHTML.includes('Show Less')) {
-        expandBtn.click();
-      }
-    };
-
-    const ensureClassicAppsEditBanner = () => {
-      let banner = document.getElementById('classic-apps-edit-banner');
-      if (banner instanceof HTMLElement) return banner;
-
-      banner = document.createElement('div');
-      banner.id = 'classic-apps-edit-banner';
-      banner.style.cssText = [
-        'position:fixed',
-        'right:18px',
-        'top:18px',
-        'z-index:1600',
-        'display:none',
-        'align-items:center',
-        'gap:10px',
-        'padding:10px 12px',
-        'border-radius:14px',
-        'border:1px solid rgba(255,255,255,0.12)',
-        'background:rgba(20,20,20,0.70)',
-        'backdrop-filter: blur(14px)',
-        'box-shadow:0 18px 60px rgba(0,0,0,0.45)',
-        'color:#fff',
-      ].join(';') + ';';
-
-      banner.innerHTML = `
-        <div style="display:flex; flex-direction:column; line-height:1.1; min-width:0;">
-          <div style="font-weight:800; letter-spacing:0.2px; font-size:0.95rem;">Edit apps</div>
-          <div style="opacity:0.75; font-size:0.78rem;">Drag to reorder • Press Esc to exit</div>
-        </div>
-        <button type="button" id="classic-apps-edit-banner-done" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;">
-          <i class="uil uil-check" aria-hidden="true"></i> Done
-        </button>
-      `;
-
-      document.body.appendChild(banner);
-      return banner;
-    };
-
-    const setClassicAppsEditMode = (next) => {
-      classicAppsEditMode = next === true;
-      classicSitesEditMode = classicAppsEditMode === true;
-      document.body.classList.toggle('classic-apps-edit', classicAppsEditMode === true);
-      document.body.classList.toggle('classic-sites-edit', classicSitesEditMode === true);
-      if (classicAppsEditMode !== true) clearClassicAppsDragState();
-      generateApps();
-      generateSites();
-
-      if (classicAppsEditModeBtn instanceof HTMLButtonElement) {
-        classicAppsEditModeBtn.innerHTML = classicAppsEditMode
-          ? '<i class="uil uil-check" aria-hidden="true"></i> Exit Edit Mode'
-          : '<i class="uil uil-edit" aria-hidden="true"></i> Enter Edit Mode';
-        classicAppsEditModeBtn.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
-      }
-
-      const sitesEditToggle = document.getElementById('sites-edit-toggle');
-      if (sitesEditToggle instanceof HTMLButtonElement) {
-        sitesEditToggle.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
-        const label = sitesEditToggle.querySelector('span');
-        if (label) label.textContent = classicAppsEditMode ? 'done' : 'edit';
-      }
-
-      const banner = ensureClassicAppsEditBanner();
-      if (banner instanceof HTMLElement) banner.style.display = classicAppsEditMode ? 'flex' : 'none';
-    };
-
-    settingsPanel.addEventListener('click', (e) => {
-      if (e.target === settingsPanel) closeSettings();
-    });
-    if (settingsCloseBtnTop instanceof HTMLButtonElement) settingsCloseBtnTop.addEventListener('click', closeSettings);
-
-    if (settingsPanel && settingsPanel.dataset.escapeBound !== 'true') {
-      document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
-        if (classicAppsEditMode === true && !settingsPanel.classList.contains('open')) {
-          event.preventDefault();
-          setClassicAppsEditMode(false);
-          return;
-        }
-        if (!settingsPanel.classList.contains('open')) return;
-        closeSettings();
-      });
-      settingsPanel.dataset.escapeBound = 'true';
-    }
-    bgDimSlider.addEventListener('input', (e) => updateSetting('bgDim', e.target.value));
-    if (bgDimSlider) bgDimSlider.style.accentColor = 'var(--brand-color)';
-    iconSizeSlider.addEventListener('input', (e) => updateSetting('iconSize', e.target.value));
-    if (websiteIconToggle) websiteIconToggle.addEventListener('change', (e) => updateSetting('useWebsiteIcons', e.target.checked));
-
-    if (searchEngineSelect instanceof HTMLSelectElement && searchEngineSelect.dataset.bound !== 'true') {
-      searchEngineSelect.addEventListener('change', () => updateSetting('searchEngine', normalizeSearchEngineKey(searchEngineSelect.value)));
-      searchEngineSelect.dataset.bound = 'true';
-    }
-
-    if (searchEngineSelectorToggle instanceof HTMLInputElement && searchEngineSelectorToggle.dataset.bound !== 'true') {
-      searchEngineSelectorToggle.addEventListener('change', () => updateSetting('showSearchEngineSelector', searchEngineSelectorToggle.checked === true));
-      searchEngineSelectorToggle.dataset.bound = 'true';
-    }
-
-    if (openaiApiKeyInput) {
-      openaiApiKeyInput.addEventListener('change', (e) => updateSetting('geminiApiKey', e.target.value.trim()));
-    }
-
-    if (geminiKeyVisibilityBtn instanceof HTMLButtonElement && geminiKeyVisibilityBtn.dataset.bound !== 'true') {
-      geminiKeyVisibilityBtn.addEventListener('click', () => {
-        if (!(openaiApiKeyInput instanceof HTMLInputElement)) return;
-        const isHidden = openaiApiKeyInput.type === 'password';
-        openaiApiKeyInput.type = isHidden ? 'text' : 'password';
-
-        const icon = geminiKeyVisibilityBtn.querySelector('i');
-        if (icon instanceof HTMLElement) {
-          icon.className = isHidden ? 'uil uil-eye-slash' : 'uil uil-eye';
-        }
-        geminiKeyVisibilityBtn.setAttribute('aria-label', isHidden ? 'Hide API key' : 'Show API key');
-      });
-      geminiKeyVisibilityBtn.dataset.bound = 'true';
-    }
-    exportSettingsBtn.addEventListener('click', exportSettings);
-    if (resetDashboardBtn instanceof HTMLButtonElement && resetDashboardBtn.dataset.bound !== 'true') {
-      resetDashboardBtn.addEventListener('click', resetUnifiedDashboard);
-      resetDashboardBtn.dataset.bound = 'true';
-    }
-    if (searchCalendarLauncherToggle instanceof HTMLInputElement && searchCalendarLauncherToggle.dataset.bound !== 'true') {
-      searchCalendarLauncherToggle.addEventListener('change', () => updateSetting('showCalendarSearchLauncher', searchCalendarLauncherToggle.checked === true));
-      searchCalendarLauncherToggle.dataset.bound = 'true';
-    }
-    if (searchAiLauncherToggle instanceof HTMLInputElement && searchAiLauncherToggle.dataset.bound !== 'true') {
-      searchAiLauncherToggle.addEventListener('change', () => updateSetting('showAiSearchLauncher', searchAiLauncherToggle.checked === true));
-      searchAiLauncherToggle.dataset.bound = 'true';
-    }
-    const settingsEditModeBtn = document.getElementById('settings-edit-mode-btn');
-    const hideFloatingEditToggle = document.getElementById('hide-floating-edit-toggle');
-    if (settingsEditModeBtn instanceof HTMLButtonElement && settingsEditModeBtn.dataset.bound !== 'true') {
-      settingsEditModeBtn.addEventListener('click', () => {
-        OneButtonEditor.setEditMode(!OneButtonEditor.isEditMode);
-        settingsPanel?.classList.remove('open');
-      });
-      settingsEditModeBtn.dataset.bound = 'true';
-    }
-    if (hideFloatingEditToggle instanceof HTMLInputElement && hideFloatingEditToggle.dataset.bound !== 'true') {
-      hideFloatingEditToggle.addEventListener('change', () => updateSetting('hideFloatingEditButton', hideFloatingEditToggle.checked));
-      hideFloatingEditToggle.dataset.bound = 'true';
-    }
-    OneButtonEditor.syncSettingsEditControls();
-    if (deleteAllChatsBtn instanceof HTMLButtonElement) {
-      deleteAllChatsBtn.addEventListener('click', () => AI_Chat.deleteAllChats());
-    }
-    importSettingsInput.addEventListener('change', importSettings);
-
-    // Classic sites edit toggle (basic mode)
-    const sitesEditToggle = document.getElementById('sites-edit-toggle');
-    if (sitesEditToggle instanceof HTMLButtonElement && sitesEditToggle.dataset.bound !== 'true') {
-      sitesEditToggle.addEventListener('click', () => {
-        if (ONE_BUTTON_MODE) return;
-        setClassicAppsEditMode(classicAppsEditMode !== true);
-      });
-
-      // Ensure it resets when switching modes.
-      sitesEditToggle.setAttribute('aria-pressed', classicAppsEditMode ? 'true' : 'false');
-      const label = sitesEditToggle.querySelector('span');
-      if (label) label.textContent = classicAppsEditMode ? 'done' : 'edit';
-      sitesEditToggle.dataset.bound = 'true';
-    }
-
-    // Classic apps edit mode entry (basic mode)
-    if (classicAppsEditModeBtn instanceof HTMLButtonElement && classicAppsEditModeBtn.dataset.bound !== 'true') {
-      classicAppsEditModeBtn.addEventListener('click', () => {
-        if (ONE_BUTTON_MODE) return;
-        const next = classicAppsEditMode !== true;
-        if (next) closeSettings();
-        setClassicAppsEditMode(next);
-      });
-      classicAppsEditModeBtn.dataset.bound = 'true';
-    }
-
-    const banner = ensureClassicAppsEditBanner();
-    const doneBtn = banner?.querySelector?.('#classic-apps-edit-banner-done');
-    if (doneBtn instanceof HTMLButtonElement && doneBtn.dataset.bound !== 'true') {
-      doneBtn.addEventListener('click', () => setClassicAppsEditMode(false));
-      doneBtn.dataset.bound = 'true';
-    }
-
-    // Sync initial state on load (and after mode switches/reloads).
-    setClassicAppsEditMode(classicAppsEditMode === true);
-
-    // Inject Cloud Sync UI
-    if (exportSettingsBtn && exportSettingsBtn.parentNode) {
-      const cloudSection = document.createElement('div');
-      cloudSection.style.cssText = 'margin-bottom: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 15px;';
-      cloudSection.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div style="display:flex; align-items:center; gap:12px;">
-            <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(66, 133, 244, 0.1); display: flex; align-items: center; justify-content: center; color: #4285f4; border: 1px solid rgba(66, 133, 244, 0.2);">
-                <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="24" height="24">
-            </div>
-            <div>
-                <div style="font-weight:600; font-size: 1rem; color: #fff;">Google Cloud</div>
-                <div id="cloud-status-text" style="font-size: 0.8rem; opacity: 0.6;">Sync settings across devices</div>
-            </div>
-          </div>
-        </div>
-        
-        <div id="cloud-user-card" style="display:none; background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; align-items: center; gap: 12px; border: 1px solid rgba(255,255,255,0.05);">
-            <!-- Injected via JS -->
-        </div>
-
-        <div class="cloud-manual-actions">
-          <button id="cloud-upload-btn" class="settings-btn cloud-action-btn" type="button" style="display:none;">
-            <i class="uil uil-cloud-upload" aria-hidden="true"></i>
-            <span><strong>Upload</strong><small>Send this dashboard to Drive</small></span>
-          </button>
-          <button id="cloud-sync-btn" class="settings-btn cloud-action-btn" type="button" style="display:none;">
-            <i class="uil uil-cloud-download" aria-hidden="true"></i>
-            <span><strong>Sync</strong><small>Download the dashboard from Drive</small></span>
-          </button>
-        </div>
-        <div id="cloud-upload-progress" class="cloud-upload-progress" data-state="idle" hidden role="status" aria-live="polite">
-          <div class="cloud-upload-progress-track"><span></span></div>
-          <span class="cloud-upload-progress-label"></span>
-        </div>
-        
-        <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
-            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18"> 
-            <span>Sign in with Google</span>
-        </button>
-        <style>
-            .uil-sync.spinning { animation: spin 1s linear infinite; }
-            @keyframes spin { 100% { transform: rotate(360deg); } }
-        </style>
-      `;
-      exportSettingsBtn.parentNode.insertBefore(cloudSection, exportSettingsBtn);
-      CloudManager.statusEl = document.getElementById('cloud-status-text');
-      CloudManager.userCardEl = document.getElementById('cloud-user-card');
-      CloudManager.btnEl = document.getElementById('cloud-auth-btn');
-      CloudManager.syncBtnEl = document.getElementById('cloud-sync-btn');
-      CloudManager.uploadBtnEl = document.getElementById('cloud-upload-btn');
-      CloudManager.uploadProgressEl = document.getElementById('cloud-upload-progress');
-      
-      CloudManager.btnEl.addEventListener('click', () => CloudManager.handleAuthClick());
-      if (CloudManager.syncBtnEl) {
-        CloudManager.syncBtnEl.addEventListener('click', () => CloudManager.downloadNow());
-      }
-      if (CloudManager.uploadBtnEl) {
-        CloudManager.uploadBtnEl.addEventListener('click', () => CloudManager.uploadNow());
-      }
-      
-      // Add hover effect
-      CloudManager.btnEl.addEventListener('mouseenter', () => {
-        CloudManager.btnEl.style.filter = 'brightness(1.2)';
-      });
-      CloudManager.btnEl.addEventListener('mouseleave', () => {
-        CloudManager.btnEl.style.filter = 'none';
-      });
-    }
-
-    // Inject Time Format Toggle + Interface Controls
-    if (iconSizeSlider && iconSizeSlider.parentElement) {
-      const originalSliderParent = iconSizeSlider.parentElement;
-      
-      // 1. Time Format Section (Separate)
-      const timeFormatWrapper = document.createElement('div');
-      timeFormatWrapper.style.marginTop = '15px';
-      timeFormatWrapper.innerHTML = `
-        <div>
-            <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Time Format</label>
-            <div style="opacity:0.65; font-size:0.8rem; margin-bottom:10px;">Controls how time is displayed across the dashboard.</div>
-            <div style="display:flex; background:rgba(255,255,255,0.1); border-radius:6px; padding:4px;">
-                <button id="tf-12" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">12h</button>
-                <button id="tf-24" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">24h</button>
-            </div>
-        </div>
-      `;
-
-      // 2. Row 1: Controls (Icon Size | Grid Size)
-      const slidersRow = document.createElement('div');
-      slidersRow.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
-
-      // Icon Size
-      const sliderGroup = document.createElement('div');
-      sliderGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      sliderGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Icon Size</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Tile icon size.</div>';
-      iconSizeSlider.style.width = '100%';
-      iconSizeSlider.style.accentColor = 'var(--brand-color)';
-      sliderGroup.appendChild(iconSizeSlider);
-      slidersRow.appendChild(sliderGroup);
-
-      // Separator
-      const sep1 = document.createElement('div');
-      sep1.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      slidersRow.appendChild(sep1);
-
-      // Grid Size
-      const gridSizeGroup = document.createElement('div');
-      gridSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Grid Step</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Movement and resize precision.</div>';
-      const gridSizeSelect = document.createElement('select');
-      gridSizeSelect.id = 'grid-size-select';
-      gridSizeSelect.className = 'settings-input';
-      gridSizeSelect.innerHTML = `
-        <option value="1">1</option>
-        <option value="0.5">0.5</option>
-        <option value="0.2">0.2</option>
-        <option value="0.1">0.1</option>
-        <option value="0">0</option>
-      `;
-      gridSizeSelect.value = String(OneButtonEditor.normalizeGridScale(currentSettings.gridSize ?? 0.5));
-      gridSizeSelect.addEventListener('change', (e) => updateSetting('gridSize', Number(e.target.value)));
-      gridSizeGroup.appendChild(gridSizeSelect);
-      slidersRow.appendChild(gridSizeGroup);
-
-      // 3. Row 2: dashboard visibility and clock appearance
-      const togglesRow = document.createElement('div');
-      togglesRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 10px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
-
-      // Color Clock
-      const clockGroup = document.createElement('div');
-      clockGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      clockGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Color Clock</label>
-        <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Use accent color.</div>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="clock-color-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-        <style>
-        #clock-color-toggle:checked + .slider,
-        #hide-footer-toggle:checked + .slider,
-        #icon-label-bubble-toggle:checked + .slider { background-color: var(--brand-color); }
-        #clock-color-toggle:checked + .slider:before,
-        #hide-footer-toggle:checked + .slider:before,
-        #icon-label-bubble-toggle:checked + .slider:before { transform: translateX(20px); }
-            .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
-        </style>
-      `;
-      togglesRow.appendChild(clockGroup);
-
-  // Separator 4
-  const sep4 = document.createElement('div');
-  sep4.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-  togglesRow.appendChild(sep4);
-
-  // Hide Footer Toggle
-      const footerGroup = document.createElement('div');
-      footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      footerGroup.innerHTML = `
-    <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Hide Info</label>
-    <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Footer section.</div>
-    <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-        <input type="checkbox" id="hide-footer-toggle" style="opacity: 0; width: 0; height: 0;">
-        <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-    </label>
-  `;
-  togglesRow.appendChild(footerGroup);
-
-      // 4. Row 3: Icon label styling
-      const labelsRow = document.createElement('div');
-      labelsRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 12px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap;';
-
-      // Label visibility
-      const labelVisibilityGroup = document.createElement('div');
-      labelVisibilityGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
-      labelVisibilityGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Icon Text</label>';
-      const labelVisibilitySelect = document.createElement('select');
-      labelVisibilitySelect.id = 'icon-label-visibility-select';
-      labelVisibilitySelect.className = 'settings-input';
-      labelVisibilitySelect.innerHTML = `
-        <option value="always">Always</option>
-        <option value="hover">On Hover</option>
-        <option value="hidden">Hidden</option>
-      `;
-      labelVisibilitySelect.value = String(currentSettings.iconLabelVisibility || 'always');
-      labelVisibilitySelect.addEventListener('change', (e) => updateSetting('iconLabelVisibility', e.target.value));
-      labelVisibilityGroup.appendChild(labelVisibilitySelect);
-      labelsRow.appendChild(labelVisibilityGroup);
-
-      // Bubble toggle
-      const bubbleGroup = document.createElement('div');
-      bubbleGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
-      bubbleGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Bubble</label>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="icon-label-bubble-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-      `;
-      labelsRow.appendChild(bubbleGroup);
-
-      // Text color
-      const labelColorGroup = document.createElement('div');
-      labelColorGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
-      labelColorGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Color</label>';
-      const labelColorInput = document.createElement('input');
-      labelColorInput.type = 'color';
-      labelColorInput.id = 'icon-label-color-input';
-      labelColorInput.value = String(currentSettings.iconLabelColor || '#ffffff');
-      labelColorInput.style.cssText = 'width: 44px; height: 28px; border: 1px solid rgba(255,255,255,0.18); background: transparent; border-radius: 8px; padding: 0; cursor: pointer;';
-      labelColorInput.addEventListener('input', (e) => updateSetting('iconLabelColor', e.target.value));
-      labelColorGroup.appendChild(labelColorInput);
-      labelsRow.appendChild(labelColorGroup);
-
-      // Text size
-      const labelSizeGroup = document.createElement('div');
-      labelSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
-      labelSizeGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Size</label>';
-      const labelSizeSlider = document.createElement('input');
-      labelSizeSlider.type = 'range';
-      labelSizeSlider.id = 'icon-label-size-slider';
-      labelSizeSlider.min = '0.55';
-      labelSizeSlider.max = '1.1';
-      labelSizeSlider.step = '0.01';
-      labelSizeSlider.value = String(Number(currentSettings.iconLabelSize) || 0.72);
-      labelSizeSlider.style.width = '100%';
-      labelSizeSlider.style.accentColor = 'var(--brand-color)';
-      labelSizeSlider.addEventListener('input', (e) => updateSetting('iconLabelSize', Number(e.target.value)));
-      labelSizeGroup.appendChild(labelSizeSlider);
-      labelsRow.appendChild(labelSizeGroup);
-
-      // Insert new elements and hide old slider parent
-      originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
-      timeFormatWrapper.insertAdjacentElement('afterend', slidersRow);
-      slidersRow.insertAdjacentElement('afterend', togglesRow);
-      togglesRow.insertAdjacentElement('afterend', labelsRow);
-      originalSliderParent.style.display = 'none';
-
-      document.getElementById('tf-12').addEventListener('click', () => updateSetting('timeFormat', '12'));
-      document.getElementById('tf-24').addEventListener('click', () => updateSetting('timeFormat', '24'));
-      document.getElementById('clock-color-toggle').addEventListener('change', (e) => updateSetting('clockColor', e.target.checked));
-      document.getElementById('hide-footer-toggle').addEventListener('change', (e) => updateSetting('hideFooter', e.target.checked));
-      document.getElementById('icon-label-bubble-toggle').addEventListener('change', (e) => updateSetting('iconLabelBubble', e.target.checked));
-      
-      applySetting('timeFormat', currentSettings.timeFormat || '12');
-    }
-
-    // Custom Background Playlist Events
-    if (addBgUrlBtn) {
-        addBgUrlBtn.addEventListener('click', () => {
-            const url = newBgUrlInput.value.trim();
-            if (url) {
-                addCustomBackground(url);
-                newBgUrlInput.value = '';
-            }
-        });
-        newBgUrlInput?.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') addBgUrlBtn.click();
-        });
-    }
-    if (uploadBgBtn && bgFileInput) {
-        uploadBgBtn.addEventListener('click', () => bgFileInput.click());
-        bgFileInput.addEventListener('change', (e) => {
-            Array.from(e.target.files).forEach(async (file) => {
-                try {
-                    const background = await prepareBackgroundUpload(file);
-                    addCustomBackground(background);
-                } catch (error) {
-                    console.error('Failed to prepare background image:', error);
-                    alert('That image could not be added. Please try a different PNG, JPG, or WebP file.');
-                }
-            });
-            bgFileInput.value = ''; // Reset
-        });
-    }
-
-    if (bgModeSelect) {
-        bgModeSelect.addEventListener('change', (e) => {
-            updateSetting('bgMode', e.target.value);
-            startBackgroundCycle();
-        });
-    }
-    if (bgIntervalSelect) {
-        bgIntervalSelect.addEventListener('change', (e) => {
-            updateSetting('bgInterval', e.target.value);
-            startBackgroundCycle();
-        });
-    }
-
-    // Re-apply settings to ensure visual state matches current configuration
-    applySetting('brandColor', currentSettings.brandColor);
-    if (currentSettings.bgMode === 'static') applySetting('background', currentSettings.background);
-    applySetting('clockColor', currentSettings.clockColor);
-    applySetting('centerApps', currentSettings.centerApps);
-    applySetting('gridColumns', currentSettings.gridColumns);
-    applySetting('gridSize', currentSettings.gridSize);
-    applySetting('useWebsiteIcons', currentSettings.useWebsiteIcons);
-    applySetting('iconLabelVisibility', currentSettings.iconLabelVisibility);
-    applySetting('iconLabelBubble', currentSettings.iconLabelBubble);
-    applySetting('iconLabelColor', currentSettings.iconLabelColor);
-    applySetting('iconLabelSize', currentSettings.iconLabelSize);
-    
-    renderCustomBackgrounds();
-    if (bgModeSelect) bgModeSelect.value = currentSettings.bgMode || 'static';
-    if (bgIntervalSelect) bgIntervalSelect.value = currentSettings.bgInterval || 'refresh';
-  }
+    } catch (error) { /* Local/data backgrounds retain their original URL. */ }
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.width = 360;
+    image.height = 203;
+    image.className = 'background-preview';
+    image.addEventListener('error', () => { image.hidden = true; }, { once: true });
+    if (settingsPanel.classList.contains('open')) image.src = preview;
+    else image.dataset.previewSrc = preview;
+    thumb.appendChild(image);
+  };
 
   function readBlobAsDataUrl(blob) {
       return new Promise((resolve, reject) => {
@@ -12004,11 +8842,11 @@ document.addEventListener('DOMContentLoaded', () => {
               ? `${list.length} picture${list.length === 1 ? '' : 's'} added${isCycle ? ' · Slideshow is on' : ' · Select one below to use it'}`
               : 'No pictures added yet. Choose one or more pictures above to get started.';
       }
-      
+
       list.forEach((bg, index) => {
           const thumb = document.createElement('div');
           thumb.className = 'background-option custom-bg-item';
-          thumb.style.backgroundImage = `url(${bg})`;
+          setSettingsPreview(thumb, bg);
           thumb.addEventListener('click', (e) => {
               if (e.target.closest('.custom-bg-delete')) return;
               updateSetting('bgMode', 'static');
@@ -12024,7 +8862,7 @@ document.addEventListener('DOMContentLoaded', () => {
           delBtn.setAttribute('aria-label', 'Remove picture');
           delBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
           delBtn.addEventListener('click', () => removeCustomBackground(index));
-          
+
           thumb.appendChild(delBtn);
           customBgList.appendChild(thumb);
       });
@@ -12113,7 +8951,7 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'useWebsiteIcons':
         if (websiteIconToggle) websiteIconToggle.checked = (value === true || value === 'true');
-        generateApps();
+        if (initialSettingsLoaded) generateApps();
         break;
       case 'geminiApiKey':
         openaiApiKeyInput.value = value;
@@ -12171,11 +9009,11 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('#apps .one-button-time-widget[data-id], #apps .one-button-date-widget[data-id]').forEach((widgetEl) => {
           OneButtonEditor.applyWidgetSettings(widgetEl);
         });
-        
+
         // Also apply to "Websites I've Made" header
         const sitesTitle = document.getElementById('sites-title') || document.querySelector('#sites h2') || Array.from(document.querySelectorAll('h2')).find(h => h.textContent.includes('Websites'));
         if (sitesTitle) sitesTitle.style.color = isColored ? 'var(--brand-color)' : '';
-        
+
         const toggle = document.getElementById('clock-color-toggle');
         if (toggle) toggle.checked = isColored;
         break;
@@ -12280,11 +9118,12 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.entries(currentSettings).forEach(([key, value]) => applySetting(key, value));
     // Choose the slideshow image after applying the stored static background.
     startBackgroundCycle();
+    initialSettingsLoaded = true;
   }
 
   function startBackgroundCycle() {
       if (bgCycleIntervalId) clearInterval(bgCycleIntervalId);
-      
+
       const mode = currentSettings.bgMode;
       const interval = currentSettings.bgInterval;
 
@@ -12416,7 +9255,7 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem(LOCAL_META_KEYS.CLOUD_PUSH_ON_START, '1');
     location.reload();
   }
-  
+
   function validateSettingsData(imported) {
     const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
     const fail = () => { throw new Error('Invalid dashboard backup. Your saved dashboard has not been changed.'); };
@@ -12631,6 +9470,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // WEATHER WIDGET
   // ------------------------------
   let weatherDataCache = null;
+  let weatherCacheSavedAt = 0;
   let weatherIsLoading = false;
 
   function setWeatherWidgetLoading(isLoading) {
@@ -13005,6 +9845,12 @@ document.addEventListener('DOMContentLoaded', () => {
   async function getWeatherData(lat, lon) {
     const weatherWidgets = getWeatherWidgets();
     if (weatherWidgets.length === 0) return;
+    const isSameLocation = Math.abs(Number(weatherDataCache?.latitude) - lat) < 0.1
+      && Math.abs(Number(weatherDataCache?.longitude) - lon) < 0.1;
+    if (isSameLocation && Date.now() - weatherCacheSavedAt < 10 * 60 * 1000) {
+      setWeatherWidgetLoading(false);
+      return;
+    }
 
     try {
       setWeatherWidgetLoading(true);
@@ -13013,6 +9859,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok) throw new Error(`Weather fetch failed: ${response.status}`);
       const data = await response.json();
       weatherDataCache = data;
+      weatherCacheSavedAt = Date.now();
+      writeWeatherCache(data).catch(() => {});
 
       renderWeatherSummaryFromCache();
       setWeatherWidgetLoading(false);
@@ -13021,7 +9869,9 @@ document.addEventListener('DOMContentLoaded', () => {
       weatherWidgets.forEach((widgetEl) => {
         const errorEl = getWeatherErrorElement(widgetEl);
         if (errorEl instanceof HTMLElement) {
-          errorEl.textContent = "Could not fetch weather data.";
+          errorEl.textContent = weatherDataCache
+            ? `Saved weather from ${new Date(weatherCacheSavedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · Refresh unavailable`
+            : "Could not fetch weather data.";
         }
         widgetEl.style.display = 'flex';
       });
@@ -13048,7 +9898,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!panel) {
       panel = document.createElement('div');
       panel.id = 'weather-panel';
-      
+
       // Inject styles for scrollbars and interactions
       const style = document.createElement('style');
       style.textContent = `
@@ -13086,7 +9936,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="weather-details-content" style="display: flex; flex-direction: column; gap: 25px;">Loading...</div>
       `;
       document.body.appendChild(panel);
-      
+
       const closeBtn = document.getElementById('weather-close-btn');
       closeBtn.addEventListener('mouseenter', () => closeBtn.style.background = 'rgba(255,255,255,0.2)');
       closeBtn.addEventListener('mouseleave', () => closeBtn.style.background = 'rgba(255,255,255,0.1)');
@@ -13117,11 +9967,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderWeatherDetails() {
     const content = document.getElementById('weather-details-content');
     if (!weatherDataCache || !content) return;
-    
+
     const current = weatherDataCache.current_weather;
     const hourly = weatherDataCache.hourly;
     const daily = weatherDataCache.daily;
-    
+
     const now = new Date();
     let currentHourIndex = hourly.time.findIndex(t => new Date(t) >= now);
     if (currentHourIndex === -1) currentHourIndex = 0;
@@ -13132,8 +9982,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const uv = hourly.uv_index[currentHourIndex];
     const pressure = hourly.surface_pressure[currentHourIndex];
     const visibility = hourly.visibility[currentHourIndex];
-    
-    const timeOpts = currentSettings.timeFormat === '24' 
+
+    const timeOpts = currentSettings.timeFormat === '24'
       ? {hour: '2-digit', minute:'2-digit', hour12: false}
       : {hour: 'numeric', minute:'2-digit', hour12: true};
 
@@ -13141,20 +9991,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const sunsetTime = new Date(daily.sunset[0]).toLocaleTimeString([], timeOpts);
 
     let html = '';
-    
+
     // Current
     const curDetails = getWeatherDetails(current.weathercode, current.is_day);
     html += `
       <div style="text-align: center; padding: 35px 20px; background: linear-gradient(180deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.01) 100%); border-radius: 24px; border: 1px solid rgba(255,255,255,0.08); position: relative; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
         <div style="position: absolute; top: -80px; right: -80px; width: 200px; height: 200px; background: ${curDetails.color}; filter: blur(100px); opacity: 0.15; border-radius: 50%;"></div>
-        
+
         <div style="display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; z-index: 1;">
              <i class="uil ${curDetails.icon}" style="font-size: 5rem; filter: drop-shadow(0 0 30px rgba(0,0,0,0.3)); color: ${curDetails.color}; margin-bottom: 5px;"></i>
              <div style="font-size: 5rem; font-weight: 800; letter-spacing: -3px; line-height: 1; text-shadow: 0 5px 20px rgba(0,0,0,0.3);">${formatWeatherTemperature(current.temperature)}</div>
              <div style="font-size: 1.4rem; font-weight: 500; opacity: 0.9; margin-top: 5px; letter-spacing: 0.5px;">${curDetails.description}</div>
              <div style="font-size: 0.95rem; opacity: 0.6; margin-top: 5px; font-weight: 500;">Feels like ${formatWeatherTemperature(feelsLike)}</div>
         </div>
-        
+
         <div style="margin-top: 30px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
             <div class="weather-stat">
                 <span class="stat-label">Wind</span>
@@ -13182,7 +10032,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         </div>
       </div>
-      
+
       <div style="display: flex; gap: 15px; margin-top: 5px;">
         <div style="flex: 1; background: rgba(255,255,255,0.03); padding: 15px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; border: 1px solid rgba(255,255,255,0.05);">
             <div style="display: flex; flex-direction: column;">
@@ -13200,14 +10050,14 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       </div>
     `;
-    
+
     // Hourly
     html += `
         <div>
             <h3 style="margin: 0 0 20px 0; font-size: 0.9rem; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 1.5px;">Hourly</h3>
             <div class="hourly-scroll" style="display: flex; overflow-x: auto; gap: 15px; padding-bottom: 10px; scroll-behavior: smooth;">
     `;
-    
+
     for(let i = currentHourIndex; i < currentHourIndex + 24 && i < hourly.time.length; i++) {
       const time = new Date(hourly.time[i]);
       const temp = hourly.temperature_2m[i];
@@ -13215,7 +10065,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const isDay = hourly.is_day[i];
       const precip = hourly.precipitation_probability[i];
       const details = getWeatherDetails(code, isDay);
-      
+
       let hourDisplay;
       if (currentSettings.timeFormat === '24') {
         hourDisplay = `${time.getHours().toString().padStart(2, '0')}:00`;
@@ -13240,14 +10090,14 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     }
     html += `</div></div>`;
-    
+
     // Daily
     html += `
         <div>
             <h3 style="margin: 0 0 20px 0; font-size: 0.9rem; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 1.5px;">Forecast</h3>
             <div style="display: flex; flex-direction: column; gap: 12px;">
     `;
-    
+
     for(let i = 0; i < daily.time.length; i++) {
       const date = new Date(daily.time[i]);
       const max = daily.temperature_2m_max[i];
@@ -13256,7 +10106,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const precip = daily.precipitation_probability_max[i];
       const details = getWeatherDetails(code, 1);
       const dayName = date.toLocaleDateString('en-GB', { weekday: 'long' });
-      
+
       html += `
         <div class="daily-row" style="display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; background: rgba(255,255,255,0.02); border-radius: 18px; border: 1px solid rgba(255,255,255,0.03);">
           <div style="width: 90px; font-weight: 600; font-size: 1rem;">${dayName}</div>
@@ -13268,19 +10118,29 @@ document.addEventListener('DOMContentLoaded', () => {
             <span style="font-size: 0.9rem; font-weight: 500;">${precip}%</span>
           </div>
           <div style="width: 80px; text-align: right;">
-            <span style="font-weight: 700; font-size: 1.1rem;">${formatWeatherTemperature(max)}</span> 
+            <span style="font-weight: 700; font-size: 1.1rem;">${formatWeatherTemperature(max)}</span>
             <span style="opacity: 0.4; font-size: 1rem; margin-left: 8px;">${formatWeatherTemperature(min)}</span>
           </div>
         </div>
       `;
     }
     html += `</div></div>`;
-    
+
     content.innerHTML = html;
   }
 
-  function getLocation() {
+  async function getLocation() {
     if (getWeatherWidgets().length === 0) return;
+    const cached = await readWeatherCache();
+    if (cached) {
+      weatherDataCache = cached.data;
+      weatherCacheSavedAt = cached.savedAt;
+      renderWeatherSummaryFromCache();
+      getWeatherWidgets().forEach(widget => {
+        const errorEl = getWeatherErrorElement(widget);
+        if (errorEl) errorEl.textContent = `Saved weather from ${new Date(cached.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+      });
+    }
     setWeatherWidgetLoading(true);
     if (navigator.geolocation) {
       let finished = false;
@@ -13292,7 +10152,9 @@ document.addEventListener('DOMContentLoaded', () => {
         getWeatherWidgets().forEach((widgetEl) => {
           const errorEl = getWeatherErrorElement(widgetEl);
           if (errorEl instanceof HTMLElement) {
-            errorEl.textContent = error?.code === 1 ? 'Location blocked' : 'Location unavailable';
+            errorEl.textContent = weatherDataCache
+              ? `Saved weather from ${new Date(weatherCacheSavedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · Location unavailable`
+              : error?.code === 1 ? 'Location blocked' : 'Location unavailable';
             errorEl.title = error?.code === 1
               ? 'Enable location access in your browser, then reload to see weather.'
               : 'Your location could not be found. Reload to try again.';
@@ -13369,7 +10231,7 @@ document.addEventListener('DOMContentLoaded', () => {
       swapClass: 'sortable-swap-highlight',
       onEnd: (evt) => {
         const newOrder = Array.from(evt.to.children).map(item => item.dataset.id);
-        
+
         // Reorder the APPS array based on the new DOM order
         APPS.sort((a, b) => newOrder.indexOf(a.id) - newOrder.indexOf(b.id));
 
@@ -13448,7 +10310,7 @@ document.addEventListener('DOMContentLoaded', () => {
         OneButtonEditor.syncCalendarWidgetClones();
       }
     },
-    
+
     init() {
       if (!this.getPrimaryWidget()) return;
       this.render();
@@ -13613,7 +10475,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ++this.searchRequestId;
           const query = e.target.value;
           this.searchQuery = query;
-          
+
           clearTimeout(this.searchTimer);
 
           if (this.searchQuery.trim()) {
@@ -13621,7 +10483,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Show loading state
             const container = this.getPrimaryContentElement();
             if (container) container.innerHTML = `<div style="height: 100%; display: flex; align-items: center; justify-content: center; opacity: 0.6; gap: 10px;"><i class="uil uil-spinner-alt" style="animation: spin 1s linear infinite;"></i> Searching...</div>`;
-            
+
             this.searchTimer = setTimeout(() => {
               this.performEventSearch(query);
             }, 500);
@@ -13637,7 +10499,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDayView(container) {
       const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
       const dateStr = this.selectedDate.toLocaleDateString('en-GB', dateOptions);
-      
+
       let html = `
         <div class="calendar-container">
           <div class="calendar-header">
@@ -13646,7 +10508,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div class="calendar-events-list" style="padding-right:5px;">
       `;
-      
+
       const selectedEvents = this.events.filter((event) => this.eventOverlapsDay(event, this.selectedDate));
 
       if (selectedEvents.length === 0) {
@@ -13656,7 +10518,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
               const endTime = e.end.dateTime ? new Date(e.end.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '';
               const timeStr = endTime ? `${startTime} - ${endTime}` : startTime;
-              
+
               html += `
                 <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
                     <div class="calendar-event-time">${escapeHtml(timeStr)}</div>
@@ -13679,7 +10541,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           <div class="calendar-events-list" style="padding-right:5px;">
       `;
-      
+
       const results = this.searchResults;
 
       if (results.length === 0) {
@@ -13689,7 +10551,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const dateOpts = { month: 'short', day: 'numeric', year: 'numeric' };
               const dateStr = this.eventDate(e.start.dateTime || e.start.date).toLocaleDateString('en-GB', dateOpts);
               const startTime = e.start.dateTime ? new Date(e.start.dateTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
-              
+
               html += `
                 <div class="calendar-event-item" style="padding:15px; margin-bottom: 10px;">
                     <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
@@ -13709,10 +10571,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderMonthView(container) {
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth();
-      
+
       const firstDay = new Date(year, month, 1);
       const lastDay = new Date(year, month + 1, 0);
-      
+
       const daysInMonth = lastDay.getDate();
       const startingDay = (firstDay.getDay() + 6) % 7; // Monday-first calendar
 
@@ -13728,7 +10590,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <button class="calendar-nav-btn cal-next-btn" aria-label="Next month"><i class="uil uil-angle-right"></i></button>
             </div>
           </div>
-          
+
           <div class="calendar-grid">
             <div class="calendar-day-header">Mon</div>
             <div class="calendar-day-header">Tue</div>
@@ -13749,7 +10611,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const dateStr = new Date(year, month, day).toDateString();
         const isToday = new Date().toDateString() === dateStr;
         const isSelected = this.selectedDate.toDateString() === dateStr;
-        
+
         // Check for events
         const dayStart = new Date(year, month, day);
         const dayEvents = this.events.filter((event) => this.eventOverlapsDay(event, dayStart));
@@ -13772,632 +10634,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // ------------------------------
   // AI CHAT WIDGET
   // ------------------------------
-  const AI_Chat = {
-    chatHistories: [],
+  const AI_Chat = createDeferredManager('AI chat', () => import('./features/ai.js'), 'AI_Chat', {chatHistories: [],
     currentChatIndex: 0,
     isHistoryView: false,
     isGenerating: false,
     abortController: null,
     typingTimer: null,
     typingDoneResolver: null,
-    autoScrollLocked: false,
-
-    init() {
-      if (!aiChatForm) return; // Don't initialize if widget is disabled
-      const alreadyBound = aiChatWidget?.dataset.aiBound === 'true';
-
-      this.bindAutoScrollLock();
-
-      if (!alreadyBound) {
-        // Auto-resize textarea
-        aiChatInput.addEventListener('input', () => {
-          aiChatInput.style.height = 'auto';
-          const maxHeight = 220; // Limit to approx 10 lines
-          if (aiChatInput.scrollHeight > maxHeight) {
-            aiChatInput.style.height = maxHeight + 'px';
-            aiChatInput.style.overflowY = 'auto';
-          } else {
-            aiChatInput.style.height = aiChatInput.scrollHeight + 'px';
-            aiChatInput.style.overflowY = 'hidden';
-          }
-        });
-
-        // Handle Enter to submit, Shift+Enter for new line
-        aiChatInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (typeof aiChatForm.requestSubmit === 'function') {
-              aiChatForm.requestSubmit();
-            } else {
-              aiChatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-            }
-          }
-        });
-
-        aiChatForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          if (this.isGenerating) {
-            this.stopGeneration();
-            return;
-          }
-
-          const userInput = aiChatInput.value.trim();
-          if (userInput) {
-            this.sendMessage(userInput);
-            aiChatInput.value = '';
-            aiChatInput.style.height = 'auto';
-            aiChatInput.style.overflowY = 'hidden';
-          }
-        });
-
-        if (aiChatWidget) aiChatWidget.dataset.aiBound = 'true';
-      }
-
-      try {
-        this.loadHistories();
-        this.renderCurrentChat();
-      } catch (e) {
-        console.error('Error initializing chat history:', e);
-        this.startNewChat();
-      }
-    },
-    bindAutoScrollLock() {
-      if (!(aiChatMessages instanceof HTMLElement)) return;
-      if (aiChatMessages.dataset.scrollLockBound === 'true') return;
-
-      this.autoScrollLocked = false;
-
-      aiChatMessages.addEventListener('scroll', () => {
-        this.autoScrollLocked = !isScrollNearBottom(aiChatMessages, 2);
-      }, { passive: true });
-
-      aiChatMessages.dataset.scrollLockBound = 'true';
-    },
-    scrollToBottom({ forceUnlock = false } = {}) {
-      if (!(aiChatMessages instanceof HTMLElement)) return;
-      if (forceUnlock) this.autoScrollLocked = false;
-      aiChatMessages.scrollTop = aiChatMessages.scrollHeight;
-    },
-    stopGeneration() {
-      if (this.abortController) {
-        this.abortController.abort();
-        this.abortController = null;
-      }
-      if (this.typingTimer) {
-        clearTimeout(this.typingTimer);
-        this.typingTimer = null;
-      }
-      if (typeof this.typingDoneResolver === 'function') {
-        try { this.typingDoneResolver(); } catch (e) { /* ignore */ }
-      }
-      this.typingDoneResolver = null;
-      this.isGenerating = false;
-      this.updateSubmitButtonState(false);
-      if (aiChatMessages) {
-        const typingIndicator = aiChatMessages.querySelector('.typing-indicator');
-        if (typingIndicator) typingIndicator.remove();
-      }
-    },
-    updateSubmitButtonState(isGenerating) {
-      const btn = aiChatForm?.querySelector('button[type="submit"]');
-      if (!btn) return;
-      btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
-    },
-    escapeHtml(value) {
-      return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    },
-    formatInlineMarkdown(segment) {
-      let html = this.escapeHtml(segment);
-      html = html.replace(/`([^`\n]+)`/g, '<code class="chat-inline-code">$1</code>');
-      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-      html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-      html = html.replace(/\n/g, '<br>');
-      return html;
-    },
-    loadHistories() {
-      let savedHistories;
-      try {
-        savedHistories = JSON.parse(localStorage.getItem('dashboard_chat_histories'));
-      } catch (e) { savedHistories = []; }
-
-      if (Array.isArray(savedHistories) && savedHistories.length > 0) {
-        this.chatHistories = savedHistories;
-        this.currentChatIndex = this.chatHistories.length - 1;
-      } else {
-        this.chatHistories = [];
-        // Start with a fresh conversation
-        this.startNewChat();
-      }
-    },
-    saveHistories() {
-      localStorage.setItem('dashboard_chat_histories', JSON.stringify(this.chatHistories));
-      CloudManager.scheduleSave();
-    },
-    startNewChat() {
-      const newConversation = {
-        id: Date.now(),
-        createdAt: new Date().toISOString(),
-        messages: [{ role: 'system', content: 'You are a helpful assistant integrated into a personal dashboard.' }]
-      };
-      this.chatHistories.push(newConversation);
-      this.currentChatIndex = this.chatHistories.length - 1;
-      this.isHistoryView = false;
-
-      const deleteAllBtn = aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
-
-      this.renderCurrentChat();
-      this.saveHistories();
-    },
-    deleteChat(index) {
-      this.chatHistories.splice(index, 1);
-      if (this.chatHistories.length === 0) {
-        this.startNewChat();
-      } else if (this.currentChatIndex >= index) {
-        // If we deleted the current chat or one before it, adjust the index
-        this.currentChatIndex = Math.max(0, this.currentChatIndex - 1);
-      }
-      this.saveHistories();
-      this.renderHistoryList();
-    },
-    deleteAllChats() {
-      if (confirm('Are you sure you want to delete ALL chat histories? This cannot be undone.')) {
-        this.chatHistories = [];
-        this.startNewChat();
-        if (this.isHistoryView) this.renderHistoryList();
-      }
-    },
-    toggleHistoryView() {
-      this.isHistoryView = !this.isHistoryView;
-      if (this.isHistoryView) {
-        this.renderHistoryList();
-      } else {
-        this.renderCurrentChat();
-      }
-      // Toggle visibility of the delete all button
-      const deleteAllBtn = aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) {
-        deleteAllBtn.classList.toggle('hidden', !this.isHistoryView);
-      }
-    },
-    renderHistoryList() {
-      if (!aiChatMessages) return;
-      aiChatMessages.innerHTML = '';
-      aiChatMessages.classList.add('ai-history-view');
-
-      const chats = Array.isArray(this.chatHistories) ? this.chatHistories : [];
-      chats.slice().reverse().forEach((chat, revIndex) => {
-        const originalIndex = chats.length - 1 - revIndex;
-        const firstUserMessage = Array.isArray(chat?.messages)
-          ? chat.messages.find((m) => m && m.role === 'user')
-          : null;
-        const previewText = String(firstUserMessage?.parts?.[0]?.text || firstUserMessage?.content || '').trim() || 'New Chat';
-        const createdAt = chat?.createdAt || chat?.updatedAt || Date.now();
-
-        const item = document.createElement('div');
-        item.className = `history-item${originalIndex === this.currentChatIndex ? ' active' : ''}`;
-
-        const content = document.createElement('div');
-        content.className = 'history-item-content';
-
-        const preview = document.createElement('div');
-        preview.className = 'history-item-preview';
-        preview.textContent = previewText;
-
-        const date = document.createElement('div');
-        date.className = 'history-item-date';
-        date.textContent = new Date(createdAt).toLocaleString();
-
-        content.appendChild(preview);
-        content.appendChild(date);
-
-        const deleteBtn = document.createElement('button');
-        deleteBtn.type = 'button';
-        deleteBtn.className = 'delete-chat-btn';
-        deleteBtn.title = 'Delete Chat';
-        deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
-
-        content.addEventListener('click', () => this.loadChat(originalIndex));
-        deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.deleteChat(originalIndex); });
-
-        item.appendChild(content);
-        item.appendChild(deleteBtn);
-        aiChatMessages.appendChild(item);
-      });
-    },
-    loadChat(index) {
-      this.currentChatIndex = index;
-      this.isHistoryView = false;
-
-      const deleteAllBtn = aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
-
-      this.renderCurrentChat();
-    },
-    renderCurrentChat() {
-      if (!aiChatMessages) return;
-      aiChatMessages.innerHTML = '';
-      aiChatMessages.classList.remove('ai-history-view');
-      const currentConversation = this.chatHistories[this.currentChatIndex];
-      let hasMessages = false;
-      if (currentConversation) {
-        currentConversation.messages.forEach(msg => {
-          if (msg.role !== 'system') {
-            const text = String(msg?.parts?.[0]?.text || msg?.content || '');
-            if (!text) return;
-            this.addMessage(msg.role, text);
-            hasMessages = true;
-          }
-        });
-      }
-      
-      if (!hasMessages) {
-        const emptyState = document.createElement('div');
-        emptyState.className = 'ai-empty-state';
-        emptyState.textContent = 'What can I help with?';
-        emptyState.style.cssText = 'height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-sub, #888); font-size: 1.2rem; opacity: 0.7;';
-        aiChatMessages.appendChild(emptyState);
-      }
-    },
-    addMessage(role, content) {
-      const emptyState = aiChatMessages.querySelector('.ai-empty-state');
-      if (emptyState) emptyState.remove();
-
-      const wasAtBottom = !this.autoScrollLocked && isScrollNearBottom(aiChatMessages, 2);
-
-      const messageEl = document.createElement('div');
-      messageEl.className = `chat-message ${role}`;
-      messageEl.style.position = 'relative';
-      
-      const contentEl = document.createElement('div');
-      contentEl.className = 'message-content';
-      messageEl.appendChild(contentEl);
-
-      // Add message copy button
-      const actionsEl = document.createElement('div');
-      actionsEl.className = 'message-actions';
-      actionsEl.style.cssText = 'display: flex; justify-content: flex-end; margin-top: 5px; opacity: 0; transition: opacity 0.2s;';
-      
-      const copyBtn = document.createElement('button');
-      copyBtn.className = 'copy-message-btn';
-      copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
-      copyBtn.title = 'Copy Message';
-      copyBtn.style.cssText = 'background: transparent; border: none; color: inherit; cursor: pointer; padding: 5px; opacity: 0.7;';
-      
-      copyBtn.addEventListener('click', () => {
-        const text = contentEl.dataset.rawContent || contentEl.innerText;
-        navigator.clipboard.writeText(text).then(() => {
-          const original = copyBtn.innerHTML;
-          copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-          setTimeout(() => copyBtn.innerHTML = original, 2000);
-        });
-      });
-      
-      actionsEl.appendChild(copyBtn);
-      messageEl.appendChild(actionsEl);
-      
-      // Show actions on hover
-      messageEl.addEventListener('mouseenter', () => actionsEl.style.opacity = '1');
-      messageEl.addEventListener('mouseleave', () => actionsEl.style.opacity = '0');
-
-      aiChatMessages.appendChild(messageEl);
-      this.updateMessage(contentEl, content);
-      if (wasAtBottom) this.scrollToBottom();
-      
-      return contentEl;
-    },
-    updateMessage(messageEl, content, options = {}) {
-      const isStreaming = options?.isStreaming === true;
-      const progressiveMarkdown = options?.progressiveMarkdown === true;
-      const markdownThrottleMs = Number(options?.markdownThrottleMs || 0);
-      const forceMarkdown = options?.forceMarkdown === true;
-      const rawText = String(content ?? '');
-
-      // Store raw content for copy-message button
-      messageEl.dataset.rawContent = rawText;
-
-      const hasMarked = typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined';
-      const wantsMarked = hasMarked && (!isStreaming || progressiveMarkdown);
-      let allowMarkedNow = wantsMarked;
-
-      if (wantsMarked && isStreaming && markdownThrottleMs > 0 && !forceMarkdown) {
-        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-        const last = Number(messageEl.dataset.lastMarkedRenderAt || 0);
-        if (Number.isFinite(last) && now - last < markdownThrottleMs) {
-          allowMarkedNow = false;
-        } else {
-          messageEl.dataset.lastMarkedRenderAt = String(now);
-        }
-      }
-
-      if (allowMarkedNow) {
-        let markdownText = rawText;
-        const fenceCount = (markdownText.match(/```/g) || []).length;
-        if (fenceCount % 2 === 1) markdownText += '\n```';
-
-        const dirtyHtml = marked.parse(markdownText, {
-          gfm: true,
-          breaks: true,
-          headerIds: false,
-          mangle: false,
-        });
-
-        messageEl.innerHTML = DOMPurify.sanitize(dirtyHtml, {
-          ADD_ATTR: ['target', 'rel', 'class', 'align'],
-          ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
-        });
-
-        if (!isStreaming) {
-          messageEl.querySelectorAll('a').forEach((link) => {
-            if (!(link instanceof HTMLAnchorElement)) return;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-          });
-
-          messageEl.querySelectorAll('pre').forEach((pre) => {
-            if (!(pre instanceof HTMLElement)) return;
-            if (pre.querySelector('.copy-code-btn')) return;
-            const codeEl = pre.querySelector('code');
-            if (!codeEl) return;
-
-            const copyBtn = document.createElement('button');
-            copyBtn.type = 'button';
-            copyBtn.className = 'copy-code-btn';
-            copyBtn.title = 'Copy code';
-            copyBtn.setAttribute('aria-label', 'Copy code');
-            copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
-
-            copyBtn.addEventListener('click', async () => {
-              const codeText = String(codeEl.textContent || '');
-              if (!codeText) return;
-              try {
-                await navigator.clipboard.writeText(codeText);
-                const original = copyBtn.innerHTML;
-                copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-                setTimeout(() => { copyBtn.innerHTML = original; }, 1200);
-              } catch (e) {
-                // ignore clipboard errors
-              }
-            });
-
-            pre.insertBefore(copyBtn, pre.firstChild);
-          });
-
-          messageEl.querySelectorAll('pre code').forEach((block) => {
-            try {
-              if (typeof hljs !== 'undefined') hljs.highlightElement(block);
-            } catch (e) {
-              console.warn('Syntax highlighting error:', e);
-            }
-          });
-        }
-
-        return;
-      }
-
-      const parts = rawText.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
-      let html = '';
-
-      parts.forEach((part) => {
-        if (part.startsWith('```')) {
-          let blockBody = part.slice(3);
-          if (blockBody.endsWith('```')) {
-            blockBody = blockBody.slice(0, -3);
-          }
-
-          let lang = 'plaintext';
-          const firstLineBreak = blockBody.indexOf('\n');
-          if (firstLineBreak > -1) {
-            const possibleLang = blockBody.slice(0, firstLineBreak).trim();
-            if (possibleLang && /^[\w+-]+$/.test(possibleLang)) {
-              lang = possibleLang.toLowerCase();
-              blockBody = blockBody.slice(firstLineBreak + 1);
-            }
-          }
-
-          const codeHtml = this.escapeHtml(blockBody.replace(/\n$/, ''));
-          html += `<pre><button type="button" class="copy-code-btn" title="Copy code" aria-label="Copy code"><i class="uil uil-copy"></i></button><code class="language-${lang}">${codeHtml}</code></pre>`;
-          return;
-        }
-
-        html += this.formatInlineMarkdown(part);
-      });
-
-      messageEl.innerHTML = html;
-
-      // Bind code-copy buttons
-      messageEl.querySelectorAll('.copy-code-btn').forEach((copyBtn) => {
-        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
-        copyBtn.dataset.bound = 'true';
-        copyBtn.addEventListener('click', async () => {
-          const pre = copyBtn.closest('pre');
-          const codeEl = pre ? pre.querySelector('code') : null;
-          const codeText = String(codeEl?.textContent || '');
-          if (!codeText) return;
-          try {
-            await navigator.clipboard.writeText(codeText);
-            const original = copyBtn.innerHTML;
-            copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-            setTimeout(() => {
-              copyBtn.innerHTML = original;
-            }, 1200);
-          } catch (e) {
-            // ignore clipboard errors
-          }
-        });
-      });
-
-      if (isStreaming) return;
-
-      // Highlight code blocks after final render
-      messageEl.querySelectorAll('pre code').forEach((block) => {
-        try {
-          if (typeof hljs !== 'undefined') hljs.highlightElement(block);
-        } catch (e) {
-          console.warn('Syntax highlighting error:', e);
-        }
-      });
-    },
-    async sendMessage(userInput) {
-      const apiKey = currentSettings.geminiApiKey;
-      if (!apiKey) {
-        const errorEl = this.addMessage('error', 'Google Gemini API key is not set. Please add it in the settings.');
-        const link = document.createElement('a');
-        link.href = 'https://aistudio.google.com/app/api-keys';
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'Get API Key';
-        link.style.cssText = 'color: inherit; text-decoration: underline; margin-left: 5px; font-weight: bold;';
-        errorEl.appendChild(link);
-        return;
-      }
-
-      this.isGenerating = true;
-      this.updateSubmitButtonState(true);
-      this.abortController = new AbortController();
-      let typingIndicator = null;
-
-      try {
-        if (!Array.isArray(this.chatHistories)) this.chatHistories = [];
-
-        if (!this.chatHistories[this.currentChatIndex]) {
-          this.startNewChat();
-        }
-
-        // Ensure messages array exists
-        const currentChat = this.chatHistories[this.currentChatIndex];
-        if (!currentChat.messages) currentChat.messages = [];
-
-        this.addMessage('user', userInput);
-        currentChat.messages.push({ role: 'user', parts: [{ text: userInput }] });
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Show "thinking" indicator while waiting for the API response
-        typingIndicator = document.createElement('div');
-        typingIndicator.className = 'typing-indicator';
-        typingIndicator.setAttribute('role', 'status');
-        typingIndicator.setAttribute('aria-live', 'polite');
-        typingIndicator.innerHTML = `<span class="typing-indicator__label">AI is thinking</span><span class="typing-indicator__dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
-        aiChatMessages.appendChild(typingIndicator);
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Gemini uses a different role structure and doesn't have a 'system' role in the main chat.
-        // We filter it out and will add it as a system instruction if needed.
-        const chatHistoryForApi = this.chatHistories[this.currentChatIndex].messages
-            .filter(msg => msg.role !== 'system')
-            .map(msg => ({
-                role: msg.role === 'assistant' ? 'model' : 'user', // Gemini uses 'model' for assistant
-                parts: msg.parts || [{ text: msg.content || '' }],
-            }));
-
-        const makeRequest = async (model) => {
-            return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: this.abortController.signal,
-                body: JSON.stringify({ contents: chatHistoryForApi })
-            });
-        };
-
-        let response = await makeRequest(currentSettings.aiModel);
-
-        // Fallback: If the chosen model doesn't exist (404/400), try a stable one so it still works
-        if (!response.ok && (response.status === 404 || response.status === 400)) {
-            if (currentSettings.aiModel !== 'gemini-2.0-flash') {
-                response = await makeRequest('gemini-2.0-flash');
-            }
-        }
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error?.message || 'An unknown API error occurred. Check your API key and billing status.');
-        }
-
-        const data = await response.json();
-        const assistantReply = data.candidates[0].content.parts[0].text;
-
-        if (typingIndicator && aiChatMessages.contains(typingIndicator)) {
-          aiChatMessages.removeChild(typingIndicator);
-          typingIndicator = null;
-        }
-
-        // Create message element for typing effect
-        const contentEl = this.addMessage('assistant', '');
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Simulate typing with progressive markdown rendering
-        let i = 0;
-        const stepChars = 10;
-        const stepDelayMs = 18;
-
-        await new Promise((resolve) => {
-          this.typingDoneResolver = resolve;
-
-          const typeWriter = () => {
-            if (!this.isGenerating) {
-              this.typingDoneResolver = null;
-              resolve();
-              return;
-            }
-
-            if (i < assistantReply.length) {
-              i = Math.min(assistantReply.length, i + stepChars);
-              const chunk = assistantReply.slice(0, i);
-              const isDone = i >= assistantReply.length;
-              const shouldStickToBottom = !this.autoScrollLocked;
-              this.updateMessage(contentEl, chunk, {
-                isStreaming: true,
-                progressiveMarkdown: true,
-                markdownThrottleMs: 90,
-                forceMarkdown: isDone,
-              });
-              if (shouldStickToBottom) this.scrollToBottom();
-              if (isDone) {
-                this.typingDoneResolver = null;
-                resolve();
-                return;
-              }
-              this.typingTimer = setTimeout(typeWriter, stepDelayMs);
-              return;
-            }
-
-            this.typingDoneResolver = null;
-            resolve();
-          };
-
-          typeWriter();
-        });
-
-        if (!this.isGenerating) return;
-
-        // Final render (adds code-copy buttons, link targets, highlighting, etc.)
-        this.updateMessage(contentEl, assistantReply, { isStreaming: false });
-        this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
-        this.saveHistories();
-        this.isGenerating = false;
-        this.updateSubmitButtonState(false);
-
-      } catch (error) {
-        if (typingIndicator && aiChatMessages?.contains(typingIndicator)) {
-          aiChatMessages.removeChild(typingIndicator);
-          typingIndicator = null;
-        }
-        if (error.name !== 'AbortError') {
-          this.addMessage('error', `Error: ${error.message}`);
-          console.error('AI Chat Error:', error);
-        }
-        this.isGenerating = false;
-        this.updateSubmitButtonState(false);
-      }
-    }
-  };
+    autoScrollLocked: false}, ["init","bindAutoScrollLock","scrollToBottom","stopGeneration","updateSubmitButtonState","escapeHtml","formatInlineMarkdown","loadHistories","saveHistories","startNewChat","deleteChat","deleteAllChats","toggleHistoryView","renderHistoryList","loadChat","renderCurrentChat","addMessage","updateMessage","sendMessage"]);
 
   // ------------------------------
   // LAYOUT MANAGEMENT
@@ -14418,7 +10662,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (appsSection) {
       const aiChatHtml = `<div id="ai-chat-widget" class="widget hidden" data-widget-id="ai_chat"><div class="widget-header"><div class="widget-title-container"><select id="ai-model-select-widget" class="widget-title-select"></select></div><div class="widget-actions"><button class="widget-btn history-btn" title="Chat History"><i class="uil uil-history"></i></button><button class="widget-btn delete-all-history-btn hidden" title="Delete All Chats"><i class="uil uil-trash"></i></button><button class="widget-btn clear-chat-btn" title="New Chat"><i class="uil uil-plus-circle"></i></button><button class="widget-btn fullscreen-btn" title="Toggle Fullscreen"><i class="uil uil-expand-arrows-alt"></i></button></div></div><div id="ai-chat-messages"></div><form id="ai-chat-form" style="display:flex; align-items:flex-end; gap:8px;"><textarea id="ai-chat-input" class="settings-input" placeholder="Ask something..." rows="1" style="resize:none; overflow-y:hidden; min-height:42px; padding:12px; height:42px;"></textarea><button type="submit" class="settings-btn" style="height:42px; margin-bottom:0;"><i class="uil uil-message"></i></button></form></div>`;
       appsSection.insertAdjacentHTML('beforeend', aiChatHtml);
-      
+
       // Inject Calendar Widget Placeholder
       const calendarHtml = `<div id="calendar-widget" class="widget hidden" data-widget-id="calendar"><div class="widget-header"><div class="widget-title-container"><h3 style="margin:0; font-size:1.3rem;">Calendar</h3></div><div class="widget-actions"><button class="widget-btn" id="calendar-search-toggle" title="Search Events"><i class="uil uil-search"></i></button></div></div><div id="calendar-search-container" style="display:none; margin-bottom: 10px;"><input type="text" id="calendar-search-input" class="settings-input" placeholder="Search events..." style="width:100%;"></div><div id="calendar-content" style="flex:1; display:flex; flex-direction:column; overflow:hidden; min-height:0;"></div></div>`;
       appsSection.insertAdjacentHTML('beforeend', calendarHtml);
@@ -14426,7 +10670,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Create View Toggle Buttons Container
       const toggleContainer = document.createElement('div');
       toggleContainer.style.cssText = 'display:flex; gap:10px; margin-right:10px;';
-      
+
       // Calendar Toggle Button
       const calToggleBtn = document.createElement('button');
       calToggleBtn.id = 'calendar-toggle-btn';
@@ -14447,7 +10691,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       aiChatWidget = document.getElementById('ai-chat-widget');
       calendarWidget = document.getElementById('calendar-widget');
-      
+
       if (calendarWidget) CalendarManager.bindSearchEvents();
 
       // View Switching Logic
@@ -14456,7 +10700,7 @@ document.addEventListener('DOMContentLoaded', () => {
           appsLoop.classList.add('hidden');
           aiChatWidget.classList.add('hidden');
           calendarWidget.classList.add('hidden');
-          
+
           // Reset buttons
           aiToggleBtn.classList.remove('active');
           calToggleBtn.classList.remove('active');
@@ -14536,9 +10780,119 @@ document.addEventListener('DOMContentLoaded', () => {
   // Expose CalendarManager to window for onclick handlers
   window.CalendarManager = CalendarManager;
 
+  const featureRuntime = {
+    get normalizeDashboardMode() { return normalizeDashboardMode; },
+    get cssColorToRgba() { return cssColorToRgba; },
+    get SITES() { return SITES; },
+    get designsListEl() { return designsListEl; },
+    get GLOBAL_SETTING_KEYS() { return GLOBAL_SETTING_KEYS; },
+    get convertSitesToWidgetApps() { return convertSitesToWidgetApps; },
+    get sanitizeDashboardDesignList() { return sanitizeDashboardDesignList; },
+
+    get openSettings() { return openSettings; },
+    get loadExternalScriptOnce() { return loadExternalScriptOnce; },
+    get AI_Chat() { return AI_Chat; },
+    get APPS() { return APPS; },
+    get CONFIG() { return CONFIG; },
+    get CalendarManager() { return CalendarManager; },
+    get CloudManager() { return CloudManager; },
+    get DEFAULTS() { return DEFAULTS; },
+    get LOCAL_META_KEYS() { return LOCAL_META_KEYS; },
+    get ONE_BUTTON_CALENDAR_WIDGET_ID() { return ONE_BUTTON_CALENDAR_WIDGET_ID; },
+    get ONE_BUTTON_DEFAULT_APP() { return ONE_BUTTON_DEFAULT_APP; },
+    get ONE_BUTTON_LAYOUT_KEY() { return ONE_BUTTON_LAYOUT_KEY; },
+    get ONE_BUTTON_MODE() { return ONE_BUTTON_MODE; },
+    get ONE_BUTTON_WIDGET_SETTINGS_KEY() { return ONE_BUTTON_WIDGET_SETTINGS_KEY; },
+    get OneButtonEditor() { return OneButtonEditor; },
+    get STORAGE_KEYS() { return STORAGE_KEYS; },
+    get addBgUrlBtn() { return addBgUrlBtn; },
+    get addCustomBackground() { return addCustomBackground; },
+    get aiChatForm() { return aiChatForm; },
+    get aiChatInput() { return aiChatInput; },
+    get aiChatMessages() { return aiChatMessages; },
+    get aiChatWidget() { return aiChatWidget; },
+    get applySetting() { return applySetting; },
+    get applySettingsData() { return applySettingsData; },
+    get backgroundOptionsContainer() { return backgroundOptionsContainer; },
+    get bgDimSlider() { return bgDimSlider; },
+    get bgFileInput() { return bgFileInput; },
+    get bgIntervalSelect() { return bgIntervalSelect; },
+    get bgModeSelect() { return bgModeSelect; },
+    get buildDesignPreviewDataUrl() { return settingsApi.buildDesignPreviewDataUrl; },
+    get buildDesignSnapshot() { return settingsApi.buildDesignSnapshot; },
+    get classicAppsEditMode() { return classicAppsEditMode; },
+    set classicAppsEditMode(value) { classicAppsEditMode = value; },
+    get classicAppsEditModeBtn() { return classicAppsEditModeBtn; },
+    get classicSitesEditMode() { return classicSitesEditMode; },
+    set classicSitesEditMode(value) { classicSitesEditMode = value; },
+    get clearClassicAppsDragState() { return clearClassicAppsDragState; },
+    get colorOptionsContainer() { return colorOptionsContainer; },
+    get currentSettings() { return currentSettings; },
+    get deleteAllChatsBtn() { return deleteAllChatsBtn; },
+    get designIncludeLinksToggle() { return designIncludeLinksToggle; },
+    get designIncludeWidgetsToggle() { return designIncludeWidgetsToggle; },
+    get designNameInput() { return designNameInput; },
+    get designSaveBtn() { return designSaveBtn; },
+    get escapeHtml() { return escapeHtml; },
+    get exportDesignsBtn() { return exportDesignsBtn; },
+    get exportSettings() { return exportSettings; },
+    get exportSettingsBtn() { return exportSettingsBtn; },
+    get geminiKeyVisibilityBtn() { return geminiKeyVisibilityBtn; },
+    get generateApps() { return generateApps; },
+    get generateSites() { return generateSites; },
+    get iconSizeSlider() { return iconSizeSlider; },
+    get importDesignsInput() { return importDesignsInput; },
+    get importDesignsOnly() { return settingsApi.importDesignsOnly; },
+    get importSettings() { return importSettings; },
+    get importSettingsInput() { return importSettingsInput; },
+    get isScrollNearBottom() { return isScrollNearBottom; },
+    get loadDashboardDesigns() { return loadDashboardDesigns; },
+    get loadStoredSettings() { return loadStoredSettings; },
+    get newBgUrlInput() { return newBgUrlInput; },
+    get normalizeDashboardUrl() { return normalizeDashboardUrl; },
+    get normalizeSearchEngineKey() { return normalizeSearchEngineKey; },
+    get openDesignExportModal() { return settingsApi.openDesignExportModal; },
+    get openaiApiKeyInput() { return openaiApiKeyInput; },
+    get prepareBackgroundUpload() { return prepareBackgroundUpload; },
+    get readIconFileAsDataUrl() { return readIconFileAsDataUrl; },
+    get renderCustomBackgrounds() { return renderCustomBackgrounds; },
+    get renderDesignsUI() { return settingsApi.renderDesignsUI; },
+    get renderLinkManagementUI() { return renderLinkManagementUI; },
+    get rerenderAllLinks() { return rerenderAllLinks; },
+    get resetDashboardBtn() { return resetDashboardBtn; },
+    get resetUnifiedDashboard() { return resetUnifiedDashboard; },
+    get safeParseJson() { return safeParseJson; },
+    get saveDashboardDesigns() { return saveDashboardDesigns; },
+    get saveLinks() { return saveLinks; },
+    get searchAiLauncherToggle() { return searchAiLauncherToggle; },
+    get searchCalendarLauncherToggle() { return searchCalendarLauncherToggle; },
+    get searchEngineSelect() { return searchEngineSelect; },
+    get searchEngineSelectorToggle() { return searchEngineSelectorToggle; },
+    get setRandomBackgroundImage() { return setRandomBackgroundImage; },
+    get setSettingsPreview() { return setSettingsPreview; },
+    get settingsCloseBtnTop() { return settingsCloseBtnTop; },
+    get settingsIcon() { return settingsIcon; },
+    get settingsNav() { return settingsNav; },
+    get settingsPanel() { return settingsPanel; },
+    get settingsPanelContent() { return settingsPanelContent; },
+    get settingsSearchApplyQuery() { return settingsSearchApplyQuery; },
+    set settingsSearchApplyQuery(value) { settingsSearchApplyQuery = value; },
+    get settingsSearchClearBtn() { return settingsSearchClearBtn; },
+    get settingsSearchClearQuery() { return settingsSearchClearQuery; },
+    set settingsSearchClearQuery(value) { settingsSearchClearQuery = value; },
+    get settingsSearchEmpty() { return settingsSearchEmpty; },
+    get settingsSearchInput() { return settingsSearchInput; },
+    get startBackgroundCycle() { return startBackgroundCycle; },
+    get updateSetting() { return updateSetting; },
+    get uploadBgBtn() { return uploadBgBtn; },
+    get websiteIconToggle() { return websiteIconToggle; },
+    get widgetSettingsBody() { return widgetSettingsBody; },
+    get widgetSettingsModal() { return widgetSettingsModal; },
+    get widgetSettingsTitle() { return widgetSettingsTitle; }
+  };
+
   // --- Initializations ---
   loadLinks();
-  updateTime();
   // Settings must be loaded before rendering the layout that depends on them
   loadAllSettings();
   if (searchInput instanceof HTMLInputElement) {
@@ -14575,15 +10929,20 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // Bind visible controls before the page accepts its first interaction.
-  setupSettings();
+  settingsIcon.addEventListener('click', openSettings);
   updateTime();
   focusPrimarySearch();
   requestAnimationFrame(focusPrimarySearch);
   window.addEventListener('pageshow', restoreSearchFocusWhenPageIsIdle);
   window.addEventListener('focus', restoreSearchFocusWhenPageIsIdle);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') restoreSearchFocusWhenPageIsIdle();
+    if (document.visibilityState === 'visible') {
+      updateTime();
+      restoreSearchFocusWhenPageIsIdle();
+    }
   });
+
+  performance.mark('dashboard-interactive');
 
   // Weather and account sync are useful but do not need to
   // delay the first keystroke on a newly opened tab.
@@ -14592,7 +10951,10 @@ document.addEventListener('DOMContentLoaded', () => {
     CloudManager.init();
     requestAnimationFrame(restoreSearchFocusWhenPageIsIdle);
   };
-  setTimeout(finishSecondaryStartup, 650);
+  requestAnimationFrame(() => {
+    if ('requestIdleCallback' in window) requestIdleCallback(finishSecondaryStartup, { timeout: 1500 });
+    else setTimeout(finishSecondaryStartup, 100);
+  });
   } catch (e) {
     try {
       const details = e?.stack || e?.message || String(e || 'Unknown error');

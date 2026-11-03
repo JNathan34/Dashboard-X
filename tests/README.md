@@ -64,3 +64,51 @@ real saved dashboard. Export a test backup before replacing its layout.
 5. Check desktop and phone widths, then switch offline and reload cached pages.
 6. On an authorized OAuth origin, verify sign-in, month/search navigation, and
    upload/restore of a disposable Google Drive dashboard save.
+
+## Startup performance verification on 2026-11-03
+
+### Initial optimization pass
+
+`npm ci`, `npm run build`, `npm test`, and `npm run test:performance` use the
+readable sources, committed minified assets, and an isolated Chrome profile.
+The performance test server adds 150 ms per request and disables HTTP caching;
+external services are excluded to measure dashboard startup independently.
+
+- Before: cold dashboard ready in 444 ms; cached ready in 354 ms, with three
+  shell requests still reaching the server on every reload.
+- After: cold ready in 424 ms; cached ready in 34 ms with zero shell network
+  requests; offline ready in 29 ms with saved notes restored.
+- JavaScript/CSS transfer payload before compression falls from 833,302 bytes
+  to approximately 523 KB (37% smaller).
+- 27 regression tests passed. Browser checks passed for immediate Settings,
+  previews deferred until opening Settings, initial install without a reload,
+  offline startup, a simulated v57-to-v58 update, saved notes and 390px layout.
+- A separate local Chrome check with real external requests confirmed wallpaper
+  previews load and no runtime error overlay appears.
+
+These are local lab results; production hosting, real-device performance and
+authenticated Google services have not been verified by this performance work.
+
+### Chunk loading and browser data pass
+
+- Startup JavaScript is now approximately 270 KB, compared with the original
+  654 KB (59% smaller). Settings/designs, widget editing, AI and Google account
+  code live in four deferred chunks, precached for offline use. The data-cache
+  helper is small and included in the startup bundle without another request.
+- Representative local run with 150 ms per server request: cold interactive in
+  402 ms; cached interactive in 26 ms; saved notes plus AI offline interactive in
+  28 ms. Cached startup makes zero HTML/JavaScript/CSS server requests.
+- 33 unit regressions passed. Expanded browser checks cover actual note edits,
+  widget setting changes, AI without a configured key, design saves, backup
+  import preserving removed search, offline Settings, IndexedDB weather restore,
+  two successive release upgrades and recovery after a missing optional chunk.
+- `npm run test:performance:slow` repeats the browser suite with 4x CPU slowdown.
+  That run passed, with cached interaction ready in 123 ms and offline ready in
+  144 ms with notes and AI restored. This emulates CPU pressure, not a specific
+  physical phone.
+- Builds derive cache revisions from file contents and generate the exact chunk
+  manifest. Repeating an unchanged build produces the same cache revision.
+- No production deployment or authenticated Google end-to-end check is claimed.
+- A separate browser run with external resources enabled passed Settings,
+  wallpaper previews and design saving without runtime errors. Mobile Settings
+  and saved design cards also received narrow-screen layout corrections.

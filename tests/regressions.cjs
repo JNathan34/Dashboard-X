@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8').replace(/\r\n/g, '\n');
+// Exercise the real functions after extracting optional features into modules.
+const source = ['script.js', 'features/cloud.js', 'features/ai.js', 'features/widget-settings.js', 'features/settings.js']
+  .map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n').replace(/\r\n/g, '\n').replace(/\bruntime\./g, '');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
 const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 const method = (name, from = 0) => {
@@ -190,12 +192,113 @@ test('a full browser cache does not discard a successful network response', asyn
   assert.equal(await ctx.networkFirst({}), response);
 });
 
+test('cached shell starts even when the network never responds', async () => {
+  const cached = new Response('cached script');
+  let fetches = 0;
+  const ctx = workerContext({ cached });
+  ctx.fetch = () => { fetches++; return new Promise(() => {}); };
+  const load = vm.runInContext('shellCacheFirst', ctx);
+  assert.equal(await load({ url: 'https://dashboard.test/script.min.js?v=57' }), cached);
+  assert.equal(fetches, 0);
+});
+
+test('shell matching includes the version so an unknown release cannot reuse current assets', () => {
+  const handlers = {};
+  const ctx = context({ self: { location: { href: 'https://dashboard.test/sw.js', origin: 'https://dashboard.test' },
+    addEventListener: (type, handler) => { handlers[type] = handler; } }, URL });
+  ctx.shellCacheFirst = () => 'shell';
+  ctx.staleWhileRevalidate = () => 'runtime';
+  vm.runInContext(worker.slice(0, worker.indexOf("self.addEventListener('install'"))
+    + worker.slice(worker.indexOf("self.addEventListener('fetch'")), ctx);
+  const result = version => {
+    let response;
+    handlers.fetch({ request: { url: `https://dashboard.test/script.min.js?v=${version}`, method: 'GET', mode: 'cors', destination: 'script' },
+      respondWith(value) { response = value; } });
+    return response;
+  };
+  assert.equal(result(58), 'shell');
+  assert.equal(result('unknown'), 'runtime');
+});
+
 test('uncached offline assets produce a valid Response and cache refresh stays alive', async () => {
   const ctx = workerContext({ failNetwork: true });
   let background;
   const response = await ctx.staleWhileRevalidate({}, { waitUntil(promise) { background = promise; } });
   assert.equal(response.type, 'error');
   await background;
+});
+
+test('saved wallpaper and font assets are reused without a background download', async () => {
+  const cached = new Response('saved wallpaper');
+  const ctx = workerContext({ cached });
+  let fetched = false;
+  ctx.fetch = () => { fetched = true; throw Error('must use saved bytes'); };
+  assert.equal(await vm.runInContext('visualCacheFirst', ctx)({}, { waitUntil() {} }), cached);
+  assert.equal(fetched, false);
+});
+
+test('a current migrated dashboard avoids rewriting old migration flags', () => {
+  const values = storage({ dashboard_unified_migration_v9: 'complete', apps: '[]' });
+  Object.defineProperty(values, 'setItem', { value() { throw Error('Startup must not write'); } });
+  const ctx = context({ localStorage: values,
+    STORAGE_KEYS: { GLOBAL_SETTINGS: 'global', MODE_SITES: { widgets: 'sites' }, MODE_APPS: { widgets: 'apps' } },
+    loadStoredSettings: () => ({ dashboardMode: 'widgets' }), safeParseJson: (_raw, fallback) => fallback,
+  });
+  vm.runInContext(between('  const migrateToUnifiedDashboard =', '  const hadPersistedDashboardData =') + '\nmigrateToUnifiedDashboard();', ctx);
+});
+
+function weatherCacheContext(value, available = true) {
+  const database = { transaction() {
+    const tx = { objectStore: () => ({ get: () => ({ result: value }), put: () => ({ result: 'weather' }) }) };
+    setTimeout(() => tx.oncomplete(), 0);
+    return tx;
+  } };
+  const ctx = context({ indexedDB: available ? { open() {
+    const request = { result: database };
+    setTimeout(() => request.onsuccess(), 0);
+    return request;
+  } } : undefined });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'features/browser-cache.js'), 'utf8').replaceAll('export ', ''), ctx);
+  return ctx;
+}
+
+test('weather cache accepts recent forecasts and rejects expired, future or malformed entries', async () => {
+  const now = Date.now();
+  const entry = { savedAt: now - 300000, data: { current_weather: { temperature: 19, weathercode: 0 } } };
+  assert.deepEqual(plain(await vm.runInContext('readWeatherCache()', weatherCacheContext(entry))), entry);
+  for (const saved of [null, { ...entry, savedAt: now - 86400001 }, { ...entry, savedAt: now + 60000 },
+    { savedAt: now, data: { current_weather: { temperature: 'broken' } } }]) {
+    assert.equal(await vm.runInContext('readWeatherCache()', weatherCacheContext(saved)), null);
+  }
+});
+
+test('unavailable IndexedDB leaves the dashboard usable without a weather cache', async () => {
+  const ctx = weatherCacheContext(null, false);
+  assert.equal(await vm.runInContext('readWeatherCache()', ctx), null);
+  assert.equal(await vm.runInContext('writeWeatherCache({})', ctx), null);
+});
+
+test('Google client initializes once for concurrent calls and restores the saved token before requests', async () => {
+  let loads = 0;
+  let inits = 0;
+  let token;
+  const ctx = context({ CONFIG: { GOOGLE: { API_KEY: 'test' } },
+    loadExternalScriptOnce: async () => { loads++; },
+    gapi: { load: (_name, callback) => callback(), client: { init: async () => { inits++; }, setToken(value) { token = value; } } },
+  });
+  const manager = { accessToken: 'saved-test-token' };
+  const init = vm.runInContext(method('initGapiClient'), ctx);
+  await Promise.all([init.call(manager), init.call(manager)]);
+  assert.equal(loads, 1);
+  assert.equal(inits, 1);
+  assert.equal(token.access_token, 'saved-test-token');
+});
+
+test('failed Google client loading resets its pending state for a later retry', async () => {
+  const ctx = context({ loadExternalScriptOnce: async () => { throw Error('offline'); } });
+  const manager = {};
+  await assert.rejects(() => vm.runInContext(method('initGapiClient'), ctx).call(manager), /offline/);
+  assert.equal(manager.gapiReady, null);
 });
 
 test('legacy backups use the transactional restore and preserve fractional layout', () => {

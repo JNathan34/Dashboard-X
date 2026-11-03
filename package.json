@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test tests/regressions.cjs",
+    "test:performance": "node tests/performance.cjs",
+    "test:performance:slow": "node tests/performance.cjs --slow"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.64.1"
+  }
+}

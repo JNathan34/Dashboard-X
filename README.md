@@ -22,6 +22,11 @@ Then open `http://localhost:8000`.
 
 ## Regression checks
 
+Install build/test dependencies with `npm ci`, then run `npm run build` after
+editing `script.js`, `style.css`, or `features/`. The generated `script.min.js`,
+`style.min.css`, and `chunks/` are committed and served directly, so static
+hosting needs no build service. Source files remain readable for editing.
+
 With Node.js installed, run:
 
 ```powershell
@@ -37,7 +42,32 @@ The tests use Node's built-in runner and need no packages. See
 
 The dashboard installs a service worker when served over HTTPS or localhost. After the first visit, the app shell and
 recently used visual assets are loaded from the browser cache for faster repeat starts and basic offline use. When
-deploying changes, update `APP_CACHE_VERSION` in `sw.js` so visitors receive the new files promptly.
+deploying changes, run `npm run build` and publish the generated files and entire
+`chunks/` directory together with `index.html` and `sw.js`. The build generates
+the worker's chunk manifest and cache revision from the actual file contents.
+Each worker serves its complete cached release immediately; a new revision
+installs before switching and reloading existing clients. Initial installation
+does not reload the page. The v58 asset URL prefix can remain unchanged between
+builds; change it in both HTML and worker when creating a new numbered release.
+
+Settings, widget editing, AI rendering and cloud sync use separate JavaScript
+chunks. Settings and editing load on demand; secondary startup runs after paint
+when the browser is idle. The worker saves every chunk for later offline use.
+Wallpapers and fonts reuse cached bytes without a background download on each
+visit. Drive/Calendar libraries load only for connected accounts or API use.
+
+Shortcuts, notes, layouts and settings still save to the existing localStorage
+keys. Weather responses use a separate, bounded IndexedDB cache: saved weather
+appears immediately during secondary startup, carries a saved-time label, and
+refreshes when needed. Responses older than 24 hours are ignored. A recent
+forecast for the same location is reused for up to 10 minutes. User data remains
+available to existing backup/restore functions.
+
+Run `npm run test:performance` with Google Chrome installed for an isolated
+browser check. It simulates 150 ms latency per local request, excludes external
+services, measures cold/cached/offline startup, and checks editing, persistence,
+offline chunks, cached weather, release updates and loading failures. These are
+local lab measurements, not production or Google integration timings.
 
 ## Google sign-in / Drive sync setup
 
