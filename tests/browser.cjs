@@ -4296,12 +4296,14 @@ test('home server shortcuts use private addresses, local artwork and exact path 
     await $('#site-category:enabled').waitFor();
   };
   await browse();
+  // Keep the pointer outside the grid so scrolling cannot trigger a hover fade.
+  await page.mouse.move(2,2);
   await $('#site-category').selectOption('Home server');
   for (const name of ['Overseerr','Immich','PlexPoint','ZimaOS','Seerr','Tautulli','FileFlows','Home Assistant']) {
     const button=$('#app-suggestions [aria-label="'+name+'"]');
     await button.scrollIntoViewIfNeeded();
     await button.locator('.local-art').waitFor();
-    assert.ok(await button.evaluate(button=>getComputedStyle(button).backgroundColor==='rgba(0, 0, 0, 0)' || button.matches(':hover,:focus-visible')));
+    assert.equal(await button.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)',name);
   }
   await $('#filter-popular').fill('Image');
   await click('#app-suggestions [aria-label="Immich"]');
