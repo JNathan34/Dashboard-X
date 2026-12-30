@@ -17,7 +17,7 @@ The full run builds the distribution, verifies both ZIPs, executes the Node and 
 | Command | What it checks |
 | --- | --- |
 | `npm test` | Storage and widget regressions, placement and migration, server setup, session lifetime, access controls, media and Pages forwarding |
-| `npm run test:package` | Rebuild, byte comparison for every archived file, eager import graph, two install paths, old cached scripts, upgrade with unfinished input and offline navigation |
+| `npm run test:package` | Rebuild, byte comparison for every archived file, eager import graph, two install paths, old cached scripts, upgrades with unfinished input, offline navigation and HTTPS checks that private media and metrics stay out of the cache |
 | `npm run test:browser` | Real interactions in clean browser contexts. Run `npm run build` first after editing source. |
 | `npm run test:performance` | Cold start, repeat visit, saved data, offline use, simulated release updates and recovery from a failed optional script |
 | `npm run test:performance:slow` | The same checks at four times CPU slowdown |
@@ -25,7 +25,7 @@ The full run builds the distribution, verifies both ZIPs, executes the Node and 
 
 To verify migration from the previous project revision, run `npm run test:upgrade` after building. This optional test needs Git history that includes commit `49843fb`. It reads that release directly from Git, creates a note and a task in its editor, and saves a real JSON download. It tests updates at both the root and a subdirectory, checks offline reopening, and imports the download in a clean browser context. The main test suite also runs from a source folder without Git history.
 
-The new-tab benchmark defaults to Playwright Firefox, a 1920 × 920 viewport, five warm tabs and 90 ms of server response delay. Override `DASH_BROWSER`, `DASH_SAMPLES` or `DASH_LATENCY`. It measures the first frame where all 15 links can receive clicks at their centres, including time spent on navigation. It does not measure launching a browser process or fetching an external destination. The interaction suite also holds the application and stylesheet back to exercise the early links, including a click that spans startup.
+The new-tab benchmark defaults to Playwright Firefox, a 1920 × 920 viewport, five warm tabs and 90 ms of server response delay. Override `DASH_BROWSER`, `DASH_SAMPLES` or `DASH_LATENCY`. It measures the first frame where all 15 links can receive clicks at their centres, including time spent on navigation. It does not measure launching a browser process or fetching an external destination. The interaction suite also holds the application and stylesheet back to exercise the early links, including a click that spans startup. A separate case holds a host-injected script open, uses search and starts editing before releasing it, then verifies that the dashboard starts exactly once.
 
 The performance server introduces 150 ms of latency per request and disables the HTTP cache. Service worker caching remains active. The measurements describe local runs. Machine load, network conditions and the installed browser affect the timings.
 
@@ -45,7 +45,7 @@ finally {
 }
 ```
 
-`DASH_BROWSER` also accepts `msedge` for installed Edge or `chromium` for Playwright Chromium. Two tests require Chromium's touch and performance protocols and are skipped on Firefox and WebKit. The native sound rendering case also requires OfflineAudioContext, which some WebKit builds omit. A separate case always checks visible alerts when audio is disabled. The package and performance suites use installed Chrome.
+`DASH_BROWSER` also accepts `msedge` for installed Edge or `chromium` for Playwright Chromium. Two tests require Chromium's touch and performance protocols and are skipped on Firefox and WebKit. The rotation test skips Firefox because Playwright cannot emulate a mobile viewport there. The native sound rendering case also requires OfflineAudioContext, which some WebKit builds omit. A separate case always checks visible alerts when audio is disabled. The package and performance suites use installed Chrome.
 
 Run a focused check while developing.
 

@@ -324,9 +324,14 @@ const GLOBAL_SETTING_KEYS = new Set([
 // =================================================================================
 // MAIN SCRIPT
 // =================================================================================
-document.addEventListener('DOMContentLoaded', () => {
-  // Wait for a valid stylesheet before measuring widgets or migrating layouts.
-  if (getComputedStyle(document.documentElement).getPropertyValue('--dashboard-styles').trim() !== 'ready') return;
+// The main module runs after parsing. A host may inject other deferred
+// scripts that keep DOMContentLoaded pending even when our UI is ready.
+function startDashboard() {
+  // Never measure widgets or migrate positions with a missing stylesheet.
+  if (getComputedStyle(document.documentElement).getPropertyValue('--dashboard-styles').trim() !== 'ready') {
+    document.querySelector('link[rel="stylesheet"]')?.addEventListener('load',startDashboard,{once:true});
+    return;
+  }
   try {
   // --- DOM Elements ---
   let searchInput = document.getElementById("main-search");
@@ -7015,6 +7020,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   performance.mark('dashboard-interactive');
+  window.dispatchEvent(new Event('dashboard-ready'));
 
   // Weather and account sync are useful but do not need to
   // delay the first keystroke on a newly opened tab.
@@ -7036,4 +7042,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     throw e;
   }
-});
+}
+
+startDashboard();

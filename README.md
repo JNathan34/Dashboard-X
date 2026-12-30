@@ -34,6 +34,15 @@ Each page has separate arrangements for phones, tablets and desktops. Editing on
 
 If you used an earlier release, your page may still use **Automatic** or **Original pixels**. Choose **Edit → Freeform grid** for full placement controls. Adding a second page switches to the grid.
 
+### Reuse a layout on a new page
+
+1. Open the layers button beside **New page**. Choose **Layouts → Import layout** and select a Dashboard X layout JSON file.
+2. Confirm the layout name and card count. This adds it to your library and leaves the current page alone.
+3. Close the library. Choose **New page**, give it a name, choose the saved layout under **Start with** and select **Create page**.
+4. To open there every time, go to **Pages & layouts → Pages → When the dashboard opens** and select that page.
+
+For a five-column launcher, choose **Centred** in **Layouts**. Change the number of columns in **Edit → Grid**. You can move each card individually afterward.
+
 [Saved layouts](docs/layouts.webp) · [Phone layout](docs/mobile.webp) · [Shortcut settings](docs/settings.webp)
 
 ## Apps, widgets and search

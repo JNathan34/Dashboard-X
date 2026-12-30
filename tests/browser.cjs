@@ -3167,6 +3167,45 @@ test('Google handles a blocked popup, partial consent, switching accounts and re
   assert.deepEqual(driveCalls,['Bearer all']);
 });
 
+test('a slow deferred script added by the host cannot delay search, editing or layout startup',async()=>{
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
+  const html=String(readSite()['index.html']).replace('</body>','<script defer src="host-metrics.js"></script></body>');
+  let release;
+  const blocked=new Promise(resolve=>{release=resolve;});
+  try {
+    page.setDefaultTimeout(5000);
+    await page.route(origin,route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.route(origin+'host-metrics.js',async route=>{
+      await blocked;
+      await route.fulfill({contentType:'application/javascript',body:'window.metricsLoaded = true;'}).catch(()=>{});
+    });
+    const requested=page.waitForRequest(origin+'host-metrics.js');
+    await page.goto(origin,{waitUntil:'commit'});
+    await requested;
+    await page.locator('body:not(.dashboard-layout-pending) a.apps-item').first().waitFor();
+    const status=()=>page.evaluate(()=>({
+      ready:document.readyState,
+      starts:performance.getEntriesByName('dashboard-interactive').length,
+      host:!!window.metricsLoaded
+    }));
+    assert.deepEqual(await status(),{ready:'interactive',starts:1,host:false});
+    await page.locator('#main-search').fill('you');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.locator('#main-search').inputValue(),'YouTube');
+    await page.keyboard.press('Escape');
+    await page.locator('#single-button-edit-btn').click();
+    await page.locator('body.one-button-edit #layout-save').waitFor();
+    release();
+    await page.waitForLoadState('load');
+    assert.deepEqual(await status(),{ready:'complete',starts:1,host:true});
+    assert.ok(await page.locator('body.one-button-edit #layout-save').isVisible());
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
 test('a first visit can launch shortcuts before the app or stylesheet arrives, without a layout shift',async()=>{
   for (const [width,height] of [[1920,920],[1366,768],[768,1024],[390,844],[320,568]]) {
     const context=await browser.newContext({viewport:{width,height},serviceWorkers:'block'});
