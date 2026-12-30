@@ -131,7 +131,7 @@ const CONFIG = {
     searchEngine: 'google', // google | bing | duckduckgo
     showSearchEngineSelector: true,
     showCalendarSearchLauncher: false,
-    showAiSearchLauncher: true,
+    showAiSearchLauncher: false,
     hideFloatingEditButton: false,
   },
   // Google Cloud Configuration
@@ -431,7 +431,7 @@ function startDashboard() {
 
     if (inputEl instanceof HTMLInputElement) {
       if (shouldAutoUpdateSearchPlaceholder(inputEl) || inputEl.dataset.defaultPrompt === inputEl.placeholder) {
-        const tiny=inputEl.closest('.small-search') && !document.body.classList.contains('flow-layout');
+        const tiny=inputEl.closest('.small-search');
         inputEl.placeholder = inputEl.dataset.defaultPrompt = tiny ? 'Search' : buildDefaultSearchPlaceholder(meta.key);
         inputEl.setAttribute('aria-label', 'Search with ' + meta.label);
       }
@@ -938,11 +938,11 @@ function startDashboard() {
     return {layout,appearance};
   }
 
-  const starterLayout = apps => ({
-    ...buildClassicDashboardWidgetLayout(apps),
-    'widget-todo': {x: 20, y: 440, w: 4, h: 3},
-    'widget-notes': {x: 390, y: 440, w: 4, h: 3},
-  });
+  const starterLayout = apps => {
+    const layout=buildClassicDashboardWidgetLayout(apps);
+    delete layout['widget-weather'];
+    return layout;
+  };
 
   const restoreClassicDashboardAsWidgets = (classicSettings, widgetSettings, classicApps, classicSites, fresh = false) => {
     const unifiedApps = convertSitesToWidgetApps(classicApps, classicSites);
@@ -952,6 +952,7 @@ function startDashboard() {
     const {layout,appearance} = migratedWidgetState(unifiedApps,
       fresh ? starterLayout(unifiedApps) : safeParseJson(localStorage.getItem('dashboard_single_button_layout'),{}),
       safeParseJson(localStorage.getItem('dashboard_single_widget_settings'),{}));
+    if (fresh) delete layout['widget-weather'];
     localStorage.setItem('dashboard_single_button_layout', JSON.stringify(layout));
     localStorage.setItem('dashboard_single_widget_settings', JSON.stringify(appearance));
     localStorage.setItem('dashboard_classic_responsive_layout', '1');
@@ -1238,8 +1239,10 @@ function startDashboard() {
       this.server=this.cards.server;
       this.launcher = createLauncher({
         editor: this, getApps: () => APPS, saveLinks, generateApps, openSettings,
+        refreshCalendar:()=>CalendarManager.render(),
         normalizeDashboardUrl, settings: currentSettings, updateSetting, updateTime,
         dismissSuggestions, getLocation, store:dashboardStore, exportSettings,
+        onlinePhotos:DEFAULTS.BACKGROUND_IMAGES.filter(bg=>bg.startsWith(`https://`)),
         saveAll:data=>dashboardStore.commit({[pagesKey]:data,[ONE_BUTTON_WIDGET_SETTINGS_KEY]:this.widgetSettingsById,
           [ONE_BUTTON_LAYOUT_KEY]:this.layoutById,[STORAGE_KEYS.MODE_APPS.widgets]:APPS}),
       });
@@ -1259,7 +1262,7 @@ function startDashboard() {
       this.ensureSavedUtilityWidgets();
       if (localStorage.getItem('dashboard_classic_responsive_layout') === '1') {
         this.ensureTimeWidget(ONE_BUTTON_TIME_WIDGET_ID);
-        this.ensureWeatherWidget(ONE_BUTTON_WEATHER_WIDGET_ID);
+        if (this.layoutById[ONE_BUTTON_WEATHER_WIDGET_ID]) this.ensureWeatherWidget(ONE_BUTTON_WEATHER_WIDGET_ID);
       }
       // Apply the complete saved/responsive layout synchronously so the first
       // visible frame is already correct.
@@ -1273,7 +1276,26 @@ function startDashboard() {
         });
         // refresh already coalesces work into a single frame. Waiting another
         // frame here briefly exposes the last orientation's canvas on phones.
-        window.addEventListener('resize', () => this.refresh({persistLayout:false}));
+        const fit=()=>this.refresh({persistLayout:false});
+        window.addEventListener('resize',fit);
+        // Restore the live display after a monitor change while a tab was
+        // suspended or in the browser's back/forward cache.
+        window.addEventListener('pageshow',e=>{if (e.persisted) fit();});
+        document.addEventListener('visibilitychange',()=>{
+          const grid=this.launcher?.workspace.g;
+          if (!document.hidden && (grid?.width!==innerWidth || grid?.height!==innerHeight)) fit();
+        });
+        // Firefox and Chromium can switch screen density before a resize.
+        // Re-arm the query at each new ratio. Grid units always use CSS px.
+        const watchDensity=()=>{
+          const dpr=window.devicePixelRatio;
+          if (!dpr) return;
+          matchMedia('(resolution: '+dpr+'dppx)').addEventListener('change',()=>{
+            fit();
+            watchDensity();
+          },{once:true});
+        };
+        watchDensity();
         this.resizeBound = true;
       }
     },
@@ -3765,7 +3787,7 @@ function startDashboard() {
       const type = weatherView ? 'weather' : option === 'clock' ? 'time' : option;
       if (protectedType(type) && !this.server.unlocked) return notify('Unlock server widgets first.');
       const overlay = this.getWidgetsByType(type).find(el => el.dataset.launcherOverlay === 'true' &&
-        (type!=='ai' || this.launcher.workspace.owns(el.dataset.id)));
+        this.launcher.workspace.owns(el.dataset.id));
       const id = overlay?.dataset.id || (type==='ai' && this.savedAssistantId()) || this.buildUtilityWidgetId(type);
       if (!id) return;
       if (this.isWidgetRemoved(id)) {
@@ -5000,6 +5022,7 @@ function startDashboard() {
     },
 
     setEditMode(enabled) {
+      const keepFocus=document.activeElement===this.toggleBtn;
       this.isEditMode = !!enabled;
       this.launcher?.setEditing(this.isEditMode);
       for (const widget of this.getWidgets()) {
@@ -5008,6 +5031,7 @@ function startDashboard() {
       }
       document.body.classList.toggle('one-button-edit', this.isEditMode);
       this.launcher?.workspace?.edit(this.isEditMode);
+      if (keepFocus) this.toggleBtn.focus({preventScroll:true});
       if (!this.isEditMode) this.closeWidgetSettingsPanel();
       if (!this.isEditMode && this.deleteMode) this.setDeleteMode(false);
 
@@ -5263,6 +5287,7 @@ function startDashboard() {
     const needle = query.toLowerCase();
     const found=[];
     for (const app of APPS) {
+      if (OneButtonEditor.launcher && !OneButtonEditor.launcher.workspace.owns(app.id)) continue;
       const label=OneButtonEditor.widgetSettingsById[app.id]?.labelText || app.name;
       const names=[String(label).toLowerCase(),app.name.toLowerCase()];
       const domain=app.url.replace(/^https?:\/\/(www\.)?/i,'').toLowerCase();
@@ -5494,6 +5519,9 @@ function startDashboard() {
       appLink.className = 'apps-item';
       appLink.href = app.url;
       appLink.title = app.url;
+      // Filtering must work before the screen containing this link has
+      // ever been painted. Set the accessible name for every link now.
+      appLink.setAttribute('aria-label',app.name||app.url);
       appLink.target = linkTarget(app.id);
       if (app.group) appLink.dataset.group=app.group;
       appLink.rel = 'noopener';
@@ -5737,7 +5765,8 @@ function startDashboard() {
 
   function syncThemeSelection() {
     const scene=document.body.dataset.boardScene;
-    const selectedBackground=scene?'./assets/'+scene+'.webp':currentSettings.bgMode==='shuffle'?'shuffle'
+    const selectedBackground=scene?.startsWith('online-')?DEFAULTS.BACKGROUND_IMAGES.filter(bg=>bg.startsWith('https://'))[Number(scene.slice(7))]
+      :scene?'./assets/'+scene+'.webp':currentSettings.bgMode==='shuffle'?'shuffle'
       :currentSettings.bgMode==='static'?currentSettings.background:null;
     for (const el of document.querySelectorAll('.background-grid .background-option[data-bg]')) {
       const on=el.dataset.bg===selectedBackground;
@@ -6391,7 +6420,7 @@ function startDashboard() {
   }
 
   function portableSetting(key, value) {
-    return ['geminiApiKey','openaiApiKey','dashboard_ai_profiles_v1','dashboard_ai_tab_v1','aiProfiles','aiApiKey','apiKey','serverWidgetAccess','dashboard_server_widget_access_v1','google_access_token','google_token_expiry','google_user_info','google_access_scopes','google_calendar_enabled','dashboard_private_enabled','dashboard_server_link','__proto__','prototype','constructor'].includes(key) ? undefined : value;
+    return ['geminiApiKey','openaiApiKey','dashboard_ai_profiles_v1','dashboard_ai_tab_v1','aiProfiles','aiApiKey','apiKey','serverWidgetAccess','dashboard_server_widget_access_v1','google_session_id','google_access_token','google_token_expiry','google_user_info','google_access_scopes','google_calendar_enabled','dashboard_private_enabled','dashboard_server_link','__proto__','prototype','constructor'].includes(key) ? undefined : value;
   }
 
   function applySettingsData(imported) {
@@ -6628,7 +6657,9 @@ function startDashboard() {
     searchResults: [],
     combinedEvents(search = false,remoteItems = null) {
       const query=this.searchQuery.trim().toLocaleLowerCase();
-      const tasks=datedTasks(OneButtonEditor.layoutById,OneButtonEditor.widgetSettingsById);
+      const workspace=OneButtonEditor.launcher?.workspace;
+      const tasks=datedTasks(OneButtonEditor.layoutById,OneButtonEditor.widgetSettingsById)
+        .filter(task=>!workspace || workspace.owns(task.taskWidget));
       const local = [...localEvents(currentSettings).map(event=>({...event,dashboardEvent:true,taskWidget:null})),...tasks]
         .filter(event => !search || [event.summary,event.location,event.description,event.listTitle].some(value=>String(value||'').toLocaleLowerCase().includes(query)));
       const remote = (remoteItems || (search ? this.searchResults : this.events)).map(event => ({...event,dashboardEvent:false,taskWidget:null}));
@@ -7077,8 +7108,8 @@ function startDashboard() {
   // Weather and account sync are useful but do not need to
   // delay the first keystroke on a newly opened tab.
   const finishSecondaryStartup = () => {
-    getLocation();
-    if (localStorage.getItem('google_user_info') || localStorage.getItem('google_access_token')) CloudManager.init();
+    if (OneButtonEditor.getWidgetsByType('weather').length) getLocation();
+    if (localStorage.getItem('google_session_id') || localStorage.getItem('google_user_info') || localStorage.getItem('google_access_token')) CloudManager.init();
     requestAnimationFrame(restoreSearchFocusWhenPageIsIdle);
   };
   requestAnimationFrame(() => {

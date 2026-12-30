@@ -232,8 +232,21 @@ export function createAccess(editor,origin,tools) {
         </div>
         <p role="status" aria-live="polite"></p>
         <form id="server-login" class="server-form" autocomplete="off">
-          <label for="server-code">Admin code</label>
+          <div class="code-help">
+            <strong>Unlock your server</strong>
+            <p>Paste the code from <b>Dashboard-X-admin-code.txt</b> or open the file below. Your server password stays separate.</p>
+          </div>
+          <label for="server-code">Dashboard admin code</label>
           <input id="server-code" name="code" class="settings-input" type="password" maxlength="512" placeholder="Enter your dashboard code" autocomplete="off" required>
+          <div class="code-tools">
+            <input type="file" id="server-code-file" hidden accept=".txt,text/plain">
+            <button class="settings-btn" id="server-pick-code" type="button"><i class="uil uil-file-plus-2" aria-hidden="true"></i> Open code file</button>
+            <details class="disclosure"><summary>Where’s my code?</summary>
+              <p>On the Windows PC used for setup, press <kbd>Win + R</kbd> and open this folder.</p>
+              <code>%LOCALAPPDATA%\\Dashboard X</code>
+              <p>Open <b>Dashboard-X-admin-code.txt</b> and copy the single line. For another installation, use the code from its owner.</p>
+            </details>
+          </div>
           <label class="settings-inline-toggle"><input type="checkbox" name="remember"> Keep me connected for 30 days</label>
           <button class="settings-btn" type="submit"><i class="uil uil-lock-open"></i> Unlock widgets</button>
           <p class="settings-subtitle">Use a trusted device. Restarting the server ends the session.</p>
@@ -253,6 +266,23 @@ export function createAccess(editor,origin,tools) {
         <button class="settings-btn" id="server-retry" hidden>Retry locking</button>`;
       root.querySelector('.access-indicator span').textContent=location.host;
       root.querySelector('#server-login').onsubmit=login;
+      const filePicker=root.querySelector('#server-code-file');
+      const codeField=root.querySelector('#server-code');
+      root.querySelector('#server-pick-code').onclick=()=>filePicker.click();
+      filePicker.onchange=async()=>{
+        const file=filePicker.files[0];
+        filePicker.value='';
+        if (!file || busy) return;
+        try {
+          if (file.size>2048 || !/\.txt$/i.test(file.name)) throw Error();
+          const text=(await file.text()).trim();
+          if (!text || text.length>512 || /[\r\n]/.test(text)) throw Error();
+          if (!settings.classList.contains('open') || unlocked) return;
+          codeField.value=text;
+          status('Code ready. Choose Unlock widgets to connect.');
+          root.querySelector('#server-login [type=submit]').focus();
+        } catch {status('Choose the text file containing just your dashboard code.',true);}
+      };
       root.querySelector('#server-lock').onclick=logout;
       root.querySelector('#server-retry').onclick=logout;
       root.querySelector('#server-add').onclick=()=>{

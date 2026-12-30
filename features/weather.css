@@ -105,9 +105,6 @@
   #weather-details-content .forecast-stats {font-size:.9rem}
 }
 
-body.flow-layout #apps .one-button-weather-widget.weather-view-forecast[data-place]:not(.fullscreen) {
-  grid-row:span 2;height:calc(2 * var(--card-height,218px) + var(--gap))!important;
-}
 .weather-view-forecast .day-list {flex:1;grid-template-rows:repeat(7,minmax(28px,1fr));gap:0}
 .weather-info .forecast-day {border-bottom:1px solid #ffffff14;padding-block:0}
 .weather-info .forecast-day:last-child {border:0}

@@ -1,3 +1,4 @@
+import {pagesKey} from './workspace-data.js';
 import {notify} from './shared.js';
 
 function webAddress(value) {
@@ -63,7 +64,9 @@ function appendLinks(runtime,links) {
   const editor=runtime.OneButtonEditor;
   const layout={...editor.layoutById};
   const apps=[...runtime.APPS];
-  const seen=new Set(apps.map(app=>webAddress(app.url)?.href));
+  const space=editor.launcher.workspace;
+  const assigned={...space.data.assigned};
+  const seen=new Set(apps.filter(app=>space.owns(app.id)).map(app=>webAddress(app.url)?.href));
   const used=new Set([...apps.map(app=>app.id),...Object.keys(layout),...Object.keys(editor.widgetSettingsById)]);
   const boxes=Object.values(layout);
   const y=editor.placeBelow(2,1.25,layout).y;
@@ -78,6 +81,7 @@ function appendLinks(runtime,links) {
     let id='app-bookmark-'+batch+'-'+count;
     while (used.has(id)) id+='-1';
     used.add(id);
+    if (space.page!=='home') assigned[id]=space.page;
     apps.push({id,name,url,icon:'initials',...(group?{group}:{})});
     layout[id]={x:(count%columns)*stride*2,y:y+Math.floor(count/columns)*stride*1.25,w:2,h:1.25};
     count++;
@@ -85,9 +89,12 @@ function appendLinks(runtime,links) {
   if (!count) return 0;
   const ok=runtime.dashboardStore.commit({
     [runtime.STORAGE_KEYS.MODE_APPS.widgets]:apps,
+    [pagesKey]:{...space.data,assigned},
     [runtime.ONE_BUTTON_LAYOUT_KEY]:layout
   },{tentative:true});
   if (!ok) return 0;
+  space.data.assigned=assigned;
+  space.clearHistory();
   runtime.APPS.splice(0,runtime.APPS.length,...apps);
   editor.layoutById=layout;
   runtime.generateApps();
@@ -182,7 +189,7 @@ function reviewBookmarks(runtime,fileName,{links,invalid,duplicates},close) {
     }
     dialog.close();
     close();
-    runtime.OneButtonEditor.launcher.showApps();
+    runtime.OneButtonEditor.launcher.workspace.refresh();
     notify('Added '+count+(count===1?' shortcut':' shortcuts'));
   };
   dialog.onclose=()=>dialog.remove();
@@ -194,7 +201,7 @@ function reviewBookmarks(runtime,fileName,{links,invalid,duplicates},close) {
 export function setupBookmarks(runtime,close) {
   const input=document.getElementById('bookmark-input');
   const choose=document.getElementById('import-bookmarks');
-  document.getElementById('export-bookmarks').onclick=()=>exportBookmarks(runtime.APPS,runtime.groupName);
+  document.getElementById('export-bookmarks').onclick=()=>exportBookmarks(runtime.APPS.filter(app=>runtime.OneButtonEditor.launcher.workspace.owns(app.id)),runtime.groupName);
   choose.onclick=()=>input.click();
   input.onchange=async()=>{
     const file=input.files[0];
@@ -202,7 +209,7 @@ export function setupBookmarks(runtime,close) {
     if (!file) return;
     choose.disabled=true;
     try {
-      const parsed=readBookmarks(await file.text(),runtime.APPS,runtime.groupName);
+      const parsed=readBookmarks(await file.text(),runtime.APPS.filter(app=>runtime.OneButtonEditor.launcher.workspace.owns(app.id)),runtime.groupName);
       if (runtime.settingsPanel.classList.contains('open')) reviewBookmarks(runtime,file.name,parsed,close);
     } catch {notify('Could not open this file. Choose your browser’s bookmarks HTML export.');}
     finally {choose.disabled=false;}

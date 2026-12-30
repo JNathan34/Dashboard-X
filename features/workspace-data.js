@@ -31,10 +31,17 @@ export function emptyWorkspace() {
 export function validView(view) {
   return plain(view) &&
     (view.columns==null || Number.isInteger(view.columns) && view.columns>=2 && view.columns<=10) &&
+    (view.phoneColumns==null || Number.isInteger(view.phoneColumns) && view.phoneColumns>=2 && view.phoneColumns<=3) &&
+    (view.tabletColumns==null || Number.isInteger(view.tabletColumns) && view.tabletColumns>=2 && view.tabletColumns<=10) &&
     (view.gap==null || Number.isFinite(view.gap) && view.gap>=6 && view.gap<=28) &&
+    (view.rows==null || Array.isArray(view.rows) && view.rows.length<=100 && view.rows.every(row=>
+      plain(row) && Array.isArray(row.cards) && row.cards.length<=80 && row.cards.every(safe) &&
+      Number.isFinite(row.h) && row.h>=50 && row.h<=2000 && Number.isFinite(row.w) && row.w>=100 && row.w<=5000 &&
+      (row.weights==null || Array.isArray(row.weights) && row.weights.length===row.cards.length && row.weights.every(n=>Number.isInteger(n)&&n>=1&&n<=100)))) &&
+    (view.simple==null || typeof view.simple==='boolean') &&
     (!view.mode || ['grid','auto','free'].includes(view.mode)) &&
     (!view.policy || ['swap','push','layer'].includes(view.policy)) &&
-    (view.scene==null || ['','alpine','aurora','dunes','midnight','scene-the-night-is-coming','scene-tufa-at-night','scene-bonzai-rock-sunset','scene-golden-gate-afternoon','scene-horseshoe-bend-sunset','scene-sierra-heavens','scene-lone-pine-sunset','scene-ripples'].includes(view.scene)) &&
+    (view.scene==null || (typeof view.scene==='string' && /^online-(?:[0-9]|[12]\d|3[0-4])$/.test(view.scene)) || ['','alpine','aurora','dunes','midnight','scene-the-night-is-coming','scene-tufa-at-night','scene-bonzai-rock-sunset','scene-golden-gate-afternoon','scene-horseshoe-bend-sunset','scene-sierra-heavens','scene-lone-pine-sunset','scene-ripples'].includes(view.scene)) &&
     (!view.style || ['glass','brand'].includes(view.style)) &&
     (!view.preset || ['focus','pack','everyday','blank','server','plan'].includes(view.preset)) &&
     (!view.legacy || plain(view.legacy) && Object.entries(view.legacy).every(([id,box])=>safe(id)&&coords(box))) &&
@@ -57,14 +64,15 @@ export function validWorkspace(value) {
   if (!plain(value)||value.version!==1||!Array.isArray(value.pages)||!value.pages.length||!plain(value.assigned)
       ||!plain(value.views)||!Array.isArray(value.layouts)||!value.layouts.every(validLayout)) return false;
   if (value.pages[0]?.id!=='home'||new Set(value.layouts.map(l=>l.id)).size!==value.layouts.length) return false;
+  if (value.archived!=null && !Array.isArray(value.archived)) return false;
+  if (value.start!=='last' && !value.pages.some(item=>item?.id===value.start)) return false;
   const ids=new Set();
-  for (const page of value.pages) {
+  for (const page of [...value.pages,...(value.archived||[])]) {
     if (!plain(page)||!safe(page.id)||ids.has(page.id)||!/^[a-zA-Z0-9_-]+$/.test(page.id)||
         page.id==='last'||!label(page.name)||!Object.hasOwn(value.views,page.id)||!validView(value.views[page.id])) return false;
     ids.add(page.id);
   }
-  return ids.has('home') && (ids.has(value.start)||value.start==='last')
-    && Object.entries(value.assigned).every(([id,page])=>safe(id)&&ids.has(page));
+  return Object.entries(value.assigned).every(([id,page])=>safe(id)&&ids.has(page));
 }
 
 const isChat=id=>/^widget-ai(?:-\d+)*$/.test(id);

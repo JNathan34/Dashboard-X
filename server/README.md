@@ -7,17 +7,17 @@ The optional Node service serves the [same dashboard](../README.md) and a small 
 ## Connect in the dashboard
 
 1. Open the HTTPS site that hosts the service or its configured Pages front end.
-2. In **Settings → Private server**, enter the dashboard admin code. This code is separate from an operating system or media account password.
+2. In **Settings → Private server**, enter the dashboard admin code or use **Open code file** to select a plain text file containing only that code. This code is separate from an operating system or media account password.
 3. Choose **Unlock widgets**, then **New server page** for an editable overview or **Add server widget** to choose individual cards.
 4. Use **Lock** to hide those cards and end the current session. If you use more than one address, lock each site separately.
 
-Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. Restarting the service ends all sessions. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
+Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. Restarting the service ends private widget sessions. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
 
 The static build also lets you save a server address and open it. HTTP access on a LAN can show the ordinary start page. Unlocking requires the configured HTTPS origin.
 
 ## Run a new service
 
-Use Node.js 24 on Linux. From the source checkout, run `npm ci` and `npm run package`. Extract `dist/Dashboard-X-Server.zip` in a private directory outside a static web root. The archive has five Node modules and a `public/` directory. There are no runtime npm dependencies.
+Use Node.js 24 on Linux. From the source checkout, run `npm ci` and `npm run package`. Extract `dist/Dashboard-X-Server.zip` in a private directory outside a static web root. The archive has six Node modules and a `public/` directory. There are no runtime npm dependencies.
 
 In a private terminal, from the extracted directory, replace the example HTTPS origin with the address of your reverse proxy. Omit any path and trailing slash.
 
@@ -77,6 +77,30 @@ Supply the following environment variables to the **server process**. Keep servi
 
 Use internal addresses reachable by the service. Browser links can use different public addresses. Plex artwork is served through the authenticated API. Seerr posters use TMDB artwork. A missing provider leaves the rest of the dashboard usable.
 
+## Remembered Google sign-in
+
+Google sign-in works independently of the private widget code. If you want to offer **Stay signed in for 30 days**, use a Google Web application OAuth client with the exact site origin registered. Enable the Drive API and, if you offer read-only calendar access, the Calendar API. Configure the public client ID in the static build or set `googleClientId` for the Node site.
+
+Add `googleSessions` to the private configuration beside `verifier`. Replace the example values in a private editor. Keep this file outside the web root, public backups and Git.
+
+```json
+{
+  "googleSessions": {
+    "key": "<32 random bytes encoded as 64 lowercase hex characters>",
+    "clients": {
+      "https://start.example.com": {
+        "id": "<Google Web client ID>",
+        "secret": "<matching Google Web client secret>"
+      }
+    }
+  }
+}
+```
+
+For a second site running through Pages, add its bare HTTPS origin as another entry under `clients` with the client ID and secret used by that site. Restart the service. Only configured, matching sites offer remembered sign-in. Static-only installations can use short-lived access without the private configuration.
+
+The [Google popup code flow](https://developers.google.com/identity/oauth2/web/guides/use-code-model) exchanges a one-time code at the server. A Secure, HttpOnly cookie stores the encrypted refresh grant for that origin, with a fixed 30-day limit. Keep the key stable across restarts. Replacing the key ends all remembered Google sessions. Users can sign out on each site or revoke Google permissions. If Google returns no refresh grant, the account panel reports temporary access.
+
 ## Optional Cloudflare Pages front end
 
 The repository includes a [Pages Function](../functions/api/%5B%5Bpath%5D%5D.js) and [route configuration](../_routes.json). This lets a Pages start page use the existing Node API while keeping static assets at the edge. The static ZIP alone does not deploy the function.
@@ -88,6 +112,6 @@ Set two production environment variables on the Pages project.
 | `DASHBOARD_SITE` | `https://example.pages.dev` |
 | `DASHBOARD_UPSTREAM` | `https://start.example.com` |
 
-Use bare, distinct HTTPS origins. The upstream must match the service’s `origin`. The bridge allows only the configured site, known widget endpoints and the dashboard cookie. It rejects other destinations. Unconfigured previews stay disconnected. See [Pages Functions routing](https://developers.cloudflare.com/pages/functions/routing/).
+Use bare, distinct HTTPS origins. The upstream must match the service’s `origin`. The bridge allows only the configured site and specific API endpoints. It forwards the private widget cookie to widget routes and the separate Google session cookie to Google routes. It rejects other destinations. Unconfigured previews stay disconnected. See [Pages Functions routing](https://developers.cloudflare.com/pages/functions/routing/).
 
 The two addresses have independent browser storage and cookies. Export and import a dashboard backup to transfer pages between them. On a new Google sign-in origin, register the exact address on the corresponding OAuth client.

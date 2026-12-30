@@ -1,3 +1,4 @@
+import {revealForecast,dismissDialog} from './dialogs.js';
 import {localStorage} from './storage.js';
 // A pinned location is device-local. Do not send coordinates to Drive or backups.
 const key = 'dashboard_weather_city';
@@ -9,7 +10,7 @@ export function pinnedCity() {
   return null;
 }
 
-export function chooseLocation({select,current}) {
+export function chooseLocation({select,current,source}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'dashboard-dialog';
   dialog.setAttribute('aria-label','Weather location');
@@ -63,7 +64,7 @@ export function chooseLocation({select,current}) {
             results.textContent = 'Could not save this location. Check browser storage.';
             return;
           }
-          dialog.close();
+          dismissDialog(dialog);
         };
         results.append(button);
       }
@@ -75,15 +76,15 @@ export function chooseLocation({select,current}) {
   dialog.querySelector('form').onsubmit = e => { e.preventDefault(); lookup(); };
   input.oninput = () => { clear(); timer = setTimeout(lookup,350); };
   dialog.querySelector('.device-location').onclick = () => {
-    dialog.close();
+    dismissDialog(dialog);
     select('device');
   };
   const forget=dialog.querySelector('.forget-weather');
   forget.hidden=!current;
   forget.onclick=()=>{
-    dialog.close();
+    dismissDialog(dialog);
     select('off');
   };
   dialog.onclose = () => { clear(); dialog.remove(); };
-  dialog.showModal();
+  revealForecast(dialog,source);
 }

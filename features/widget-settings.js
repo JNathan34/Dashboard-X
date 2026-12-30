@@ -85,7 +85,7 @@ const methods = {
             <div class="widget-settings-group" style="grid-column:1/-1">
               <label>Group in Apps</label>
               <input type="text" class="settings-input" data-app-setting="group" list="group-options" autocomplete="off" maxlength="50" placeholder="None">
-              <p class="widget-settings-note">Optional. Group related links in the Apps view.</p>
+              <p class="widget-settings-note">Optional. Filter by group on a Simple apps page.</p>
             </div>
           </details>
           <details class="disclosure shortcut-appearance">

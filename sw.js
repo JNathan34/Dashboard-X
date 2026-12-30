@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v59-a535755d6345';
+const APP_CACHE_VERSION = 'dashboard-x-v60-9b23579c0487';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
@@ -7,13 +7,13 @@ const APP_CACHE = revision + '-shell';
 const RUNTIME_CACHE = revision + '-runtime';
 // Standalone artwork is identical across most code releases. The build
 // fingerprints the files, so they can survive updates without going stale.
-const VISUAL_CACHE = cachePrefix+'art-a2ca3f27c7b4';
+const VISUAL_CACHE = cachePrefix+'art-6a8977abd114';
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.min.css?v=59-21f39beb692b',
-  './script.min.js?v=59-ed48656e1d51',
+  './style.min.css?v=60-6b90f8cff1ac',
+  './script.min.js?v=60-f641f47b7afb',
   // BEGIN GENERATED CHUNKS
   './assets/alpine.webp',
   './assets/app-180.png',
@@ -22,6 +22,7 @@ const APP_SHELL = [
   './assets/aurora.webp',
   './assets/bing.svg',
   './assets/bluesky.svg',
+  './assets/claude-icon.svg',
   './assets/cloudflare-icon.svg',
   './assets/dashboard.svg',
   './assets/discord-icon.svg',
@@ -83,19 +84,19 @@ const APP_SHELL = [
   './assets/youtube-icon.svg',
   './assets/youtube.svg',
   './assets/zimaos.png',
-  './chunks/ai-J3MSHV6U.js',
-  './chunks/chunk-CVADIJZJ.js',
-  './chunks/chunk-ONBWPRWA.js',
-  './chunks/chunk-P3ZKYK2W.js',
+  './chunks/ai-EHTSE4LM.js',
+  './chunks/chunk-FDH5NPPL.js',
+  './chunks/chunk-HRQKQEEL.js',
   './chunks/chunk-T6QGWFH3.js',
-  './chunks/cloud-4EBQGQZ5.js',
+  './chunks/chunk-WR5ZIXAR.js',
+  './chunks/cloud-DC7DP7IJ.js',
   './chunks/common-MIDZGY7R.js',
-  './chunks/server-access-UUHHGHRB.js',
-  './chunks/settings-TBDYUFPV.js',
-  './chunks/site-directory-UYMOYEVV.js',
-  './chunks/tools-FVPTNIIA.js',
-  './chunks/widget-settings-H2WNM467.js',
-  './chunks/workspace-studio-7KZ5PD7P.js',
+  './chunks/server-access-BSOYNJ5P.js',
+  './chunks/settings-6ZKS6VVN.js',
+  './chunks/site-directory-FTL64UBT.js',
+  './chunks/tools-7O4P4T4Q.js',
+  './chunks/widget-settings-CVPRE4DK.js',
+  './chunks/workspace-studio-C3M5O42W.js',
   // END GENERATED CHUNKS
   './fav.png',
   './manifest.webmanifest',

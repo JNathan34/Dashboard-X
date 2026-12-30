@@ -8,7 +8,7 @@ https://github.com/gilbarbara/logos
 
 Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons
 
-Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs are combined in home-server.svg with local IDs and styles. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.
+Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.
 
 assets/dm-sans-LICENSE.txt
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)

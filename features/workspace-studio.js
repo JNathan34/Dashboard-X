@@ -1,4 +1,6 @@
 import {arrange, clamp, constrain, displace, gridWidth, gridFor, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {pageDesigns} from './designs.js';
+import {compactLogos,catalog} from './shared.js';
 import {fromOriginal} from './legacy-layout.js';
 
 const $=id=>document.getElementById(id);
@@ -52,6 +54,14 @@ export function createStudio(space) {
   selection.onclick=()=>tileMenu(space.elements.get([...selected][0]));
   const output=$('grid-position');
   function status() {
+    // Precise positions use different units on a desktop, tablet or phone.
+    // Never apply the old numbers to the new grid after a monitor change.
+    const sized=document.querySelector('dialog[open][data-grid-slice]');
+    if (sized && (sized.dataset.gridSlice!==activeSlice() ||
+        (sized.dataset.gridCard && !space.elements.has(sized.dataset.gridCard)))) {
+      sized.close();
+      notify('Screen changed. Reopen the grid or card menu to edit this size.');
+    }
     $('grid-undo').disabled=!space.undoCount;
     $('grid-redo').disabled=!space.redoCount;
     $('grid-caption').textContent=space.active?space.g.cols+' columns':'';
@@ -109,6 +119,7 @@ export function createStudio(space) {
     if (resize) {
       const w=clamp(first.w+dx,0,g.cols-first.x);
       const box=constrain({...first,w,h:first.h+dy},g,space.elements.get(id).dataset.widgetType);
+      box.h=Math.min(box.h,g.lastRow-box.y);
       return displace(base,{[id]:box},space.view.policy||'swap');
     }
     const group=[...selected].filter(key=>base[key] && !base[key].locked);
@@ -117,11 +128,20 @@ export function createStudio(space) {
     for (const key of group) {
       const box=base[key];
       dx=clamp(dx,-box.x,g.cols-box.x-box.w);
-      dy=clamp(dy,-box.y,1000000-box.y);
+      dy=clamp(dy,g.firstRow-box.y,g.lastRow-box.y-box.h);
     }
     for (const key of group) {
       const box=base[key];
       changes[key]={...box,x:round(box.x+dx),y:round(box.y+dy)};
+    }
+    // Dropping onto another shortcut should reliably exchange the pair,
+    // even when the pointer is a few pixels off the exact snap stop.
+    if (group.length===1 && (space.view.policy||'swap')==='swap' && editor.snapScale) {
+      const a=changes[id];
+      const dest=Object.entries(base).find(([other,b])=>other!==id && !b.locked &&
+        Math.abs(a.w-b.w)<.002 && Math.abs(a.h-b.h)<.002 &&
+        Math.abs(a.x-b.x)<a.w*.38 && Math.abs(a.y-b.y)<a.h*.38);
+      if (dest) {a.x=dest[1].x;a.y=dest[1].y;}
     }
     return displace(base,changes,space.view.policy||'swap');
   }
@@ -160,26 +180,16 @@ export function createStudio(space) {
       result=change(base,id,snap(dx/g.dx),snap(dy/g.dy),resize);
       const map=result||base;
       for (const [key,el] of space.elements) space.paint(el,map[key],g);
-      space.canvas(map);
       const rect=pixels(map[id],g);
       output.textContent=!result?'Locked':resize?rect.w+' × '+rect.h+' px':'X '+map[id].x+'   Y '+map[id].y;
       output.style.left=clamp(x,85,innerWidth-85)+'px';
       output.style.top=clamp(y-48,8,innerHeight-42)+'px';
       output.hidden=false;
     }
-    function tick() {
-      preview();
-      if (!stop || !dragging) return;
-      const distance=y>innerHeight-60?Math.min(22,Math.ceil((y-innerHeight+60)/3)):y<56?-Math.min(22,Math.ceil((56-y)/3)):0;
-      if (distance) {
-        window.scrollBy({top:distance,behavior:'instant'});
-        frame=requestAnimationFrame(tick);
-      }
-    }
     function move(e) {
       if (e.pointerId!==pointer) return;
       x=e.clientX;y=e.clientY;free=e.altKey;
-      if (!frame) frame=requestAnimationFrame(tick);
+      if (!frame) frame=requestAnimationFrame(preview);
     }
     function clean() {
       signal.abort();
@@ -269,6 +279,13 @@ export function createStudio(space) {
     space.placeOnPage(id,to);
     return id;
   }
+  function remapRows(view,mapping) {
+    if (!view.rows) return;
+    view.rows=view.rows.map(row=>{
+      const indexes=row.cards.map((_,i)=>i).filter(i=>Object.hasOwn(mapping,row.cards[i]));
+      return {...row,cards:indexes.map(i=>mapping[row.cards[i]]),weights:row.weights && indexes.map(i=>row.weights[i])};
+    }).filter(row=>row.cards.length);
+  }
   function duplicate(ids,to) {
     space.clearHistory();
     const source=space.view;
@@ -281,7 +298,7 @@ export function createStudio(space) {
       if (key) mapping[id]=key;
     }
     for (const slice of slices) {
-      const origin=slice===activeSlice() && space.active?space.map:source[slice];
+      const origin=to===space.page && slice===activeSlice() && space.active?space.map:source[slice];
       if (!origin) continue;
       const copy=to!==space.page;
       const target=copy?{}:{...view[slice],...origin};
@@ -292,13 +309,21 @@ export function createStudio(space) {
       }
       view[slice]=target;
     }
-    delete view.legacy;
+    if (to!==space.page) remapRows(view,mapping);
+    if (to!==space.page && source.legacy) {
+      view.legacy=Object.fromEntries(Object.entries(mapping).filter(([id])=>source.legacy[id])
+        .map(([id,next])=>[next,clone(source.legacy[id])]));
+    }
     view.mode='grid';
     selected.clear();
     if (to===space.page) for (const id of Object.values(mapping)) selected.add(id);
     space.complete(true);
     if (to!==space.page) space.go(to);
-    else space.elements.get(Object.values(mapping)[0])?.scrollIntoView({block:'nearest'});
+    else {
+      const tile=editor.getWidgetById(Object.values(mapping)[0]);
+      space.jumpToTile(tile);
+      tile?.focus({preventScroll:true});
+    }
   }
   function tileMenu(tile) {
     if (!tile || !space.active) return;
@@ -319,6 +344,8 @@ export function createStudio(space) {
         <div class="position-fields"></div>
         <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Apply</button></div>
       </form></details>`);
+    dialog.dataset.gridSlice=activeSlice();
+    dialog.dataset.gridCard=id;
     const group=dialog.querySelector('.studio-options');
     function action(name,icon,run) {
       const btn=button(name,icon,()=>{dialog.close();run();});
@@ -398,12 +425,12 @@ export function createStudio(space) {
   }
 
 
-  function repack(preset) {
+  function repack(preset,columns=space.view.columns) {
     const slice=activeSlice();
     const width=gridWidth();
     const g=gridFor(width,space.view,space.data.pages.length>1,width-document.body.clientWidth);
     const cards=tiles();
-    const next=arrange(cards,g,{preset,columns:space.view.columns});
+    const next=arrange(cards,g,{preset,columns});
     const saved=space.view[slice];
     const locked=Object.fromEntries(Object.entries(space.map).filter(([,b])=>b.locked));
     const moved=arrange(cards,g,{[slice]:{...next,...locked}});
@@ -423,7 +450,6 @@ export function createStudio(space) {
             <option value="swap">Swap or push</option><option value="push">Push down</option><option value="layer">Allow overlap</option>
           </select></label>
           <label>App style<select class="settings-input" name="style"><option value="glass">Glass with icons</option><option value="brand">Full logo tiles</option></select></label>
-          <label>Page wallpaper<select class="settings-input" name="scene"></select></label>
           <label>Starter columns<input class="settings-input" name="columns" type="number" min="2" max="10" required></label>
         </div>
         <p>Drag any card or resize from its corner. Hold Shift to select more cards and Alt to move freely. Double-click an empty spot to add a card there.</p>
@@ -431,9 +457,37 @@ export function createStudio(space) {
         <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Apply</button></div>
       </form>`);
     const form=dialog.querySelector('form');
-    const {snap,gap,policy,style,columns,scene}=form.elements;
-    for (const entry of $('page-scene').children) scene.append(entry.cloneNode(true));
-    scene.value=space.view.scene||'';
+    const slice=activeSlice();
+    dialog.dataset.gridSlice=slice;
+    const {snap,gap,policy,style,columns}=form.elements;
+    const compact=slice!=='desktop';
+    const columnKey=compact?slice+'Columns':'columns';
+    if (compact && space.view[slice]) {
+      const wider=slice==='phone' && space.view.tablet?'tablet':'desktop';
+      const follow=button('Follow '+wider+' layout','uil-undo-2',async()=>{
+        const placements=space.view[slice];
+        if (!placements || !dialog.open || slice!==activeSlice()) return;
+        const displayed=new Set(tiles().map(tile=>tile.id));
+        if (Object.entries(placements).some(([id,box])=>box.locked || !displayed.has(id))) {
+          const info=dialog.querySelector('form > p');
+          info.setAttribute('role','alert');
+          info.textContent='Unlock this page’s cards before resetting their positions.';
+          return;
+        }
+        const proceed=await confirmAction('Follow the '+wider+' layout?',
+          'This replaces the custom '+slice+' positions on this page. All your cards and their contents are kept.',
+          'Follow layout');
+        if (!proceed || !dialog.open || slice!==activeSlice() || placements!==space.view[slice]) return;
+        space.remember();
+        delete space.view[slice];
+        delete space.view[columnKey];
+        dialog.close();
+        space.complete();
+        notify('Following the '+wider+' layout','Undo',()=>space.travel(-1));
+      });
+      follow.dataset.follow=wider;
+      dialog.querySelector('.studio-options').prepend(follow);
+    }
     snap.value=String(editor.snapScale);
     gap.max=space.g.slice==='phone'?'16':'28';
     gap.value=String(space.view.gap??space.g.gap);
@@ -442,16 +496,22 @@ export function createStudio(space) {
     const originalGap=gap.value;
     policy.value=space.view.policy||'swap';
     style.value=space.view.style||'glass';
-    columns.value=String(space.view.columns||5);
+    columns.disabled=!tiles().some(tile=>tile.type==='app');
+    const currentColumns=Math.min(slice==='phone'?3:10,space.view[columnKey]||space.view.columns||5);
+    columns.max=slice==='phone'?'3':'10';
+    columns.value=String(currentColumns);
     form.onsubmit=e=>{
       e.preventDefault();
       space.remember();
-      const changeColumns=Number(columns.value)!==(space.view.columns||5);
+      const changeColumns=!columns.disabled && Number(columns.value)!==currentColumns;
       if (gap.value!==originalGap) space.view.gap=Number(gap.value);
-      Object.assign(space.view,{policy:policy.value,style:style.value,scene:scene.value,columns:Number(columns.value)});
+      Object.assign(space.view,{policy:policy.value,style:style.value});
       if (changeColumns) {
-        space.view.preset='focus';
-        if (space.view[activeSlice()] || space.view.legacy) repack('focus');
+        // A two-column phone should not force a desktop to two columns.
+        const count=Number(columns.value);
+        space.view[columnKey]=count;
+        if (!compact) space.view.preset='focus';
+        if (compact || space.view.desktop || space.view.legacy || space.view.rows) repack('focus',count);
       }
       space.updateSetting('gridSize',Number(snap.value));
       const settings=$('grid-size-select');
@@ -467,60 +527,128 @@ export function createStudio(space) {
     dialog.querySelector('[data-presets]').onclick=()=>{dialog.close();manager('layouts');};
   }
 
+  function designPreview(design) {
+    const frame=document.createElement('span');
+    frame.setAttribute('aria-hidden','true');
+    frame.className='design-preview';
+    const view=design.view;
+    const g=gridFor(1440,view,true);
+    const map=arrange(design.slots,g,view);
+    const height=Math.max(29,...Object.values(map).map(b=>b.y+b.h));
+    const offset=view.simple?5:Math.max(0,(29-Math.max(0,...Object.values(map).map(b=>b.y+b.h)))*.38);
+    if (/^(alpine|dunes|aurora|scene-[a-z-]+)$/.test(view.scene||'')) {
+      const background=document.createElement('img');
+      background.loading='lazy';
+      background.alt='';
+      background.src='./assets/'+view.scene+'.webp';
+      frame.append(background);
+    }
+    const icons={time:'uil-clock',weather:'uil-cloud',search:'uil-search',analog:'uil-clock',todo:'uil-check',
+      notes:'uil-edit',calendar:'uil-calendar-alt',agenda:'uil-calendar-alt',ai:'uil-robot',timer:'uil-clock',
+      converter:'uil-sliders-horizontal',calculator:'uil-calculator',world:'uil-globe',focus:'uil-clock',habit:'uil-check',
+      date:'uil-calendar-alt',counter:'uil-plus',countdate:'uil-calendar-alt',progress:'uil-chart-line'};
+    for (const slot of design.slots) {
+      const box=map[slot.id];
+      const tile=document.createElement('span');
+      tile.className='design-tile';
+      tile.dataset.kind=slot.type;
+      Object.assign(tile.style,{left:(4+box.x*92/60)+'%',width:(box.w*92/60)+'%',top:(5+(box.y+offset)*90/height)+'%',height:(box.h*90/height)+'%'});
+      if (slot.type==='time') tile.textContent='10:24';
+      else if (slot.type==='app') {
+        const name=slot.app.name;
+        const art=compactLogos[name.toLowerCase()]||catalog.find(app=>app.name===name)?.logo;
+        if (art) {
+          const img=document.createElement('img');
+          img.src='./assets/'+art+'.svg';
+          img.alt='';
+          tile.append(img);
+        } else tile.textContent=name==='Amazon'?'a':name.slice(0,1);
+      } else {
+        const icon=document.createElement('i');
+        icon.className='uil '+(icons[slot.type]||'uil-server');
+        tile.append(icon);
+      }
+      frame.append(tile);
+    }
+    return frame;
+  }
   function newPage(start) {
     const dialog=panel('page-create','New page',`
       <form>
-        <label>Page name<input autofocus required name="title" class="settings-input" maxlength="60" placeholder="Work, movies, home…"></label>
-        <label>Start with<select class="settings-input" name="template">
-          <option value="blank">Empty page</option><option value="copy">Copy this page and its cards</option>
-          <option value="launcher">Clock, search and weather</option>
-          <option value="plan">Calendar, tasks and notes</option>
-        </select></label>
-        <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Create page</button></div>
+        <div class="design-gallery">
+          <div class="design-tools"><button type="button" data-design="blank"><i class="uil uil-plus"></i>Blank page</button>
+            <button type="button" data-design="copy"><i class="uil uil-layers"></i>Copy this page</button></div>
+          <div class="design-grid" aria-label="Page designs"></div>
+        </div>
+        <div class="design-footer"><label>Page name<input required name="title" class="settings-input" maxlength="60" autocomplete="off"></label>
+          <button class="primary" type="submit">Create page</button></div>
       </form>`);
     const form=dialog.querySelector('form');
-    const select=form.elements.template;
-    if (editor.server?.unlocked) select.add(new Option('Live server overview','server'));
-    for (const layout of space.data.layouts) select.add(new Option(layout.name,'layout:'+layout.id));
+    const grid=form.querySelector('.design-grid');
     const input=form.elements.title;
-    if (start==='server' && editor.server.unlocked) {select.value='server';input.value='Server';input.select();}
-    input.oninput=()=>input.setCustomValidity(input.value.trim()?'':'Name this page.');
+    const designs=pageDesigns(!!editor.server?.unlocked);
+    const source=space.data.layouts.map(layout=>({...layout,id:'layout:'+layout.id}));
+    const choices=[...designs,...source];
+    let selected,edited=false;
+    function select(key) {
+      selected=key;
+      const design=choices.find(item=>item.id===key);
+      for (const option of form.querySelectorAll('[data-design]')) {
+        option.setAttribute('aria-pressed',String(option.dataset.design===key));
+      }
+      if (!edited || !input.value.trim()) {
+        const base=design?.name || (key==='copy'?space.currentName()+' copy':'Page '+(space.data.pages.length+1));
+        let n=2,name=base;
+        while (space.data.pages.some(p=>p.name===name)) name=base+' '+n++;
+        input.value=name.slice(0,60);
+        input.setCustomValidity('');
+      }
+    }
+    for (const option of form.querySelectorAll('[data-design]')) option.onclick=()=>select(option.dataset.design);
+    for (const design of choices) {
+      if (source.length && design===source[0]) label(grid,'h3','Saved layouts');
+      const item=button('',null,()=>select(design.id));
+      item.dataset.design=design.id;
+      const restricted=design.slots.some(slot=>editor.server?.protectedType(slot.type)) && !editor.server?.unlocked;
+      item.disabled=restricted;
+      if (restricted) item.title='Unlock private widgets to use this layout';
+      item.append(designPreview(design));
+      label(item,'strong',design.name);
+      const labels={app:'shortcut',time:'clock',todo:'tasks',ai:'AI',countdate:'countdown'};
+      const names=design.slots.filter(slot=>slot.type!=='app').map(slot=>labels[slot.type]||slot.type);
+      const total=design.slots.length-names.length;
+      if (total) names.push(total+' app'+(total===1?'':'s'));
+      const info=label(item,'small',design.id==='simple'?'Search and group your apps':restricted?'Private · locked':names.join(' · ')||'Empty');
+      info.title=info.textContent;
+      grid.append(item);
+    }
+    const requested=Array.from(grid.querySelectorAll('button')).find(item=>item.dataset.design===start && !item.disabled);
+    select(requested?start:'blank');
+    requested?.scrollIntoView({block:'nearest'});
+    input.oninput=()=>{edited=true;input.setCustomValidity(input.value.trim()?'':'Name this page.');};
+    input.onfocus=()=>input.select();
     form.onsubmit=e=>{
       e.preventDefault();
       if (!input.value.trim()) return;
-      const template=select.value;
-      const chosen=template.startsWith('layout:')?space.data.layouts.find(l=>l.id===template.slice(7)):null;
+      const chosen=choices.find(item=>item.id===selected);
       if (chosen?.slots.some(slot=>editor.server?.protectedType(slot.type))&&!editor.server?.unlocked) {
-        select.setCustomValidity('Unlock server widgets in Settings before using this layout.');
-        select.reportValidity();
-        select.onchange=()=>select.setCustomValidity('');
-        return;
+        return notify('Unlock server widgets in Settings before using this layout.');
       }
       const source=clone(space.view);
       const items=space.members().map(tile=>tile.dataset.id);
       dialog.close();
       space.clearHistory();
-      const to=space.addPage(input.value,{preset:template==='launcher'?'focus':['plan','server'].includes(template)?template:'blank'});
-      if (template==='copy') {
+      const to=space.addPage(input.value);
+      if (selected==='copy') {
         space.data.views[to]={...source,mode:'grid'};
         duplicate(items,to);
-      } else if (template.startsWith('layout:')) {
-        applyLayout(chosen,to);
-      } else {
-        const types=({launcher:['time','search','weather'],plan:['calendar','todo','notes','agenda'],
-          server:['cpu','ram','gpu','network','uptime','storage','cpu-temp','power','top-processes','plex-recent','plex-streams','overseerr-requests','fileflows-queue']})[template]||[];
-        for (const type of types) {
-          const id=newSlot(type,null,null,to);
-          if (template==='launcher' && id) {
-            const prefs=editor.widgetSettingsById[id];
-            if (type==='weather') Object.assign(prefs,{classicStyle:true,view:'summary',autoDetailBySize:false});
-            else Object.assign(prefs,{classicStyle:true,transparency:1,showBorder:false});
-            if (type==='time') Object.assign(prefs,{showDate:true,showSeconds:false});
-          }
-        }
-        space.complete(types.length>0);
+      } else if (chosen) applyLayout(chosen,to);
+      else {
+        space.complete();
         space.go(to);
       }
+      editor.setDeleteMode(false);
+      if (chosen && editor.isEditMode) editor.setEditMode(false);
     };
   }
 
@@ -537,8 +665,10 @@ export function createStudio(space) {
       return {id,type,appearance,...(app?{app:{name:String(app.name||app.url),url:space.normalizeDashboardUrl(app.url),group:String(app.group||'')}}:{})};
     });
     const view=clone(space.view);
-    if (space.active) view[activeSlice()]=clone(space.map);
+    // Use the saved map rather than the transient scaling of this window.
+    // A fresh design keeps its flexible rows, even after export and import.
     const included=new Set(slots.map(slot=>slot.id));
+    remapRows(view,Object.fromEntries(slots.map(slot=>[slot.id,slot.id])));
     for (const key of [...slices,'legacy']) {
       if (view[key]) view[key]=Object.fromEntries(Object.entries(view[key]).filter(([id])=>included.has(id)));
     }
@@ -590,10 +720,13 @@ export function createStudio(space) {
       if (!view[key]) continue;
       view[key]=Object.fromEntries(Object.entries(view[key]).filter(([id])=>Object.hasOwn(mapping,id)).map(([id,box])=>[mapping[id],box]));
     }
+    remapRows(view,mapping);
     space.data.views[to]=view;
     space.clearHistory();
     space.complete(true);
     space.go(to);
+    if (layout.slots.some(slot=>slot.type==='weather')) space.getLocation();
+    if (!space.data.layouts.includes(layout)) return;
     notify(pool.length?'Layout applied. Extra cards were kept.':'Layout applied');
   }
 
@@ -648,12 +781,12 @@ export function createStudio(space) {
         page.name=space.caption(name);space.complete();render();
       }),true));
       if (index) row.append(button('Remove '+page.name,'uil-trash-alt',async()=>{
-        const home=space.data.pages[0];
-        if (!await confirmAction('Remove '+page.name+'?',count?'The cards and their contents will move to '+home.name+'.':'This page is empty.','Remove page',{danger:true})) return;
+        if (!await confirmAction('Remove '+page.name+'?', 'This page and its cards will leave the carousel. You can restore them from Removed pages.', 'Remove page',{danger:true})) return;
         space.remember();
-        for (const [key,value] of Object.entries(space.data.assigned)) if (value===page.id) space.removePosition(key);
+        // Keep assignments with the page. Unassigning a removed page's
+        // widgets silently copied everything onto Home.
         space.data.pages.splice(index,1);
-        delete space.data.views[page.id];
+        (space.data.archived??=[]).push(page);
         if (space.data.start===page.id) space.data.start='home';
         if (space.page===page.id) space.go('home');
         space.complete();render();
@@ -668,10 +801,21 @@ export function createStudio(space) {
       label(title,'strong',layout.name);
       label(title,'small',layout.slots.length+' cards');
       row.append(title);
-      row.append(button('Apply','',async()=>{
+      const add=button('New page','uil-plus',()=>{close();newPage('layout:'+layout.id);});
+      add.className='layout-add';
+      const locked=layout.slots.some(slot=>editor.server?.protectedType(slot.type)) && !editor.server?.unlocked;
+      if (locked) {
+        add.disabled=true;
+        add.title='Unlock private widgets to use this layout';
+      }
+      row.append(add);
+      const apply=button('Apply','',async()=>{
         if (!await confirmAction('Apply '+layout.name+'?', 'This rearranges '+space.currentName()+'. Your current notes, tasks and extra cards stay on the page.','Apply')) return;
         close();applyLayout(layout);
-      }));
+      });
+      apply.disabled=locked;
+      apply.title=locked?add.title:'Apply to this page';
+      row.append(apply);
       row.append(button('Rename layout','uil-edit',()=>editText('Rename layout',layout.name,name=>{
         layout.name=space.caption(name);space.persist();render();
       }),true));
@@ -695,6 +839,22 @@ export function createStudio(space) {
       }
       if (section==='pages') {
         space.data.pages.forEach(pageRow);
+        const removed=space.data.archived||[];
+        if (removed.length) {
+          const details=label(list,'details','');
+          label(details,'summary','Removed pages ('+removed.length+')');
+          for (const page of removed) {
+            const row=label(details,'div','');
+            row.className='studio-row';
+            label(label(row,'div',''),'strong',page.name);
+            row.append(button('Restore','uil-history',()=>{
+              space.remember();
+              space.data.archived=removed.filter(item=>item.id!==page.id);
+              space.data.pages.push(page);
+              space.complete();render();
+            }));
+          }
+        }
         const setting=label(list,'label','When the dashboard opens');
         const select=document.createElement('select');
         select.className='settings-input';
@@ -713,10 +873,11 @@ export function createStudio(space) {
         const presets=document.createElement('div');
         presets.className='layout-presets';
         for (const [key,name] of [['focus','Centred'],['everyday','Wide'],['pack','Compact']]) {
-          const view={mode:'grid',preset:key,style:key==='everyday'?'brand':'glass',columns:space.view.columns||5};
+          const view={mode:'grid',preset:key,style:'glass',columns:space.view.columns||5};
           const pick=button('',null,()=>{
             space.remember();
             // Apply to the current width without resetting personal phone or desktop maps.
+            delete space.view.rows;
             Object.assign(space.view,view);
             if (space.active && (space.view[activeSlice()]||space.view.legacy)) repack(key);
             else if (!space.active) delete space.view[activeSlice()];
@@ -727,7 +888,7 @@ export function createStudio(space) {
           label(pick,'strong',name);presets.append(pick);
         }
         list.append(presets);
-        label(list,'p','Saved layouts include app links and card placement. Notes, photos, tasks and chats stay out of layout files. Choose a saved layout when creating a page to reuse it.');
+        label(list,'p','Layouts save links and card positions. Choose New page for a separate copy or Apply to rearrange this page.');
         space.data.layouts.forEach(layoutRow);
         const input=document.createElement('input');
         input.type='file';input.accept='application/json,.json';input.hidden=true;
@@ -751,6 +912,7 @@ export function createStudio(space) {
             item.id='layout-'+space.identifier();
             space.data.layouts.push(item);
             space.persist();render();
+            list.querySelector('.saved-layout:last-child .layout-add')?.scrollIntoView({block:'nearest'});
           } catch {label(list,'p','Choose a valid Dashboard X layout file.').setAttribute('role','alert');}
           finally {input.value='';}
         };

@@ -1,3 +1,4 @@
+import {glassChoice} from './choice.js';
 import {connections} from './connections.js';
 import {providers,protocols,discoverModels} from './providers.js';
 
@@ -29,6 +30,43 @@ export function setupModels(runtime) {
   };
   provider.replaceChildren(...Object.entries(providers).map(([id,p])=>new Option(p.name,id)));
   protocol.replaceChildren(...Object.entries(protocols).map(([id,name])=>new Option(name,id)));
+  const serviceGroup=byId('ai-services');
+  const services=Object.keys(providers);
+  for (const [index,key] of services.entries()) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.provider=key;
+    button.setAttribute('role','radio');
+    const icon={gemini:'google-gemini-icon',openai:'openai-icon',anthropic:'claude-icon'}[key];
+    if (icon) {
+      const image=document.createElement('img');
+      image.alt='';
+      image.src='./assets/'+icon+'.svg';
+      button.append(image);
+    } else {
+      const mark=document.createElement('i');
+      mark.className='uil uil-sliders-horizontal';
+      mark.setAttribute('aria-hidden','true');
+      button.append(mark);
+    }
+    button.append(providers[key].name);
+    button.onclick=()=>{
+      if (provider.value===key) return;
+      provider.value=key;
+      provider.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    button.onkeydown=event=>{
+      const offset=({ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1})[event.key];
+      if (!offset) return;
+      event.preventDefault();
+      const next=serviceGroup.children[(index+offset+services.length)%services.length];
+      next.focus();
+      next.click();
+    };
+    serviceGroup.append(button);
+  }
+  const modelSync=glassChoice(select,'Default model');
+  const protocolSync=glassChoice(protocol,'API format');
   function fillModels() {
     const profile=connection.read();
     const options=Object.entries(profile.models).map(([id,label])=>new Option(label,id));
@@ -37,6 +75,7 @@ export function setupModels(runtime) {
     select.value=profile.model;
     select.disabled=!profile.model;
     model.value=profile.model;
+    modelSync();
   }
   function privacy(profile) {
     const target=profile.base?new URL(profile.base).host:'your chosen server';
@@ -48,7 +87,13 @@ export function setupModels(runtime) {
     const profile=connection.read();
     if (input.type==='text') runtime.geminiKeyVisibilityBtn.click();
     provider.value=profile.id;
+    for (const button of serviceGroup.children) {
+      const selected=button.dataset.provider===profile.id;
+      button.setAttribute('aria-checked',String(selected));
+      button.tabIndex=selected?0:-1;
+    }
     protocol.value=profile.api;
+    protocolSync();
     byId('ai-custom').hidden=profile.id!=='custom';
     url.value=profile.id==='custom'?profile.base:'';
     hint.textContent=profile.confirmServer?'Another tab changed this server. Check the address before using it.':'Changing the server or API format clears its key.';

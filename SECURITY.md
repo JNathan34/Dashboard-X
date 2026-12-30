@@ -4,6 +4,7 @@ Dashboard X serves public JavaScript. Anyone who can open the site can read its 
 
 - Enter personal AI credentials in Settings on a trusted device. Never paste them into source files, issues, screenshots, or example backups.
 - Keep private server settings outside the web root. The browser should receive session cookies and the data needed to render widgets.
+- Store any Google Web client secret and session key in the server's private configuration only. Never include them in a front-end build or a public Pages variable. Keep cookies and request bodies out of logs. See [remembered sign-in](server/README.md#remembered-google-sign-in).
 - Run `npm run check:credentials` before publishing. The build checks source files and the packager checks the contents of both releases. These checks recognise common key formats and cannot identify arbitrary passwords.
 - To check the staged changes in a Git checkout, run `node scripts/check-credentials.cjs --staged`. You can also run it from a local pre-commit hook.
 

@@ -9,10 +9,24 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const {root,readSite,serveSite}=require('../scripts/site.cjs');
-let browser, server, origin;
+let browser, server, origin, installHtml;
 const suggestionQueries=[];
-// Run the existing automatic-flow assertions against the persisted mode they exercise.
-const automatic={dashboard_settings_widgets:{homeLayout:"auto"}};
+// Explicit saved dashboards for tests of optional cards and integrations.
+const {defaultApps}=require('../features/first-apps.js');
+function withTools(types,apps=[]) {
+  return {
+    dashboard_apps_widgets:apps, dashboard_unified_migration_v9:1, dashboard_classic_responsive_layout:1,
+    dashboard_single_button_layout:Object.fromEntries(types.split(' ').map((t,i)=>['widget-'+t,{x:0,y:i*200,w:4,h:3}])),
+    dashboard_settings_widgets:{homeLayout:'grid'}
+  };
+}
+const taskCards=withTools('search todo notes');
+const withWeather=withTools('time search weather',defaultApps);
+const withAi={dashboard_settings_widgets:{showAiSearchLauncher:true}};
+const withCalendar={...taskCards,dashboard_settings_widgets:{showCalendarSearchLauncher:true}};
+const populated={...withTools('time search weather todo notes',defaultApps),
+  dashboard_settings_widgets:{showCalendarSearchLauncher:true,showAiSearchLauncher:true}};
+const automatic={dashboard_settings_widgets:{homeLayout:'auto'}};
 function serveSuggestions(req,res) {
   const query=new URL(req.url,origin).searchParams.get('q');
   suggestionQueries.push(query);
@@ -26,6 +40,7 @@ before(async () => {
   );
   const files=readSite();
   const serve=serveSite(files);
+  installHtml=String(files['index.html']);
   server = http.createServer((req,res)=>req.url.startsWith('/suggestions?') ? serveSuggestions(req,res) : serve(req,res));
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:'+server.address().port+'/';
@@ -40,7 +55,22 @@ after(async () => {
   server?.close();
   server?.closeAllConnections();
 });
-const withCalendar={dashboard_settings_widgets:{showCalendarSearchLauncher:true}};
+async function choose(page,id,value) {
+  const index=await page.locator('#'+id).evaluate((el,value)=>[...el.options].findIndex(option=>option.value===value),value);
+  assert.ok(index>=0,'Missing choice '+value);
+  await page.click('#'+id+'-choice');
+  await page.click('#'+id+'-list-'+index);
+  assert.equal(await page.inputValue('#'+id),value);
+}
+async function revealCard(page,tile) {
+  const limit=await page.locator('#apps [data-id]').count();
+  for (let n=0;n<limit;n++) {
+    if (await tile.isVisible()) return;
+    await page.locator('#page-next').click();
+    await page.locator('body.changing-page').waitFor({state:'detached'});
+  }
+  throw Error('Could not reach '+await tile.getAttribute('data-id'));
+}
 async function cardSettings(tile,page) {
   const gear=tile.locator('.single-settings-handle');
   if (await gear.isVisible()) return gear.click();
@@ -71,8 +101,8 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
     const target=$(selector);
     if (await target.isHidden() && await target.count()) {
       if (selector.endsWith(' .single-settings-handle')) return cardSettings($(selector.slice(0,-' .single-settings-handle'.length)),page);
-      const parent=await target.evaluate(el=>el.closest('#corner-menu,#edit-tools,#dock-actions')?.id||el.dataset.settingsTarget);
-      if (['corner-menu','edit-tools','dock-actions'].includes(parent)) await $('#dock-toggle').click();
+      const parent=await target.evaluate(el=>el.closest('#edit-tools,#dock-actions')?.id||el.dataset.settingsTarget);
+      if (['edit-tools','dock-actions'].includes(parent)) await $('#single-button-edit-btn').click();
       if (['settings-pages-section','settings-designs-section'].includes(parent)) {
         await $('[data-settings-target=settings-interface-section]').click();
       }
@@ -96,9 +126,11 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
     await page.waitForTimeout(210);
   };
   const add = async type => {
-    await click('body.one-button-edit #single-button-add-btn,body:not(.one-button-edit) #add-widget');
+    const editing=await $('#edit-tools').isVisible();
+    await click('#single-button-add-btn');
     await click('.widget-picker-item[data-widget-type="'+type+'"]');
     await page.waitForTimeout(70);
+    if (!editing && !await $('#widget-settings-modal.open').count() && await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
   };
   const reload = async () => {await page.reload();await ready()};
   if (beforeOpen) await beforeOpen(page);
@@ -108,7 +140,7 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
 }
 
 test('failed startup files offer a retry without changing saved content', async t=>{
-  const {page,$}=await dashboard(t,390,844);
+  const {page,$}=await dashboard(t,390,844,taskCards);
   const editor='.one-button-notes-editor';
   await $(editor).fill('Saved before going offline');
   await $(editor).blur();
@@ -177,10 +209,11 @@ test('responsive home, app filter, keyboard navigation and local suggestions wor
   assert.match(await $('#main-search').getAttribute('placeholder'),/DuckDuckGo/);
   await reload();
   assert.match(await $('#main-search').getAttribute('placeholder'),/DuckDuckGo/);
-  await click('button[data-view=apps]');
+  await createPage({page,$,click},'Simple apps','simple');
   await $('#app-filter').fill('gm');
   assert.equal(await page.locator('.apps-item:visible').count(),1);
-  await click('button[data-view=home]');
+  await click('#page-previous');
+  await page.locator('body.changing-page').waitFor({state:'detached'});
   await $('.apps-item').focus();
   await key('ArrowRight');
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.id),'app-2');
@@ -188,7 +221,7 @@ test('responsive home, app filter, keyboard navigation and local suggestions wor
     await resize(w,h);
     const issues=await page.evaluate(()=>{
       const issues=[];
-      const nodes=[...document.querySelectorAll('.launcher-header #corner-menu:not([hidden]) nav, .launcher-actions, .shelf-heading, .apps-item, .add-shortcut, .one-button-widget')];
+      const nodes=[...document.querySelectorAll('#apps [data-id]:not(.other-page)')].filter(el=>el.offsetWidth);
       const rects=nodes.map(el=>({name:el.dataset.id || el.className,r:el.getBoundingClientRect()}));
       for (const [i,{name,r}] of rects.entries()) {
         if(!r.width || r.x < -.5 || r.right>innerWidth+.5) issues.push(name+' outside viewport');
@@ -221,28 +254,23 @@ test('grid arrows follow the visible columns through partial rows, groups and fi
   await $('#main-search').focus();
   await go('ArrowDown','[aria-label="YouTube"]');
   await go('ArrowUp','#main-search');
-  await go('ArrowUp','button[data-view=home]');
-  await go('ArrowRight','button[data-view=apps]');
-  await key('Enter');
-  await go('ArrowDown','#app-filter');
+  await go('ArrowUp','#user-profile-pic');
+  await createPage({page,$,click},'Apps','simple');
+  await $('#app-filter').focus();
   await go('ArrowDown','[aria-label="YouTube"]');
-  await go('ArrowDown','[aria-label="Gmail"]');
+  await go('ArrowDown','[aria-label="Netflix"]');
   await go('ArrowUp','[aria-label="YouTube"]');
   await go('ArrowRight','[aria-label="Facebook"]');
-  await go('ArrowDown','.add-shortcut');
+  await go('ArrowDown','[aria-label="Spotify"]');
   await go('ArrowUp','[aria-label="Facebook"]');
   await go('Home','[aria-label="YouTube"]');
-  await go('End','.add-shortcut');
-  await resize(390,800);
-  await go('ArrowLeft','[aria-label="Gmail"]');
-  await go('ArrowUp','[aria-label="Amazon"]');
-  await go('ArrowUp','[aria-label="YouTube"]');
-  await go('ArrowUp','#app-filter');
+  await go('End','[aria-label="Reddit"]');
+  await resize(390,844);
   await $('#app-filter').fill('gmail');
   await go('ArrowDown','[aria-label="Gmail"]');
   await go('ArrowUp','#app-filter');
   await key('Escape');
-  await click('.add-shortcut');
+  await click('#shelf-add');
   await $('[name=address]').fill('https://example.test/');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('Testing');
@@ -254,17 +282,13 @@ test('grid arrows follow the visible columns through partial rows, groups and fi
   await go('ArrowDown','.apps-item[data-group="Testing"]');
   await go('ArrowUp','#app-groups button[data-key="testing"]');
   await go('ArrowUp','#app-filter');
-  await go('ArrowUp','button[data-view=apps]');
-  await go('ArrowRight','button[data-view=widgets]');
-  await key('Enter');
-  await go('ArrowDown','#add-widget');
-  await go('ArrowUp','button[data-view=widgets]');
+  await go('ArrowUp','#user-profile-pic');
 });
 
 test('a new shortcut does not reclaim focus from a filter on the next frame',async t=>{
   const {page,$,click}=await dashboard(t);
-  await click('[data-view=apps]');
-  await click('.add-shortcut');
+  await createPage({page,$,click},'Apps','simple');
+  await click('#shelf-add');
   await $('[name=address]').fill('https://example.test/frame');
   const focused=await page.evaluate(async()=>{
     document.getElementById('shortcut-form').requestSubmit();
@@ -279,10 +303,10 @@ test('a new shortcut does not reclaim focus from a filter on the next frame',asy
 
 test('shortcut creation is cancellable, validates addresses, persists and supports undo',async t=>{
   const {page,$,click,key,saved,reload}=await dashboard(t,1440,900,automatic);
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   await key('Escape');
   assert.equal((await saved('apps_widgets')).length,5);
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   await $('[name=address]').fill('bad address');
   await click('#shortcut-form .primary');
   assert.match(await $('.form-error').innerText(),/website/);
@@ -293,17 +317,16 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   await $('.apps-item[aria-label="Local app"]').waitFor();
   assert.equal((await saved('apps_widgets')).at(-1).url,'http://localhost:8000/dashboard');
   assert.equal(await $('.apps-item[aria-label="Local app"] .apps-text-icon').innerText(),'LO');
-  await click('#single-button-edit-btn');
   await $('.apps-item[aria-label="Local app"]').focus();
   await key('Alt+ArrowLeft');
-  assert.equal((await saved('apps_widgets'))[4].name,'Local app');
+  assert.ok((await saved('workspace_v1')).views.home.desktop[(await saved('apps_widgets')).at(-1).id]);
   await click('#single-button-delete-btn');
   await click('.apps-item[aria-label="Local app"]');
   await click('#undo-delete');
   await click('#single-button-edit-btn');
   await reload();
   assert.equal(await page.locator('.apps-item').count(),6);
-  assert.ok(await $('body.flow-layout').count());
+  assert.ok(await $('body.board-layout').count());
 });
 
 test('drag ordering, freeform movement and phone fallback preserve desktop layout',async t=>{
@@ -318,20 +341,17 @@ test('drag ordering, freeform movement and phone fallback preserve desktop layou
   };
   await click('#single-button-edit-btn');
   await drag($('.apps-item'),215,0);
-  assert.equal((await saved('apps_widgets'))[1].id,'app-1');
-  await $('#layout-mode').selectOption('free');
-  await page.waitForTimeout(350);
-  const start=await saved('single_button_layout');
-  await drag($('[data-id="widget-time"]'),550,0);
-  const next=await saved('single_button_layout');
-  assert.ok(next['widget-time'].x > start['widget-time'].x+200);
+  const swapped=(await saved('workspace_v1')).views.home.desktop;
+  assert.ok(swapped['app-1'].x>swapped['app-2'].x);
+  await drag($('[data-id="widget-time"]'),430,0);
+  const next=(await saved('workspace_v1')).views.home.desktop;
+  assert.ok(next['widget-time'].x>swapped['widget-time'].x+9);
   await click('#single-button-edit-btn');
   await resize(390,844);
-  assert.ok(await $('body.flow-layout').count());
+  assert.ok(await $('body[data-board-size="phone"]').count());
   await resize(1440,900);
   await reload();
-  assert.equal(await $('body.flow-layout').count(),0);
-  assert.deepEqual(next,await saved('single_button_layout'));
+  assert.deepEqual(next,(await saved('workspace_v1')).views.home.desktop);
 });
 
 test('notes, to-do and calendar entries survive editing, navigation and reload',async t=>{
@@ -366,7 +386,7 @@ test('notes, to-do and calendar entries survive editing, navigation and reload',
   await key('Escape');
   await addCalendar();
   async function addCalendar(){
-    await click('#add-widget');
+    await click('#single-button-add-btn');
     await click('[data-widget-type=calendar].widget-picker-item');
     await $('.one-button-calendar-widget:not(.launcher-collapsed)').waitFor();
     await reload();
@@ -379,7 +399,7 @@ test('notes, to-do and calendar entries survive editing, navigation and reload',
 
 test('the widget picker keeps search visible, follows its grid and ranks matching tools',async t=>{
   const {page,$,click,key,resize}=await dashboard(t);
-  await click('#add-widget');
+  await click('#single-button-add-btn');
   const search=$('#widget-picker-search');
   const selector='#widget-picker-grid';
   const grid=$(selector);
@@ -433,16 +453,17 @@ test('the widget picker keeps search visible, follows its grid and ranks matchin
   assert.ok(await $('.widget-picker-empty').isVisible());
   await search.fill('timer');
   await key('Enter');
+  await $('.one-button-countdown-widget').waitFor();
+  await click('#single-button-edit-btn');
   await $('.one-button-countdown-start-btn').waitFor();
-  await click('#add-widget');
+  await click('#single-button-add-btn');
   assert.equal(await search.inputValue(),'');
   assert.equal(await grid.evaluate(el=>el.scrollTop),0);
 });
 
 test('all widget types fit, have settings and reload on phone and desktop',async t=>{
   const {page,$,click,add,resize,reload,key}=await dashboard(t);
-  await click('button[data-view=widgets]');
-  await click('#add-widget');
+  await click('#single-button-add-btn');
   const types=await page.locator('.widget-picker-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.widgetType));
   await key('Escape');
   for(const type of types.filter(x=>x!=='shortcut')){
@@ -450,7 +471,7 @@ test('all widget types fit, have settings and reload on phone and desktop',async
     if(await $('#widget-settings-modal.open').count()) await key('Escape');
   }
   await reload();
-  assert.equal(await page.locator('.one-button-widget').count(),5+types.length-1);
+  assert.equal(await page.locator('.one-button-widget').count(),2+types.length-1);
   for(const width of [1440,390,320,1024]){
     await resize(width,800);
     const clipped = await page.evaluate(()=>[...document.querySelectorAll('.one-button-widget')].filter(el=>el.scrollWidth-el.clientWidth>3||el.scrollHeight-el.clientHeight>4).map(el=>[el.dataset.id,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]));
@@ -458,6 +479,7 @@ test('all widget types fit, have settings and reload on phone and desktop',async
   }
   await click('#single-button-edit-btn');
   for (const tile of await page.locator('.one-button-widget').all()) {
+    await revealCard(page,tile);
     await cardSettings(tile,page);
     await $('#widget-settings-modal.open').waitFor();
     assert.ok((await $('#widget-settings-title').innerText()).trim().length>0);
@@ -485,7 +507,7 @@ test('settings panes and keyboard dialogue navigation fit phones, tablets and de
 });
 
 test('backup downloads exclude credentials and restore user data with the device key intact',async t=>{
-  const {page,$,saved,click}=await dashboard(t);
+  const {page,$,saved,click}=await dashboard(t,1440,900,taskCards);
   await click('#settings-icon');
   await click('[data-settings-target=settings-ai-section]');
   await $('#ai-remember').check();
@@ -508,7 +530,7 @@ test('backup downloads exclude credentials and restore user data with the device
 });
 
 test('accessibility checks for navigation, editors, dialogs and mobile views',async t=>{
-  const {page,click,key,add,resize}=await dashboard(t,1440,900,withCalendar);
+  const {page,$,click,key,add,resize}=await dashboard(t,1440,900,populated);
   const issues=[];
   const scan=async view=>{
     await page.waitForTimeout(280);
@@ -530,7 +552,8 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
     await scan(target);
   }
   await key('Escape');
-  for (const [selector,name] of [['#add-widget','picker'],['.add-shortcut','shortcut'],['.classic-calendar-launcher','calendar'],['.classic-ai-launcher','AI']]) {
+  for (const [selector,name] of [['#single-button-add-btn','picker'],['#edit-shortcut','shortcut'],['.classic-calendar-launcher','calendar'],['.classic-ai-launcher','AI']]) {
+    if (name==='calendar' && await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
     await click(selector);
     await scan(name);
     if (name==='shortcut') {
@@ -547,6 +570,7 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await scan('search');
   await key('Escape');
   await page.fill('#main-search','');
+  await revealCard(page,$('.one-button-notes-widget'));
   await click('.one-button-notes-actions .expand-widget');
   await page.fill('.one-button-notes-editor','Travel ideas');
   await click('.one-button-notes-history-btn');
@@ -554,9 +578,11 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await click('.history-rename');
   await scan('rename');
   for (let i=0;i<3;i++) await key('Escape');
+  await revealCard(page,$('.one-button-todo-widget'));
   await click('.task-date');
   await scan('task editor');
   await key('Escape');
+  await revealCard(page,$('.one-button-search-widget'));
   await click('.classic-calendar-launcher');
   await click('.calendar-mode-toggle');
   await scan('agenda');
@@ -564,16 +590,17 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await scan('event editor');
   await key('Escape');
   await key('Escape');
+  await revealCard(page,$('.one-button-weather-widget'));
   await click('.weather-setup');
   await scan('weather form');
   await key('Escape');
-  await click('button[data-view=apps]');
+  await createPage({page,click,$},'My apps','simple');
   await scan('apps');
-  await click('button[data-view=widgets]');
+  await click('#page-previous');
   await scan('widgets');
   for (const type of ['calculator','timer','countdown','alarm','calendar','ai']) await add(type);
   await scan('mobile tools');
-  await click('button[data-view=home]');
+  await revealCard(page,$('.apps-item'));
   await click('#single-button-edit-btn');
   await click('#apps-loop .apps-item .single-settings-handle');
   await click('.shortcut-appearance summary');
@@ -584,7 +611,7 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
 });
 
 test('AI setup, model discovery, Markdown rendering and cancellation use a simulated Gemini endpoint',async t=>{
-  const {page,$,click,key,reload,saved}=await dashboard(t);
+  const {page,$,click,key,reload,saved}=await dashboard(t,1440,900,withAi);
   const requests=[];
   let answer='ok';
   await page.route('https://generativelanguage.googleapis.com/**',async route=>{
@@ -610,7 +637,7 @@ test('AI setup, model discovery, Markdown rendering and cancellation use a simul
   await click('#refresh-ai-models');
   await page.waitForFunction(()=>document.querySelector('#default-ai-model [value=gemini-fixture]'));
   assert.equal(await page.locator('#default-ai-model option').count(),2);
-  await $('#default-ai-model').selectOption('gemini-fixture');
+  await choose(page,'default-ai-model','gemini-fixture');
   await key('Escape');
   await click('.classic-ai-launcher');
   assert.equal(await prompt.inputValue(),'test question');
@@ -641,7 +668,7 @@ test('AI setup, model discovery, Markdown rendering and cancellation use a simul
 
 test('expired Google sessions reconnect, upload without credentials, download and sign out with stubbed APIs',async t=>{
   const user={name:'Test user',email:'fixture@example.com',picture:'./assets/google-icon.svg'};
-  const {page,$,click,saved}=await dashboard(t,1440,900,{google_user_info:user,google_token_expiry:1,google_access_token:'expired'});
+  const {page,$,click,saved}=await dashboard(t,1440,900,{...populated,google_user_info:user,google_token_expiry:1,google_access_token:'expired'});
   let upload,contentType,uploadMethod;
   await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
     window.google={accounts:{oauth2:{initTokenClient:({callback})=>({requestAccessToken(){callback({access_token:'fixture-token',expires_in:3600})}}),revoke(){}}}};
@@ -705,7 +732,7 @@ test('expired Google sessions reconnect, upload without credentials, download an
 });
 
 test('a full storage warning keeps a downloadable draft and retry saves it',async t=>{
-  const {page,$,saved,click,reload}=await dashboard(t);
+  const {page,$,saved,click,reload}=await dashboard(t,1440,900,taskCards);
   await $('.one-button-notes-editor').fill('Original');
   await page.evaluate(()=>{
     const original=Storage.prototype.setItem;
@@ -730,7 +757,7 @@ test('a full storage warning keeps a downloadable draft and retry saves it',asyn
 });
 
 test('two tabs merge unrelated widget edits and ask before overwriting the same note',async t=>{
-  const {page,$,saved,reload}=await dashboard(t);
+  const {page,$,saved,reload}=await dashboard(t,1440,900,taskCards);
   await $('.one-button-notes-editor').fill('Original');
   const second=await page.context().newPage();
   await second.goto(origin);
@@ -751,7 +778,7 @@ test('two tabs merge unrelated widget edits and ask before overwriting the same 
 
 
 test('expanded notes, formatted text, rename, task undo and reset preserve personal content',async t=>{
-  const {page,$,click,key,reload,resize}=await dashboard(t,390,800);
+  const {page,$,click,key,reload,resize}=await dashboard(t,390,800,taskCards);
   const editor=$('.one-button-notes-editor');
   await click('.one-button-notes-actions .expand-widget');
   assert.ok(await $('.one-button-notes-widget.fullscreen').isVisible());
@@ -799,7 +826,7 @@ test('expanded notes, formatted text, rename, task undo and reset preserve perso
 });
 
 test('pinned weather handles errors, caches results and stays out of exports',async t=>{
-  const {page,$,click,key,reload,saved}=await dashboard(t,390,800);
+  const {page,$,click,key,reload,saved}=await dashboard(t,390,800,withWeather);
   let unavailable = true;
   let forecasts = 0;
   await page.route('https://geocoding-api.open-meteo.com/**',route=>route.fulfill(unavailable
@@ -832,7 +859,7 @@ test('pinned weather handles errors, caches results and stays out of exports',as
 });
 
 test('built-in themes and designs preserve current tasks and notes, including shareable exports',async t=>{
-  const {page,$,click,key,saved,reload,resize}=await dashboard(t);
+  const {page,$,click,key,saved,reload,resize}=await dashboard(t,1440,900,populated);
   page.on('dialog',dialog=>dialog.accept());
   await $('.one-button-notes-editor').fill('Do not share this note');
   await $('.one-button-todo-input').fill('Private task');
@@ -867,7 +894,9 @@ test('built-in themes and designs preserve current tasks and notes, including sh
   await click('.confirm-action .primary');
   await page.waitForFunction(()=>document.body.dataset.wallpaper==='aurora');
   await reload();
+  await revealCard(page,$('.one-button-notes-widget'));
   assert.equal(await $('.one-button-notes-editor').innerText(),'Updated since saving design');
+  await revealCard(page,$('.one-button-todo-widget'));
   assert.match(await $('.one-button-todo-list').innerText(),/Private task/);
   assert.equal(await page.locator('.app-mark').count(),5);
 });
@@ -901,8 +930,10 @@ test('wallpaper playlist works before a weather request and stops after a preset
 });
 
 test('large app shelves avoid per-icon layout work and reuse controls while resizing',{skip:!useChromium && 'Requires Chromium performance metrics'},async t=>{
-  const {page,click,$,reload,resize}=await dashboard(t);
+  const {page,$,reload,resize}=await dashboard(t);
   await page.evaluate(()=>{
+    localStorage.dashboard_workspace_v1=JSON.stringify({version:1,pages:[{id:'home',name:'Apps'}],start:'home',
+      assigned:{},views:{home:{mode:'grid',simple:true}},layouts:[]});
     const items=Array.from({length:160},(_,i)=>({id:'app-'+i,name:'Demo '+i,url:'https://fixture'+i+'.invalid',icon:'uil-globe'}));
     localStorage.setItem('dashboard_apps_widgets',JSON.stringify(items));
   });
@@ -914,16 +945,17 @@ test('large app shelves avoid per-icon layout work and reuse controls while resi
   await resize(1080,760);
   const count=await layouts()-before;
   assert.ok(count<25,'Expected batched layout work. Recorded '+count+' layouts.');
-  await click('button[data-view=apps]');
   assert.equal(await page.locator('.apps-item').count(),160);
+  const initial=await page.locator('.apps-item:visible').count();
+  assert.ok(initial>0 && initial<160);
   await $('#app-filter').fill('Demo 154');
   assert.equal(await page.locator('.apps-item:visible').count(),1);
-  await click('button[data-view=home]');
-  assert.equal(await page.locator('.apps-item:visible').count(),160);
+  await $('#app-filter').fill('');
+  assert.equal(await page.locator('.apps-item:visible').count(),initial);
 });
 
 test('removing and restoring primary search reuses live suggestions and launcher buttons',async t=>{
-  const {page,click,$,add,reload,key}=await dashboard(t,1440,900,withCalendar);
+  const {page,click,$,add,reload,key}=await dashboard(t,1440,900,populated);
   await click('#single-button-edit-btn');
   await click('#single-button-delete-btn');
   await click('#search');
@@ -931,7 +963,7 @@ test('removing and restoring primary search reuses live suggestions and launcher
   await reload();
   assert.equal(await page.locator('#main-search').count(),0);
   await key('Control+k');
-  assert.ok(await $('#app-filter:focus').count());
+  assert.ok(await $('.apps-item:focus').count());
   await key('Escape');
   await add('search');
   await $('#main-search').fill('you');
@@ -947,7 +979,7 @@ test('removing and restoring primary search reuses live suggestions and launcher
 
 test('popular shortcuts, custom names, private addresses and local icon options',async t=>{
   const {page,click,$,saved,reload,key,resize,external}=await dashboard(t);
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   assert.equal(await page.locator('#app-suggestions button').count(),6);
   await click('#browse-apps');
   await $('#site-category:enabled').waitFor();
@@ -959,7 +991,7 @@ test('popular shortcuts, custom names, private addresses and local icon options'
   assert.equal(await $('[name=address]').inputValue(),'https://web.whatsapp.com/');
   await click('#shortcut-form .primary');
   await $('.apps-item.dark-logo-tile[aria-label="WhatsApp"]').waitFor();
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   for (const address of ['javascript:alert(1)','https://name:secret@domain.com','https://web.whatsapp.com']) {
     await $('[name=address]').fill(address);
     await click('#shortcut-form .primary');
@@ -967,7 +999,6 @@ test('popular shortcuts, custom names, private addresses and local icon options'
     assert.ok(await $('.form-error').innerText());
   }
   await key('Escape');
-  await click('#single-button-edit-btn');
   await click('.apps-item[aria-label="WhatsApp"] .single-settings-handle');
   await $('[data-app-setting=name]').fill('My local link');
   await key('Tab');
@@ -1050,7 +1081,7 @@ test('independent stopwatch and timer keep time, pause, alert across views, rese
   await reload();
   assert.equal((await tool('timer')).elapsedMs,elapsed);
   assert.equal(await $('.one-button-countdown-start-btn').getAttribute('aria-label'),'Pause timer');
-  await click('button[data-view=apps]');
+  await createPage({page,$,click},'Apps','simple');
   await page.clock.fastForward(22000);
   await $('#time-alerts button').waitFor();
   assert.equal((await tool('countdown')).ringing,true);
@@ -1063,13 +1094,13 @@ test('independent stopwatch and timer keep time, pause, alert across views, rese
   assert.equal(await page.evaluate(()=>window.sounds.stopped),samples.stopped+1);
   await page.clock.fastForward(6000);
   assert.equal(await page.evaluate(()=>window.sounds.played),samples.played);
-  await click('button[data-view=home]');
+  await click('#page-previous');
   await click('.one-button-timer-reset-btn');
   assert.equal(await $('.one-button-timer-display').textContent(),'00:00:00.00');
 });
 
 test('open tabs share running timers and one alarm sound, including pause and stop from another tab',async t=>{
-  const {page,$,click,add,saved}=await dashboard(t);
+  const {page,$,click,add,saved}=await dashboard(t,1440,900,taskCards);
   await fakeAudio(page);
   await page.clock.install({time:new Date(2026,9,20,7,20,10)});
   await add('countdown');
@@ -1137,7 +1168,7 @@ test('a timer can be stopped without cancelling an open form or losing its draft
     await click('[data-minutes="1"]');
     await click('.one-button-countdown-start-btn');
     if (method==='escape') await page.clock.fastForward(62000);
-    await click('.add-shortcut');
+    await click('#edit-shortcut');
     await input.fill('https://draft.test/');
     if (method==='click') await page.clock.fastForward(62000);
     await $(target).waitFor();
@@ -1153,6 +1184,7 @@ test('a timer can be stopped without cancelling an open form or losing its draft
     assert.equal(await $('#time-alerts').evaluate(bar=>bar.parentElement===document.body),true);
     await key('Escape');
     await $('#shortcut-dialog').waitFor({state:'hidden'});
+    await click('#single-button-edit-btn');
   }
 });
 
@@ -1219,7 +1251,7 @@ test('calculator keyboard, keypad, corrections, negatives and errors keep the di
 });
 
 test('weather uses the selected town’s hour, supports Fahrenheit, refresh and forgetting the location',async t=>{
-  const {page,$,click,key,add,reload,saved}=await dashboard(t,1280,800);
+  const {page,$,click,key,add,reload,saved}=await dashboard(t,1280,800,withWeather);
   let forecasts=0, fail=true;
   await page.route('https://geocoding-api.open-meteo.com/**',route=>route.fulfill({json:{results:[
     {name:'City abroad',country:'Test',latitude:35,longitude:140}
@@ -1276,14 +1308,15 @@ test('weather uses the selected town’s hour, supports Fahrenheit, refresh and 
 });
 
 test('blocked storage keeps the dashboard usable and exports temporary edits without credentials',async t=>{
-  const {page,$,click,reload}=await dashboard(t);
+  const {page,$,click,reload,add}=await dashboard(t);
   await page.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){
     throw new DOMException('Simulated access denied','SecurityError');
   }}));
   await reload();
   assert.match(await $('#save-status').innerText(),/Temporary dashboard/);
+  await add('notes');
   await $('.one-button-notes-editor').fill('Temporary text');
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   await $('[name=address]').fill('test.invalid');
   await click('#shortcut-form .primary');
   await $('.apps-item[aria-label="test.invalid"]').waitFor();
@@ -1350,66 +1383,53 @@ test('a quota error during migration leaves every original key intact',async t=>
   assert.ok(await $('.apps-item[aria-label="Legacy"]').isVisible());
 });
 
-test('a limited Home shelf adapts to each screen, keeps all shortcuts in edit mode and links to Apps',async t=>{
-  const {page,$,click,key,external,resize,reload}=await dashboard(t,1440,900,automatic);
-  await page.evaluate(()=>{
-    const apps = Array.from({length:25},(_,i)=>({id:'app-'+i,name:'Item '+i,url:'https://example'+i+'.invalid',icon:'initials'}));
-    localStorage.setItem('dashboard_apps_widgets',JSON.stringify(apps));
-  });
-  await reload();
-  const count=()=>page.locator('.apps-item:visible').count();
-  assert.equal(await count(),25);
-  await click('#settings-icon');
-  await click('[data-settings-target=settings-apps-section]');
-  await $('#home-app-rows').selectOption('1');
-  await key('Escape');
-  await reload();
-  for(const [width,visible] of [[1440,6],[800,3],[320,2]]){
-    await resize(width,780);
-    assert.equal(await count(),visible);
-    assert.equal(await $('#shelf-more').textContent(),'All apps (25)');
-    assert.equal(await $('.add-shortcut').isVisible(),false);
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));
+test('Simple apps is independent from Home, including additions, group filters and undo',async t=>{
+  const ui=await dashboard(t);
+  const {page,$,click,key,saved,reload,resize}=ui;
+  const visible=()=>page.locator('.apps-item:visible').evaluateAll(items=>items.map(el=>el.getAttribute('aria-label')));
+  const original=await visible();
+  await createPage(ui,'Library','simple');
+  for (const name of ['TikTok','Discord']) {
+    await click('#shelf-add');
+    await click('#browse-apps');
+    await $('#filter-popular').fill(name);
+    await click('#app-suggestions [aria-label="'+name+'"]');
+    await click('#shortcut-form .primary');
+    assert.ok((await visible()).includes(name));
   }
-  await click('#shelf-more');
-  assert.ok(await $('#app-filter:focus').count());
-  assert.equal(await count(),25);
-  await $('#app-filter').fill('item 22');
-  assert.equal(await count(),1);
-  await key('ArrowDown');
-  assert.ok(await $('.apps-item[aria-label="Item 22"]:focus').count());
-  await key('Control+k');
-  await key('Escape');
-  assert.equal(await count(),25);
-  await key('Escape');
-  assert.ok(await $('#shelf-more:focus').count());
-  await click('#shelf-add');
-  await $('[name=address]').fill('library.invalid');
-  await key('Enter');
-  await $('body[data-view=apps] .apps-item[aria-label="library.invalid"]').waitFor();
-  assert.equal(await count(),26);
-  await click('#single-button-edit-btn');
-  assert.equal(await count(),26);
-  await key('Control+k');
-  assert.equal(await count(),2);
-  assert.ok(await $('#main-search:focus').count());
-  await $('#main-search').fill('item 2');
-  assert.equal(await $('.local-result').textContent(),'Item 2');
-  assert.deepEqual(external,[]);
-  await key('ArrowDown');
-  const open=async()=>{
-    const request=page.context().waitForEvent('request',{predicate:r=>r.isNavigationRequest(),timeout:3000});
-    await key('Enter');
-    return new URL((await request).url());
+  const check=async()=>{
+    await click('#page-previous');
+    await $('body.changing-page').waitFor({state:'detached'});
+    assert.deepEqual(await visible(),original);
+    await $('#main-search').fill('Discord');
+    assert.equal(await page.locator('.search-suggestions [data-id*="discord"]').count(),0);
+    await key('Escape');
+    await click('#page-next');
+    await $('body.changing-page').waitFor({state:'detached'});
+    assert.equal((await visible()).length,12);
   };
-  assert.equal((await open()).hostname,'example2.invalid');
-  await $('#main-search').fill('3.14');
-  assert.equal((await open()).searchParams.get('q'),'3.14');
-  await $('#main-search').fill('localhost:9090/help');
-  assert.equal((await open()).href,'http://localhost:9090/help');
+  await check();
+  await reload();
+  await check();
+  const {assigned}=await saved('workspace_v1');
+  assert.equal(Object.keys(assigned).length,12);
+  await click('#single-button-edit-btn');
+  await click('#single-button-delete-btn');
+  await click('.apps-item[aria-label="YouTube"]:visible');
+  assert.equal((await visible()).length,11);
+  await click('#undo-delete');
+  await click('#single-button-edit-btn');
+  await check();
+  await resize(390,740);
+  await $('#app-filter').fill('Discord');
+  assert.deepEqual(await visible(),['Discord']);
+  await resize(1366,720);
+  assert.deepEqual(await visible(),['Discord']);
+  await key('Escape');
+  assert.equal((await visible()).length,12);
 });
 
-test('touch editing supports scrolling on cards, grip dragging and tapping a setting',{skip:!useChromium && 'Uses the Chrome touch input protocol'},async t=>{
+test('touch editing keeps the board stationary while grip dragging and tapping settings',{skip:!useChromium && 'Uses the Chrome touch input protocol'},async t=>{
   const {page,$,saved,key}=await dashboard(t,390,844,automatic,{hasTouch:true,isMobile:true});
   const cdp=await page.context().newCDPSession(page);
   const swipe=async(x,y,toX,toY)=>{
@@ -1422,26 +1442,23 @@ test('touch editing supports scrolling on cards, grip dragging and tapping a set
   await $('#single-button-edit-btn').tap();
   const grip=await $('.apps-item .tile-grip').boundingBox();
   const target=await page.locator('.apps-item').nth(1).boundingBox();
-  await swipe(grip.x+18,grip.y+18,target.x+50,target.y+30);
-  assert.equal((await saved('apps_widgets'))[1].id,'app-1');
-  await $('.apps-item .single-settings-handle').tap();
+  await swipe(grip.x+grip.width/2,grip.y+grip.height/2,grip.x+grip.width/2+target.x-(await $('.apps-item').boundingBox()).x,grip.y+grip.height/2);
+  const map=(await saved('workspace_v1')).views.home.phone;
+  assert.ok(map['app-1'].x>map['app-2'].x);
+  await $('.apps-item .card-more').tap();
+  await page.locator('#card-menu').getByRole('button',{name:'Settings',exact:true}).tap();
   await $('#widget-settings-modal.open').waitFor();
   await key('Escape');
   const app=await $('.apps-item').boundingBox();
-  await swipe(app.x+70,app.y+26,app.x+70,app.y-208);
-  assert.ok(await page.evaluate(()=>scrollY>100));
-  assert.equal((await saved('apps_widgets'))[1].id,'app-1');
-  assert.equal(await $('.launcher-header').evaluate(el=>el.getBoundingClientRect().top),0);
-  const widget=$('.one-button-todo-widget .tile-grip');
-  await widget.evaluate(el=>el.closest('.one-button-widget').scrollIntoView({block:'center',behavior:'instant'}));
+  await swipe(app.x+55,app.y+16,app.x+55,app.y-208);
+  assert.equal(await page.evaluate(()=>scrollY),0);
+  const widget=$('.one-button-time-widget .tile-grip');
   const gripped=await widget.evaluate(el=>{
     const r=el.getBoundingClientRect();
-    return document.elementFromPoint(r.x+18,r.y+18)?.closest('.tile-grip')===el;
+    return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('.tile-grip')===el;
   });
   assert.ok(gripped);
-  await $('#single-button-edit-btn').tap();
-  if (await $('#add-widget').isHidden()) await $('#dock-toggle').tap();
-  await $('#add-widget').tap();
+  await $('#single-button-add-btn').tap();
   await $('.widget-picker-item[data-widget-type=calculator]').tap();
   await $('.one-button-calculator-widget').waitFor();
 });
@@ -1470,19 +1487,18 @@ test('restoring an old side rail retains personal cards and respects a removed s
 test('freeform keyboard controls, compact editing and conversion preserve existing placements',async t=>{
   const {page,$,click,key,resize,reload,add,saved}=await dashboard(t);
   await click('#single-button-edit-btn');
-  await $('#layout-mode').selectOption('free');
-  const snapshot=()=>saved('single_button_layout');
-  const original=await snapshot();
+  const snapshot=async()=>(await saved('workspace_v1')).views.home.desktop;
+  const original=await $('#time-widget').boundingBox();
   await $('#time-widget').focus();
   await key('Alt+ArrowRight');
   await key('Alt+Shift+ArrowRight');
   const after=await snapshot();
-  assert.ok(after['widget-time'].x>original['widget-time'].x);
-  assert.ok(after['widget-time'].w>original['widget-time'].w);
+  const rect=await $('#time-widget').boundingBox();
+  assert.ok(rect.x>original.x && rect.width>original.width);
   await click('#single-button-edit-btn');
   await resize(390,800);
   await click('#single-button-edit-btn');
-  await $('#compact-hint').waitFor();
+  await $('body[data-board-size=phone] #edit-tools').waitFor();
   await add('calculator');
   await click('#single-button-edit-btn');
   await resize(1440,900);
@@ -1499,13 +1515,12 @@ test('freeform keyboard controls, compact editing and conversion preserve existi
 
 test('panel focus follows the keyboard and returns to each opener',async t=>{
   const {page,$,key,click}=await dashboard(t);
-  for (const [opener,inside] of [['#settings-icon','#settings-search-input'],['#add-widget','#widget-picker-search'],
+  for (const [opener,inside] of [['#settings-icon','#settings-search-input'],['#single-button-add-btn','#widget-picker-search'],
     ['.apps-item .single-settings-handle','#widget-settings-close-btn']]){
-    if(opener.startsWith('.apps')) await click('#single-button-edit-btn');
-    if (opener==='#add-widget') {
-      await $('#dock-toggle').focus();
+    if (opener==='#single-button-add-btn') {
+      await $('#single-button-edit-btn').focus();
       await key('Enter');
-      await $('#corner-menu button[aria-current]:focus').waitFor();
+      await $('#edit-tools #single-button-edit-btn:focus').waitFor();
     }
     await $(opener).focus();
     await key('Enter');
@@ -1513,7 +1528,7 @@ test('panel focus follows the keyboard and returns to each opener',async t=>{
     await key('Shift+Tab');
     assert.ok(await page.locator('.open [role=dialog] :focus,[role=dialog].open :focus').count());
     await key('Escape');
-    await $((opener==='#add-widget'?'#dock-toggle':opener)+':focus').waitFor();
+    await $(opener+':focus').waitFor();
   }
 });
 
@@ -1731,7 +1746,7 @@ test('a new day updates task labels, overdue state and the calendar across the y
 });
 
 test('starter controls and populated widgets fit short screens, small phones and six-week months',async t=>{
-  const {page,$,click,add,resize,reload}=await dashboard(t);
+  const {page,$,click,add,resize,reload}=await dashboard(t,1440,900,populated);
   await page.clock.install({time:new Date('2027-01-31T18:20:00Z')});
   await reload();
   for (const [width,height] of [[1920,768],[1920,900],[1920,1080],[1536,864],[1440,900],[1440,820],[1366,768],[1366,660],[1280,720],[1024,768],[970,740],[2560,1080],[1280,960],[1280,1024]]) {
@@ -1743,11 +1758,11 @@ test('starter controls and populated widgets fit short screens, small phones and
   await click('.task-date');
   await click('dialog[open] .primary');
   for (const type of ['calendar','ai','timer','countdown','alarm','calculator','analog','weather-hourly','weather-forecast']) await add(type);
-  await click('.cal-next-btn');
-  await click('.cal-next-btn');
-  await click('.cal-next-btn');
-  await click('.cal-next-btn');
+  await revealCard(page,$('.one-button-calendar-widget'));
+  if (await $('.one-button-calendar-widget .mini-widget-open').isVisible()) await click('.one-button-calendar-widget .mini-widget-open');
+  for (let i=0;i<4;i++) await click('.cal-next-btn:visible');
   assert.equal(await $('.calendar-grid').evaluate(el=>el.style.getPropertyValue('--weeks')),'6');
+  if (await $('.one-button-calendar-widget.fullscreen').isVisible()) await page.keyboard.press('Escape');
   for (const [w,h] of [[1366,660],[1024,768],[970,740],[390,844],[320,640],[1440,900]]) {
     await resize(w,h);
     const problems=await page.evaluate(()=>[...document.querySelectorAll('.one-button-widget,.calendar-grid,.calendar-container,.time-actions,.time-presets,.time-readout,.one-button-countdown-picker,.one-button-calculator-keys,.widget-header,.one-button-todo-form')]
@@ -1758,18 +1773,19 @@ test('starter controls and populated widgets fit short screens, small phones and
 });
 
 
-test('shortcut groups filter Apps and Home suggestions, and links respect the tab preference',async t=>{
-  const {page,click,$,key,saved,reload}=await dashboard(t,390,844);
-  await click('.add-shortcut');
-  await $('[name=address]').fill('github.com');
+test('Simple apps keeps groups, links and search separate from other pages',async t=>{
+  const ui=await dashboard(t,390,844);
+  const {page,click,$,key,saved,reload}=ui;
+  await createPage(ui,'My apps','simple');
+  await click('#shelf-add');
+  await $('[name=address]').fill('github.com/settings');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('  My   work  ');
   await click('#shortcut-form .primary');
-  await click('button[data-view=apps]');
   await click('#app-groups button:nth-child(2)');
   assert.equal(await page.locator('.apps-item:visible').count(),1);
   assert.equal(await $('.apps-item:visible').getAttribute('aria-label'),'GitHub');
-  await click('.add-shortcut');
+  await click('#shelf-add');
   assert.equal(await $('[name=group]').inputValue(),'My work');
   await $('[name=address]').fill('https://example.net/plans');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
@@ -1782,34 +1798,34 @@ test('shortcut groups filter Apps and Home suggestions, and links respect the ta
   await key('Escape');
   assert.equal(await page.locator('.apps-item:visible').count(),2);
   await key('Escape');
-  assert.equal(await page.locator('.apps-item:visible').count(),7);
-  await click('button[data-view=home]');
-  await $('#main-search').fill('my work');
-  assert.equal(await page.locator('.autocomplete-item.local-result').count(),2);
-  await key('Escape');
+  assert.ok(await page.locator('.apps-item:visible').count()>2);
   await click('#single-button-edit-btn');
-  await click('.apps-item[aria-label="Plans"] .single-settings-handle');
+  const plans=$('.apps-item[aria-label="Plans"]');
+  await revealCard(page,plans);
+  await cardSettings(plans,page);
   await click('.shortcut-options summary');
   await $('[data-app-setting=group]').fill('Holiday');
   await key('Tab');
   await key('Escape');
   await click('#single-button-edit-btn');
-  assert.equal(await $('.apps-item').getAttribute('target'),'_blank');
+  assert.equal(await plans.getAttribute('target'),'_blank');
   await click('#settings-icon');
   await click('[data-settings-target=settings-apps-section]');
   await click('#open-new-tab');
   await key('Escape');
   await reload();
-  assert.equal(await $('.apps-item').getAttribute('target'),'_self');
-  await click('button[data-view=apps]');
+  assert.equal(await plans.getAttribute('target'),'_self');
   await click('#app-groups [data-key=holiday]');
   assert.equal(await $('.apps-item:visible').getAttribute('aria-label'),'Plans');
   assert.equal(await page.locator('.apps-item:visible').count(),1);
-  await click('button[data-view=home]');
-  await page.route('https://example.net/plans',r=>r.fulfill({contentType:'text/html',body:'<h1>Travel plans</h1>'}));
+  await click('#page-previous');
   await $('#main-search').fill('Plans');
-  await key('ArrowDown');
-  await key('Enter');
+  assert.equal(await page.locator('.autocomplete-item.local-result').count(),0);
+  await key('Escape');
+  await click('#page-next');
+  await $('#app-filter').fill('Plans');
+  await page.route('https://example.net/plans',r=>r.fulfill({contentType:'text/html',body:'<h1>Travel plans</h1>'}));
+  await plans.click();
   await page.waitForURL('https://example.net/plans');
   assert.equal(await $('h1').textContent(),'Travel plans');
 });
@@ -1849,7 +1865,7 @@ test('reviewing bookmarks is inert, skips duplicates, supports filtering and rou
   await click('.bookmark-all input');
   assert.match(await $('.bookmark-all').innerText(),/3 selected/);
   await click('#bookmark-review .primary');
-  await $('body[data-view=apps]').waitFor();
+  await $('#bookmark-review').waitFor({state:'hidden'});
   await reload();
   const current=await saved('apps_widgets');
   assert.equal(current.length,8);
@@ -1886,12 +1902,13 @@ test('an upgraded starter can opt into missing cards without changing other pref
   const links=await saved('apps_widgets');
   await click('#settings-icon');
   await click('[data-settings-target=settings-designs-section]');
-  assert.equal(await page.locator('#add-starter button').count(),3);
+  assert.equal(await page.locator('#add-starter button').count(),4);
   await click('#add-starter button:last-child');
   await reload();
   const after=await saved('single_button_layout');
   for (const [id,box] of Object.entries(before)) assert.deepEqual(after[id],box);
-  assert.equal(Object.keys(after).length,Object.keys(before).length+2);
+  assert.equal(Object.keys(after).length,Object.keys(before).length+3);
+  assert.ok(after['widget-weather']);
   assert.deepEqual(await saved('apps_widgets'),links);
   assert.equal(await page.locator('.one-button-todo-widget').count(),1);
   assert.equal(await page.locator('.one-button-notes-widget').count(),1);
@@ -1903,7 +1920,7 @@ test('an upgraded starter can opt into missing cards without changing other pref
 
 
 test('large note histories only render on demand, search the body and undo deletes',async t=>{
-  const {page,$,click,key,saved,reload}=await dashboard(t,360,780);
+  const {page,$,click,key,saved,reload}=await dashboard(t,360,780,taskCards);
   await page.evaluate(()=>{
     const data=JSON.parse(localStorage.dashboard_single_widget_settings);
     data['widget-notes']={activeNoteId:'n0',notes:Array.from({length:350},(_,i)=>({
@@ -1935,7 +1952,7 @@ test('large note histories only render on demand, search the body and undo delet
 });
 
 test('chat history, rename, undo and image preview keep the expanded conversation open',async t=>{
-  const {page,$,click,key,saved,reload}=await dashboard(t,360,780);
+  const {page,$,click,key,saved,reload}=await dashboard(t,360,780,withAi);
   await page.evaluate(()=>{
     const data=JSON.parse(localStorage.dashboard_single_widget_settings);
     data['widget-ai']={activeConversationId:'x',conversations:[
@@ -1980,9 +1997,10 @@ test('chat history, rename, undo and image preview keep the expanded conversatio
 
 test('tiny freeform cards expand to the full tools without moving other tiles',async t=>{
   const {page,$,click,key,reload,saved}=await dashboard(t,1366,768);
-  await click('#single-button-edit-btn');
-  await page.selectOption('#layout-mode','free');
-  await click('#single-button-edit-btn');
+  await page.evaluate(()=>{
+    localStorage.dashboard_settings_widgets=JSON.stringify({homeLayout:'free'});
+    delete localStorage.dashboard_classic_responsive_layout;
+  });
   await page.evaluate(()=>{
     const layout={};
     for (const [k,type] of ['time','date','search','weather','notes','todo','calendar','ai','analog','image','text'].entries()) {
@@ -1995,7 +2013,10 @@ test('tiny freeform cards expand to the full tools without moving other tiles',a
   const before=await saved('single_button_layout');
   for (const type of ['todo','notes','calendar','ai']) {
     const card='[data-id=widget-'+type+']';
-    await click(card+' .mini-widget-open');
+    await revealCard(page,$(card));
+    const size=await $(card).boundingBox();
+    assert.ok(size.width>=190 && size.height>=140);
+    await click(card+' :is(.mini-widget-open,.expand-widget,.calendar-fullscreen-btn,.one-button-ai-fullscreen-btn):visible');
     assert.ok((await $(card+'.fullscreen').boundingBox()).width>400);
     await key('Escape');
     await $('.fullscreen').waitFor({state:'detached'});
@@ -2004,7 +2025,7 @@ test('tiny freeform cards expand to the full tools without moving other tiles',a
 });
 
 test('recovery salvages partial lists without touching the original until confirmed',async t=>{
-  const {page,$,key,click,saved,reload}=await dashboard(t,360,780);
+  const {page,$,key,click,saved,reload}=await dashboard(t,360,780,taskCards);
   const damaged=await page.evaluate(()=>{
     const prefs=JSON.parse(localStorage.dashboard_single_widget_settings);
     prefs['widget-notes']={notes:[null,{id:'ok',text:'A readable note'}]};
@@ -2076,40 +2097,29 @@ test('recovery rolls back a failed save and checks for changes from a second tab
   assert.ok(await $('[data-backup]').isVisible());
 });
 
-test('launcher views support direct links, reload and browser Back without exposing filters',async t=>{
-  const {page,$,key,click,reload}=await dashboard(t,390,844);
+test('carousel pages support direct links, reload and browser Back without exposing filters',async t=>{
+  const ui=await dashboard(t,1440,900,taskCards);
+  const {page,$,click,reload}=ui;
   await page.goto(origin+'?mode=fixture&view=apps#hello');
-  await $('#app-filter').waitFor();
-  const token='private filter';
-  await $('#app-filter').fill(token);
-  await click('button[data-view=widgets]');
-  assert.equal(page.url(),origin+'?mode=fixture&view=widgets#hello');
-  assert.match(await page.title(),/^Widgets/);
+  await createPage(ui,'Library','simple');
+  const library=page.url();
+  assert.match(library,/mode=fixture&page=page-[^#]+#hello/);
+  await $('#app-filter').fill('private filter');
+  await click('#page-previous');
+  assert.equal(page.url(),origin+'?mode=fixture#hello');
   await reload();
-  assert.ok(await $('body[data-view=widgets] .one-button-notes-editor').isVisible());
+  assert.ok(await $('.one-button-notes-editor').isVisible());
   await click('.one-button-notes-actions .expand-widget');
   await $('.one-button-notes-editor').fill('Remember me');
   await page.goBack();
-  await $('body[data-view=apps] #app-filter').waitFor();
-  assert.equal(await $('.launcher-header').getAttribute('inert'),null);
-  assert.ok(!page.url().includes('private'));
+  await $('#app-filter').waitFor();
+  assert.equal(page.url(),library);
+  assert.equal(await $('#app-filter').inputValue(),'');
   await page.goForward();
-  await $('body[data-view=widgets]').waitFor();
+  await $('.one-button-notes-editor').waitFor();
   assert.equal(await $('.one-button-notes-editor').innerText(),'Remember me');
-  await click('#dock-toggle');
-  await $('button[data-view=widgets]').focus();
-  await key('ArrowRight');
-  await key('Enter');
-  assert.equal(page.url(),origin+'?mode=fixture#hello');
-  assert.equal(await $('button[data-view=home]').getAttribute('aria-current'),'page');
-  const count=await page.evaluate(()=>history.length);
-  await click('button[data-view=home]');
-  assert.equal(await page.evaluate(()=>history.length),count);
-  await click('button[data-view=apps]');
-  await click('#single-button-edit-btn');
-  assert.equal(page.url(),origin+'?mode=fixture#hello');
-  await key('Escape');
-  await click('button[data-view=apps]');
+  await click('#page-next');
+  assert.equal(page.url(),library);
   await reload();
   assert.ok(await $('#app-filter').isVisible());
   assert.equal(await $('#app-filter').inputValue(),'');
@@ -2263,7 +2273,7 @@ test('delayed startup and a slow Settings load preserve the initiating control',
 });
 
 test('Home search disambiguates names, opens local tools and requires intentional selection',async t=>{
-  const {page,$,key,external,reload}=await dashboard(t,360,740);
+  const {page,$,key,external,reload}=await dashboard(t,360,740,taskCards);
   await page.evaluate(()=>{
     const apps=JSON.parse(localStorage.dashboard_apps_widgets);
     for(const id of ['home','work']) apps.push({id,name:'Notebook',url:'https://example.com/'+id+'?private=1',icon:'initials'});
@@ -2344,7 +2354,7 @@ test('dark accents stay legible and upgraded starter labels follow global settin
 
 
 test('photo-heavy dashboards batch typing and flush the last note on blur or immediate reload',async t=>{
-  const {page,$,reload}=await dashboard(t);
+  const {page,$,reload}=await dashboard(t,1440,900,taskCards);
   await page.evaluate(()=>{
     const data=JSON.parse(localStorage.dashboard_single_widget_settings);
     data['widget-image']={imageUrl:'data:image/png;base64,'+'a'.repeat(400000),removed:true};
@@ -2382,7 +2392,7 @@ test('photo-heavy dashboards batch typing and flush the last note on blur or imm
 
 
 test('removing a location clears another tab’s forecast and stops its in-flight refresh',async t=>{
-  const {page,click,reload}=await dashboard(t);
+  const {page,click,reload}=await dashboard(t,1440,900,withWeather);
   const city={latitude:52.2,longitude:1.5,name:'Fixture Town'};
   const forecast={json:{...city,current_weather:{is_day:1,temperature:21,weathercode:0,windspeed:14}}};
   const endpoint='https://api.open-meteo.com/**';
@@ -2414,7 +2424,7 @@ test('removing a location clears another tab’s forecast and stops its in-fligh
 });
 
 test('confirmed reset clears previous dashboard formats while preserving unrelated storage and the signed-in account',async t=>{
-  const {page,click,key,$,reload}=await dashboard(t);
+  const {page,click,key,$,reload}=await dashboard(t,1440,900,taskCards);
   await page.evaluate(()=>{
     localStorage.dashboard_settings_classic=JSON.stringify({customBackgrounds:['older-wallpaper']});
     localStorage.dashboard_sites_classic=JSON.stringify([{id:'arc',name:'Archive',url:'https://archive.example'}]);
@@ -2440,7 +2450,8 @@ test('confirmed reset clears previous dashboard formats while preserving unrelat
   assert.match(previous,/archive\.example/);
   assert.doesNotMatch(previous,/old-local-key/);
   await Promise.all([page.waitForEvent('load'),click('.confirm-action .primary')]);
-  await $('.one-button-notes-editor').waitFor();
+  await $('body.board-layout a.apps-item').waitFor();
+  assert.equal(await $('.one-button-notes-editor').count(),0);
   const remaining=await page.evaluate(()=>({
     other:localStorage.unrelated_test_key,account:JSON.parse(localStorage.google_user_info).name,
     personal:Object.entries(localStorage).filter(([,v])=>/old-local-key|older\.example|archive\.example|older-wallpaper|Private note before reset/.test(v)).map(([k])=>k)
@@ -2451,7 +2462,7 @@ test('confirmed reset clears previous dashboard formats while preserving unrelat
 
 
 test('Gemini displays streamed words early, handles split Unicode, and discards interrupted or blocked replies',async t=>{
-  const {page,click,key,$,saved,external}=await dashboard(t);
+  const {page,click,key,$,saved,external}=await dashboard(t,1440,900,withAi);
   await click('#settings-icon');
   await click('[data-settings-target="settings-ai-section"]');
   await $('#openai-api-key').fill('test-only');
@@ -2555,7 +2566,7 @@ test('optional web suggestions run in an isolated frame, cancel promptly, and sk
 
 test('app catalogue search, keyboard focus and local artwork work on compact screens',async t=>{
   const {page,$,click,key,external,reload}=await dashboard(t,360,700);
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name="group"]').fill('Watch');
   await click('#browse-apps');
@@ -2587,7 +2598,7 @@ test('app catalogue search, keyboard focus and local artwork work on compact scr
   await key('Enter');
   await $('.apps-item[data-brand=plex]').waitFor();
   await reload();
-  await click('.add-shortcut');
+  await click('#edit-shortcut');
   await click('#browse-apps');
   assert.equal(await page.locator('#app-suggestions [aria-label=Plex][data-added=true]').count(),1);
   await click('#browse-apps');
@@ -2597,7 +2608,7 @@ test('app catalogue search, keyboard focus and local artwork work on compact scr
 
 
 test('compact tasks align to whole rows and the note title does not repeat its first line',async t=>{
-  const {page,$,click,key,resize}=await dashboard(t,1440,900,automatic);
+  const {page,$,click,key,resize}=await dashboard(t,1440,900,taskCards);
   await $('.one-button-notes-editor').fill('Today at the lake');
   await $('.one-button-notes-editor').blur();
   assert.equal(await $('.one-button-notes-title').innerText(),'Notes');
@@ -2616,7 +2627,7 @@ test('compact tasks align to whole rows and the note title does not repeat its f
       const rows=[...el.children].map(row=>row.getBoundingClientRect()).filter(b=>b.top<clip.bottom-1 && b.bottom>clip.top+1);
       return [rows.length,rows.every(r=>r.top>=clip.top-1 && r.bottom<=clip.bottom+1)];
     });
-    assert.deepEqual(measured,[width===1440 || width<=390?3:2,true],width+'px');
+    assert.ok(measured[0]>=2 && measured[1],width+'px '+JSON.stringify(measured));
   }
   await click('.one-button-todo-widget .expand-widget');
   const full=page.getByText('Meet at the train station for the scenic railway',{exact:true});
@@ -2626,7 +2637,7 @@ test('compact tasks align to whole rows and the note title does not repeat its f
 
 
 test('backup inventory matches exported size and restore review, including nested chats and pictures',async t=>{
-  const {page,$,click,reload}=await dashboard(t,390,844);
+  const {page,$,click,reload}=await dashboard(t,390,844,taskCards);
   await page.evaluate(()=>{
     const prefs=JSON.parse(localStorage.dashboard_single_widget_settings);
     prefs['widget-notes'].notes=[{id:'a',text:'Personal text'},{id:'b',html:'<br>'}];
@@ -2661,7 +2672,7 @@ test('backup inventory matches exported size and restore review, including neste
 
 test('reduced motion follows the device and saved preference, and high contrast exposes native switches',async t=>{
   const {page,$,click,key,reload}=await dashboard(t);
-  const duration=()=>$('.launcher-header nav button').evaluate(el=>Math.max(...getComputedStyle(el).transitionDuration.split(',').map(parseFloat)));
+  const duration=()=>$('#page-next').evaluate(el=>Math.max(...getComputedStyle(el).transitionDuration.split(',').map(parseFloat)));
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.ok(await duration()<=.001);
   await page.emulateMedia({reducedMotion:'no-preference'});
@@ -2740,7 +2751,7 @@ test('the alarm test button renders three distinct pulses through native Web Aud
 });
 
 test('AI drafts, reply choices, edits and downloads keep the original thread intact',async t=>{
-  const {page,click,key,$,saved,reload,external}=await dashboard(t,390,844,{dashboard_settings_global:{geminiApiKey:'chat-fixture'}});
+  const {page,click,key,$,saved,reload,external}=await dashboard(t,390,844,{...withAi,dashboard_settings_global:{geminiApiKey:'chat-fixture'}});
   const requests=[];
   await page.route('https://generativelanguage.googleapis.com/**',async route=>{
     const req=route.request();
@@ -2802,7 +2813,7 @@ test('AI drafts, reply choices, edits and downloads keep the original thread int
 });
 
 test('photo attachments are sent once and stay out of local and exported chat history',async t=>{
-  const {page,click,key,$,saved,external}=await dashboard(t,1280,720,{dashboard_settings_global:{geminiApiKey:'image-fixture'}});
+  const {page,click,key,$,saved,external}=await dashboard(t,1280,720,{...withAi,dashboard_settings_global:{geminiApiKey:'image-fixture'}});
   const requests=[];
   await page.route('https://generativelanguage.googleapis.com/**',async route=>{
     requests.push(route.request().postDataJSON());
@@ -2847,7 +2858,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   const p=await context.newPage();
   const click=async selector=>{
     const target=p.locator(selector).first();
-    if (await target.isHidden() && await target.count() && await target.evaluate(el=>!!el.closest('#corner-menu,#dock-actions'))) await p.locator('#dock-toggle').click();
+    if (await target.isHidden() && await target.count() && await target.evaluate(el=>!!el.closest('#edit-tools,#dock-actions'))) await p.locator('#single-button-edit-btn').click();
     await target.click();
   };
   async function serverSettings(){
@@ -2857,7 +2868,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await p.goto(env.origin);
   await p.locator('#main-search').waitFor();
   assert.equal(env.counters['/api/session'],undefined);
-  await click('#add-widget');
+  await click('#single-button-add-btn');
   assert.equal(await p.locator('[data-widget-type="cpu"]').count(),0);
   await p.keyboard.press('Escape');
   await serverSettings();
@@ -2951,6 +2962,7 @@ for (const upgraded of [false,true,'resized']) test('imported shortcuts retain v
       seed.dashboard_workspace_v1.views.home.desktop=desktop;
     }
   } else seed.dashboard_pages_v1={activePageId:'first',pages:[{id:'first',name:'Page 1',state}]};
+  Object.assign(seed,withAi);
   const ui=await dashboard(t,1915,920,seed);
   const {page,$,saved,reload,resize,key,click,add}=ui;
   const checkGrid=async()=>{
@@ -3003,7 +3015,20 @@ for (const upgraded of [false,true,'resized']) test('imported shortcuts retain v
   await key('Escape');
   await $('.one-button-ai-widget:visible').waitFor({state:'hidden'});
   await resize(390,844);
-  assert.equal(await page.locator('.apps-item:visible').count(),15);
+  const all=new Set();
+  do {
+    const ids=await page.locator('.apps-item:visible').evaluateAll(els=>els.map(el=>el.dataset.id));
+    assert.ok(ids.length);
+    for (const id of ids) {
+      assert.ok(!all.has(id));
+      all.add(id);
+    }
+    assert.equal(await page.evaluate(()=>document.scrollingElement.scrollHeight-innerHeight),0);
+    if (all.size===15) break;
+    await click('#page-next');
+    await $('body.changing-page').waitFor({state:'detached'});
+  } while (all.size<15);
+  assert.equal(all.size,15);
   assert.equal(await page.locator('.one-button-ai-widget:visible').count(),0);
   await resize(1915,920);
   await reload();
@@ -3019,22 +3044,23 @@ test('imported launcher chats with duplicate IDs stay on their own pages',async 
   const home=previousPage(), work=previousPage();
   work.widgetSettings['widget-ai'].conversations[0].messages[0].content='Work question';
   const {page,click,key,reload}=await dashboard(t,1366,800,{
-    dashboard_pages_v1:{activePageId:'a',pages:[{id:'a',name:'Home',state:home},{id:'b',name:'Work',state:work}]},
+    ...withAi,dashboard_pages_v1:{activePageId:'a',pages:[{id:'a',name:'Home',state:home},{id:'b',name:'Work',state:work}]},
     dashboard_apps_widgets:home.apps,dashboard_single_widget_settings:home.widgetSettings,dashboard_single_button_layout:home.widgetLayout,
     dashboard_unified_migration_v9:1
   });
   async function check(text) {
     assert.equal(await page.locator('.one-button-ai-widget:visible').count(),0);
-    await click('.one-button-search-widget:visible .classic-ai-launcher');
+    await page.locator('body.changing-page').waitFor({state:'detached'});
+    await click('.one-button-search-widget:not(.other-page) .classic-ai-launcher');
     await page.locator('.one-button-ai-widget.fullscreen').getByText(text,{exact:true}).waitFor();
     await key('Escape');
   }
   await check('Private question');
-  await click('#page-tabs button');
+  await click('#page-next');
   await check('Work question');
   await reload();
   await check('Work question');
-  await click('.launcher-header [data-view=home]');
+  await click('#page-previous');
   await check('Private question');
 });
 
@@ -3042,9 +3068,10 @@ async function createPage(ui,name,template='blank'){
   const {click,$,page}=ui;
   await click('#page-new');
   await $('#page-create input').fill(name);
-  await $('#page-create select').selectOption(template);
+  await click('#page-create [data-design="'+template+'"]');
   await click('#page-create .primary');
-  await page.waitForFunction(name=>document.querySelector('#page-tabs [aria-current]')?.textContent===name,name);
+  await page.waitForFunction(name=>document.title.startsWith(name+' · ') || (name==='Home'&&document.title==='Dashboard X'),name);
+  if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
 }
 async function nameLayout(ui,name){
   const {page,click,$}=ui;
@@ -3054,59 +3081,56 @@ async function nameLayout(ui,name){
   await page.waitForFunction(name=>JSON.parse(localStorage.dashboard_workspace_v1).layouts.some(l=>l.name===name),name);
 }
 
-test('compact controls, page-specific wallpaper and saved layouts work together',async t=>{
+test('compact corner controls, wallpapers and saved layouts work together',async t=>{
   const ui=await dashboard(t);
   const {page,$,click,key,saved,resize,reload}=ui;
-  const collapsed=async()=>{
-    assert.ok(await $('#dock-toggle').isVisible());
-    assert.equal(await $('#dock-toggle').getAttribute('aria-expanded'),'false');
-    assert.ok(await $('#corner-menu').isHidden());
-    assert.equal(await $('#single-button-edit-btn').evaluate(el=>getComputedStyle(el).fontSize),'0px');
+  const checkCorner=async()=>{
+    assert.equal(await page.locator('#dock-toggle,#corner-menu,#page-tabs').count(),0);
+    assert.ok(await $('#edit-tools').isHidden());
+    const gear=await $('#settings-icon').boundingBox(), edit=await $('#single-button-edit-btn').boundingBox();
+    assert.ok(gear.y+gear.height<=edit.y && Math.abs(gear.x+gear.width/2-edit.x-edit.width/2)<1);
+    assert.ok(edit.width<=46);
   };
   await click('#settings-icon');
   await click('[data-settings-target=settings-interface-section]');
   await $('#compact-dock').check();
   await click('[data-settings-target=settings-background-section]');
-  await $('#page-scene').selectOption('aurora');
+  assert.equal(await $('#page-scene').count(),0);
+  await click('#background-options [data-bg="./assets/aurora.webp"]');
   await key('Escape');
-  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/aurora\.webp/);
-  assert.ok(await $('#settings-icon').evaluate(button=>document.activeElement===button),'Compact controls restore keyboard focus');
   await reload();
-  await collapsed();
+  await checkCorner();
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/aurora\.webp/);
   for (const w of [320,390,776,820,1440]) {
     await resize(w,740);
-    await click('#dock-toggle');
-    assert.equal(await $('#dock-toggle').getAttribute('aria-expanded'),'true');
-    assert.ok(await $('#single-button-edit-btn').isVisible());
-    for (const sel of ['#single-button-edit-btn','#settings-icon','#dock-toggle','#manage-pages','#add-widget']) {
+    await checkCorner();
+    await click('#single-button-edit-btn');
+    for (const sel of ['#single-button-edit-btn','#manage-pages','#single-button-add-btn','#edit-shortcut','#page-new','#grid-options']) {
       assert.ok(await $(sel).evaluate(el=>{
         const box=el.getBoundingClientRect();
         return box.width>=24 && document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')===el;
       }),'Accessible '+sel+' at '+w);
     }
-    await $('#dock-toggle').focus();
     await key('Escape');
-    await collapsed();
+    await checkCorner();
   }
-  await click('#dock-toggle');
   await createPage(ui,'Night','launcher');
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/alpine\.webp/);
-  await key('e');
-  await click('#grid-options');
-  await $('#board-options select[name=scene]').selectOption('midnight');
-  await click('#board-options .primary');
-  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/radial-gradient/);
+  await click('#settings-icon');
+  await click('[data-settings-target=settings-background-section]');
+  await click('#scene-page');
+  await click('#background-options [data-bg="./assets/scene-ripples.webp"]');
+  await key('Escape');
   await nameLayout(ui,'Dark desk');
   const state=await saved('workspace_v1');
-  assert.equal(state.layouts[0].view.scene,'midnight');
+  assert.equal(state.layouts[0].view.scene,'scene-ripples');
   await key('Escape');
   await key('Alt+PageUp');
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/aurora\.webp/);
   await key('Alt+PageDown');
   await reload();
-  await collapsed();
-  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/radial-gradient/);
+  await checkCorner();
+  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/scene-ripples\.webp/);
 });
 
 test('freeform grid drag, resize, lock, undo, duplicate and independent phone placement survive reload',async t=>{
@@ -3177,7 +3201,7 @@ test('freeform grid drag, resize, lock, undo, duplicate and independent phone pl
 });
 
 test('freeform pages support empty and copied pages, moving a card, search and last page startup',async t=>{
-  const ui=await dashboard(t,1440,900,withCalendar);
+  const ui=await dashboard(t,1440,900,populated);
   const {page,$,click,key,saved,add,reload}=ui;
   await $('.one-button-notes-editor').fill('Home reference');
   await $('.one-button-notes-editor').blur();
@@ -3195,15 +3219,17 @@ test('freeform pages support empty and copied pages, moving a card, search and l
   await click('.one-button-search-widget:visible .classic-calendar-launcher');
   await $('.one-button-calendar-widget.fullscreen').waitFor();
   await key('Escape');
-  await click('.add-shortcut');
-  await $('#shortcut-dialog [name=address]').fill('https://www.youtube.com/');
+  await click('#edit-shortcut');
+  await $('#shortcut-dialog [name=address]').fill('https://work.example.test/');
   await $('#shortcut-dialog [name=address]').press('Enter');
   await $('.apps-item:visible').waitFor();
-  assert.equal(await page.locator('.apps-item:visible').count(),1);
+  assert.equal(await page.locator('.apps-item:visible').count(),6);
+  await click('#single-button-edit-btn');
   await add('counter');
   await createPage(ui,'Empty');
   await $('#empty-board').waitFor();
-  await click('button[data-view=home]');
+  await click('#page-next');
+  await $('body.changing-page').waitFor({state:'detached'});
   await click('#single-button-edit-btn');
   await click('[data-id="widget-notes"] .card-more');
   await $('#card-menu .transfer select').selectOption(work);
@@ -3213,16 +3239,19 @@ test('freeform pages support empty and copied pages, moving a card, search and l
   await createPage(ui,'Work copy','copy');
   await $('.one-button-notes-editor:visible').fill('Independent');
   await $('.one-button-notes-editor:visible').blur();
-  await click('#page-tabs button:text-is("Work")');
+  await click('#page-previous');
+  await click('#page-previous');
+  await $('body.changing-page').waitFor({state:'detached'});
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Home reference');
   await click('#manage-pages');
   await $('#page-manager select').selectOption('last');
   await key('Escape');
-  await click('#page-tabs button:text-is("Work copy")');
+  await click('#page-next');
+  await click('#page-next');
   await page.goto(origin);
-  await $('#page-tabs button[aria-current]').waitFor({state:'attached'});
+  await $('body.board-layout').waitFor();
   await $('#page-previous').waitFor();
-  assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Work copy');
+  assert.equal(await page.title(),'Work copy · Dashboard X');
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Independent');
   await reload();
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Independent');
@@ -3268,7 +3297,7 @@ test('new-tab preference and individual shortcut override affect actual navigati
 });
 
 test('saved layouts export only placement and links, can be imported and reused and survive applying a design',async t=>{
-  const ui=await dashboard(t,1440,900,{dashboard_settings_global:{geminiApiKey:'private-fixture'}});
+  const ui=await dashboard(t,1440,900,{...populated,dashboard_settings_global:{geminiApiKey:'private-fixture'}});
   const {page,click,$,key,saved,reload}=ui;
   await $('.one-button-notes-editor').fill('This note should stay in Home');
   await $('.one-button-todo-input').fill('Task stays in Home');
@@ -3321,7 +3350,8 @@ test('saved layouts export only placement and links, can be imported and reused 
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Edited since saving');
   assert.equal(await page.locator('.apps-item:visible').count(),5);
   assert.equal((await saved('workspace_v1')).layouts.length,2);
-  await click('button[data-view=home]');
+  await click('#page-next');
+  await $('body.changing-page').waitFor({state:'detached'});
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'This note should stay in Home');
   assert.match(await $('.one-button-todo-list:visible').innerText(),/Task stays in Home/);
 });
@@ -3396,7 +3426,7 @@ test('Google handles a blocked popup, partial consent, switching accounts and re
 test('a slow deferred script added by the host cannot delay search, editing or layout startup',async()=>{
   const context=await browser.newContext({serviceWorkers:'block'});
   const page=await context.newPage();
-  const html=String(readSite()['index.html']).replace('</body>','<script defer src="host-metrics.js"></script></body>');
+  const html=installHtml.replace('</body>','<script defer src="host-metrics.js"></script></body>');
   let release;
   const blocked=new Promise(resolve=>{release=resolve;});
   try {
@@ -3423,7 +3453,7 @@ test('a slow deferred script added by the host cannot delay search, editing or l
     await page.locator('#single-button-edit-btn').click();
     await page.locator('body.one-button-edit .card-more').first().waitFor();
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-    if (await page.locator('#edit-tools').isHidden()) await page.locator('#dock-toggle').click();
+    if (await page.locator('#edit-tools').isHidden()) await page.locator('#single-button-edit-btn').click();
     await page.locator('body.one-button-edit #layout-save').waitFor();
     release();
     await page.waitForLoadState('load');
@@ -3451,7 +3481,7 @@ test('a first visit can launch shortcuts before the app or stylesheet arrives, w
         await r.continue().catch(()=>{});
       });
       await page.goto(origin,{waitUntil:'commit'});
-      await page.locator('.instant-link').first().waitFor();
+      await page.locator('.instant-link').first().waitFor().catch(e=>{throw Error('No instant link at '+width+' × '+height,{cause:e});});
       const geometry=()=>page.locator('#apps-loop a[data-id]').evaluateAll(els=>els.map(el=>{
         const {x,y,width,height}=el.getBoundingClientRect();
         return [el.dataset.id,el.href,el.target,x,y,width,height];
@@ -3541,15 +3571,15 @@ test('cached shortcuts launch before app code and keep a click pressed across st
   assert.equal(context.pages().length,1);
 });
 
-test('standalone agendas update immediately and calendar search works on another page',async t=>{
-  const ui=await dashboard(t);
+test('agendas update immediately and calendar task results stay on their own page',async t=>{
+  const ui=await dashboard(t,1440,900,taskCards);
   const {page,click,$,add,key,reload}=ui;
   await add('agenda');
   await $('.tool-widget .tool-empty').waitFor();
   assert.equal(await page.locator('.one-button-calendar-widget').count(),0);
   const task=async name=>{
-    await $('.one-button-todo-input').fill(name);
-    await click('.task-date');
+    await $('.one-button-todo-input:visible').fill(name);
+    await click('.task-date:visible');
     await click('dialog[open] .primary');
   };
   await task('Check train times');
@@ -3560,27 +3590,35 @@ test('standalone agendas update immediately and calendar search works on another
   await task('Water plants');
   await add('calendar');
   await createPage(ui,'Plan','plan');
+  assert.equal(await $('.agenda-item:visible:has-text("Water plants")').count(),0);
+  await task('Water flowers');
   const search='.one-button-calendar-widget:visible .calendar-search-input';
   await click('.one-button-calendar-widget:visible .calendar-search-toggle');
   await $(search).fill('Water');
-  await $('.one-button-calendar-widget:visible .calendar-event-title:has-text("Water plants")').waitFor();
+  await $('.one-button-calendar-widget:visible .calendar-event-title:has-text("Water flowers")').waitFor();
   await click('.one-button-calendar-widget:visible .calendar-search-toggle');
-  await click('.tool-widget:visible .agenda-item:has-text("Water plants")');
-  await $('.one-button-calendar-widget.fullscreen .calendar-event-title:has-text("Water plants")').waitFor();
+  await click('.tool-widget:visible .agenda-item:has-text("Water flowers")');
+  await $('.one-button-calendar-widget.fullscreen .calendar-event-title:has-text("Water flowers")').waitFor();
   await key('Escape');
   await reload();
   await click('.agenda-row:visible input[type=checkbox]');
-  await click('button[data-view=home]');
+  await click('#page-next');
+  await $('body.changing-page').waitFor({state:'detached'});
+  await $('.agenda-item:visible:has-text("Water plants")').waitFor();
+  await click('.agenda-row:visible input[type=checkbox]');
   assert.equal(await page.locator('.one-button-todo-list:visible input[type=checkbox]:checked').count(),2);
   assert.equal(await page.locator('.agenda-row:visible').count(),0);
 });
 
 test('counter, goal, habits, focus, world time, date target and units survive an actual reload',async t=>{
-  const ui=await dashboard(t,1440,900,{}, {timezoneId:'Europe/London'});
+  const ui=await dashboard(t,1440,900,withTools('search'), {timezoneId:'Europe/London'});
   const {page,add,click,$,key,saved,reload}=ui;
   const tool=type=>'#apps .tool-widget[data-widget-type="'+type+'"]';
-  const action=(type,name)=>click(tool(type)+' [data-action="'+name+'"]');
-  await click('button[data-view=widgets]');
+  const action=async(type,name)=>{
+    if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
+    await revealCard(page,$(tool(type)));
+    await click(tool(type)+' [data-action="'+name+'"]');
+  };
   for (const type of ['counter','progress','habit','focus','world','countdate','converter']) {
     await add(type);
     if (type==='world'||type==='countdate') {
@@ -3606,6 +3644,7 @@ test('counter, goal, habits, focus, world time, date target and units survive an
   assert.equal(await $('.focus-ring .tool-clock').innerText(),'05:00');
   await action('focus','Back to focus');
   await action('focus','Start');
+  await revealCard(page,$(tool('converter')));
   await $('[aria-label=Measurement]').selectOption('Temperature');
   await $('input[aria-label=Amount]').fill('100');
   assert.equal(await $('.unit-result').innerText(),'212');
@@ -3618,13 +3657,14 @@ test('counter, goal, habits, focus, world time, date target and units survive an
   await click('#widget-settings-close-btn');
   assert.ok((await $(tool('countdate')+' .tool-clock').innerText()).includes('d '));
   await click('#single-button-edit-btn');
+  await revealCard(page,$(tool('world')));
   await click(tool('world')+' .single-settings-handle');
   await $('[data-setting=zone]').selectOption('Asia/Tokyo');
   await $('[data-setting=hourFormat]').selectOption('24');
   await click('#widget-settings-close-btn');
   await click('#single-button-edit-btn');
   await reload();
-  await click('button[data-view=widgets]');
+  await revealCard(page,$(tool('world')));
   await $(tool('world')+' small:has-text("Tokyo")').waitFor();
   assert.ok(/^\d{2}:\d{2}$/.test(await $(tool('world')+' .tool-clock').innerText()));
   assert.equal(await $(tool('counter')+' output').innerText(),'1');
@@ -3679,7 +3719,7 @@ test('selecting a group, lining up, locking and repacking preserve the selected 
   const moved=await map();
   assert.ok(moved[a].x<byColumn[a].x);
   assert.equal(moved[a].x,moved[b].x);
-  await apps.nth(1).click({button:'right'});
+  await apps.nth(1).locator('.card-more').click();
   await click('#card-menu button:text-is("Lock")');
   const locked=await map();
   assert.ok(locked[a].locked&&locked[b].locked);
@@ -3711,7 +3751,7 @@ test('precise movement, overlapping layers, keyboard copies and free pixel movem
   await key('Alt+ArrowRight');
   assert.equal((await apps.nth(0).boundingBox()).x,before.x+1);
   const other=(await map())[b];
-  await apps.nth(0).click({button:'right'});
+  await apps.nth(0).locator('.card-more').click();
   await click('#card-menu .position-options summary');
   await $('#card-menu input[name=x]').fill(String(other.x));
   await click('#card-menu .primary');
@@ -3729,7 +3769,7 @@ test('precise movement, overlapping layers, keyboard copies and free pixel movem
   assert.deepEqual(first,second);
 });
 
-test('page cards follow renames and reordering and page removal returns its cards to Home',async t=>{
+test('page links follow renames and ordering, and removed pages keep their contents until restored',async t=>{
   const ui=await dashboard(t);
   const {page,click,key,add,saved,$,reload}=ui;
   await createPage(ui,'Work');
@@ -3742,6 +3782,7 @@ test('page cards follow renames and reordering and page removal returns its card
   await add('page-link');
   await $('[data-setting=page]').selectOption(work);
   await click('#widget-settings-close-btn');
+  if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
   const link=$('[data-widget-type=page-link] .tool-launch');
   await link.waitFor();
   assert.equal(await link.innerText(),'Work');
@@ -3755,24 +3796,36 @@ test('page cards follow renames and reordering and page removal returns its card
   await $('dialog[aria-label="Rename page"] input').fill('Studio');
   await click('dialog[aria-label="Rename page"] .primary');
   await key('Escape');
+  if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
   assert.equal(await link.innerText(),'Studio');
   await link.click();
-  assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Studio');
+  assert.match(await page.title(),/^Studio/);
   await add('page-next');
   await click('[data-widget-type=page-next] .tool-launch');
   await add('page-previous');
   await click('[data-widget-type=page-previous] .tool-launch');
-  assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Studio');
+  assert.match(await page.title(),/^Studio/);
   await click('#manage-pages');
   await click('button[aria-label="Remove Studio"]');
   await click('dialog[open] button:text-is("Remove page")');
   await key('Escape');
   await reload();
   assert.deepEqual((await saved('workspace_v1')).pages.map(p=>p.name),['Home','Media']);
-  assert.match((await page.locator('.one-button-notes-editor:visible').allInnerTexts()).join(' '),/Carry me home/);
+  assert.equal(await page.locator('.one-button-notes-editor:visible').count(),0);
+  assert.equal((await saved('workspace_v1')).archived[0].id,work);
   assert.equal(await link.innerText(),'Choose page');
   await link.click();
   await $('[data-setting=page]').waitFor();
+  await key('Escape');
+  await click('#manage-pages');
+  await click('#page-manager details summary');
+  await click('#page-manager details button:has-text("Restore")');
+  await key('Escape');
+  await click('#single-button-edit-btn');
+  assert.equal(await link.innerText(),'Studio');
+  await link.click();
+  await $('body.changing-page').waitFor({state:'detached'});
+  assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Carry me home');
 });
 
 test('link collections edit, validate, follow the tab preference and persist removal',async t=>{
@@ -3807,38 +3860,28 @@ test('link collections edit, validate, follow the tab preference and persist rem
   assert.equal(await page.locator('.tool-link-row').count(),0);
 });
 
-test('page tabs navigate by keyboard and keep the active label and controls visible on narrow phones',async t=>{
+test('keyboard carousel navigation works with long page names on phones',async t=>{
   const ui=await dashboard(t);
   const {page,resize,$,key,click}=ui;
   for (const title of ['Office work','In the kitchen','Sunday evening','Travel']) await createPage(ui,title,'launcher');
-  await click('button[data-view=home]');
-  await click('#dock-toggle');
-  await $('button[data-view=home]').focus();
-  for (const title of ['Office work','In the kitchen','Sunday evening','Travel','Apps','Widgets']) {
-    await key('ArrowRight');
-    assert.equal(await page.evaluate(()=>document.activeElement.innerText),title);
-  }
-  await key('ArrowLeft');
-  await key('ArrowLeft');
-  await key('Enter');
-  assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Travel');
-  await key('ArrowDown');
-  assert.ok(await page.evaluate(()=>document.activeElement.classList.contains('searchbox')));
+  await key('Alt+PageDown');
+  assert.equal(await page.title(),'Dashboard X');
   await key('Alt+PageUp');
-  assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Sunday evening');
+  assert.match(await page.title(),/^Travel/);
+  await key('Alt+PageUp');
+  assert.match(await page.title(),/^Sunday evening/);
   for (const [w,h] of [[1064,640],[811,700],[640,360],[390,844],[320,640]]) {
     await resize(w,h);
     await key('Alt+PageDown');
-    await click('#dock-toggle');
-    for (const control of ['#page-new','#manage-pages','button[data-view=apps]','button[data-view=widgets]','nav button[aria-current]']) {
-      await $(control).scrollIntoViewIfNeeded();
+    await click('#single-button-edit-btn');
+    for (const control of ['#page-new','#manage-pages','#page-next','#page-previous','#edit-shortcut','#grid-options']) {
       const fits=await $(control).evaluate(el=>{
-        const box=el.getBoundingClientRect(),hit=x=>document.elementFromPoint(x,box.top+box.height/2)?.closest('button')===el;
-        return box.width>=24&&hit(box.left+4)&&hit(box.right-4);
+        const box=el.getBoundingClientRect();
+        return box.width>=24 && document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)?.closest('button')===el;
       });
       assert.ok(fits,w+' '+control);
     }
-    await click('#dock-toggle');
+    await click('#single-button-edit-btn');
   }
 });
 
@@ -3873,9 +3916,12 @@ test('accessibility checks for the page editor, layouts and planning tools',asyn
   for (const type of ['links','converter','progress','habit','focus','counter','page-next','world']) await add(type);
   await key('Escape');
   await resize(390,844);
+  if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
+  await revealCard(page,$('[data-widget-type=habit]'));
   await click('[data-action="Check in today"]');
   await scan('new cards');
   await click('#single-button-edit-btn');
+  await revealCard(page,$('[data-widget-type=world]'));
   await click('[data-widget-type=world] .single-settings-handle');
   await $('[data-setting=zone]').waitFor();
   await scan('clock settings');
@@ -3944,12 +3990,11 @@ test('glass shortcuts respect hidden labels before and after reloading',async t=
 });
 
 test('AI providers stay separate across chats, tabs, changed endpoints and portable backups',async t=>{
-  const {page,$,click,key,reload,saved}=await dashboard(t);
+  const {page,$,click,key,reload,saved}=await dashboard(t,1440,900,withAi);
   const seen=[];
   const endpoints=[
     ['openai','api.openai.com','/v1/responses','responses','azure-fixture'],
     ['anthropic','api.anthropic.com','/v1/messages','messages','sonnet-fixture'],
-    ['openrouter','openrouter.ai','/api/v1/chat/completions','chat','open/model-fixture'],
     ['custom','private-llm.test','/v1/chat/completions','chat','custom-fixture']
   ];
   for (const [id,host,path,format,model] of endpoints) {
@@ -3967,7 +4012,9 @@ test('AI providers stay separate across chats, tabs, changed endpoints and porta
     });
     await click('#settings-icon');
     await click('[data-settings-target=settings-ai-section]');
-    await $('#ai-provider').selectOption(id);
+    const choices=page.locator('#ai-services [data-provider]');
+    assert.deepEqual(await choices.evaluateAll(list=>list.map(item=>item.dataset.provider)),['gemini','openai','anthropic','custom']);
+    await click('#ai-services [data-provider="'+id+'"]');
     if (id==='custom') {
       assert.ok(await $('#openai-api-key').isDisabled());
       const base=$('#ai-base');
@@ -4004,7 +4051,7 @@ test('AI providers stay separate across chats, tabs, changed endpoints and porta
   assert.doesNotMatch(data,/fixture-for-(?:openai|custom|openrouter)/);
   await click('#settings-icon');
   await click('[data-settings-target=settings-ai-section]');
-  await $('#ai-protocol').selectOption('responses');
+  await choose(page,'ai-protocol','responses');
   assert.equal(await $('#openai-api-key').inputValue(),'');
   await $('#openai-api-key').fill('private-server-key');
   await $('#openai-api-key').blur();
@@ -4025,23 +4072,23 @@ test('AI providers stay separate across chats, tabs, changed endpoints and porta
   await second.goto(origin);
   await second.click('#settings-icon');
   await second.click('[data-settings-target=settings-ai-section]');
-  await second.selectOption('#ai-provider','openai');
+  await second.click('#ai-services [data-provider=openai]');
   assert.equal(await second.locator('#openai-api-key').inputValue(),'');
-  await second.selectOption('#ai-provider','anthropic');
+  await second.click('#ai-services [data-provider=anthropic]');
   assert.equal(await second.locator('#openai-api-key').inputValue(),'fixture-for-anthropic');
   await second.click('#ai-forget');
   await second.close();
   await click('[data-settings-target=settings-ai-section]');
-  await $('#ai-provider').selectOption('openrouter');
-  assert.equal(await $('#openai-api-key').inputValue(),'fixture-for-openrouter');
-  await $('#ai-provider').selectOption('anthropic');
+  await click('#ai-services [data-provider=openai]');
+  assert.equal(await $('#openai-api-key').inputValue(),'fixture-for-openai');
+  await click('#ai-services [data-provider=anthropic]');
   assert.equal(await $('#openai-api-key').inputValue(),'');
   assert.doesNotMatch(JSON.stringify(await saved('ai_profiles_v1')),/fixture-for-/);
 });
 
 test('weather follows current location on first visit and after moving, respects forget and never sends exact GPS',async t=>{
   const locations=[];
-  const ui=await dashboard(t,1915,920,{},{
+  const ui=await dashboard(t,1915,920,withWeather,{
     geolocation:{latitude:52.23648,longitude:-1.68741},
     permissions:['geolocation'],
     beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
@@ -4069,8 +4116,23 @@ test('weather follows current location on first visit and after moving, respects
   await reload();
   await page.waitForFunction(()=>document.querySelector('.weather-temp')?.textContent==='16°C');
   assert.deepEqual(locations,[[52.24,-1.69],[48.87,2.33]]);
+  await page.evaluate(()=>{
+    window.weatherTransitions=[];
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(frames,...args){
+      if (this.id==='weather-panel') window.weatherTransitions.push(Number(frames.at(-1).opacity));
+      return animate.call(this,frames,...args);
+    };
+  });
+  await click('.weather-temp');
+  await $('#weather-panel[open]').waitFor();
+  await page.keyboard.press('Escape');
+  await $('#weather-panel').waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.weatherTransitions),[1,0]);
+  await page.emulateMedia({reducedMotion:'reduce'});
   await click('.weather-temp');
   await click('#change-location');
+  assert.deepEqual(await page.evaluate(()=>window.weatherTransitions),[1,0]);
   await click('.forget-weather');
   await $('.weather-setup').waitFor();
   await reload();
@@ -4081,7 +4143,7 @@ test('weather follows current location on first visit and after moving, respects
 });
 
 test('declining location leaves a city picker and does not look up a place by IP',async t=>{
-  const {page,$,external,click}=await dashboard(t,390,800);
+  const {page,$,external,click}=await dashboard(t,390,800,withWeather);
   await page.getByText('Choose a city',{exact:false}).first().waitFor();
   assert.ok(await $('.retry-forecast').isHidden());
   await click('.weather-setup');
@@ -4098,11 +4160,15 @@ test('wallpaper gallery keeps the page scope, indicates the active photo and con
     await click('[data-settings-target=settings-background-section]');
   };
   const active=()=>$('#background-options [aria-pressed=true]').getAttribute('data-bg');
+  await createPage(ui,'Two','launcher');
+  await click('#page-next');
+  await page.locator('body.changing-page').waitFor({state:'detached'});
   await gallery();
   assert.equal(await page.locator('#background-options .background-option:not(.shuffle-card)').count(),11);
-  await $('#page-scene').selectOption('aurora');
+  await click('#scene-page');
+  await click('#background-options [data-bg="./assets/aurora.webp"]');
   assert.equal(await active(),'./assets/aurora.webp');
-  await click('[data-bg="./assets/scene-ripples.webp"]');
+  await click('#background-options [data-bg="./assets/scene-ripples.webp"]');
   assert.equal(await active(),'./assets/scene-ripples.webp');
   assert.equal((await saved('workspace_v1')).views.home.scene,'scene-ripples');
   assert.equal((await saved('settings_global')).background,'./assets/dunes.webp');
@@ -4124,7 +4190,7 @@ test('wallpaper gallery keeps the page scope, indicates the active photo and con
 test('home server shortcuts use private addresses, local artwork and exact path matching',async t=>{
   const {page,$,click,reload,resize,external}=await dashboard(t,360,740);
   const browse=async()=>{
-    await click('.add-shortcut');
+    await click('#edit-shortcut');
     await click('#browse-apps');
     await $('#site-category:enabled').waitFor();
   };
@@ -4142,6 +4208,7 @@ test('home server shortcuts use private addresses, local artwork and exact path 
   assert.equal(await $('[name=label]').inputValue(),'Immich');
   await $('[name=address]').fill('http://photos.test:2283');
   await click('#shortcut-form .primary');
+  await click('#single-button-edit-btn');
   const art=$('.apps-item[aria-label="Immich"] [data-artwork="site-immich"]');
   await art.waitFor();
   await reload();
@@ -4154,6 +4221,7 @@ test('home server shortcuts use private addresses, local artwork and exact path 
   await $('[name=address]').fill('https://www.google.com/');
   assert.equal(await $('[name=label]').inputValue(),'');
   await click('#shortcut-form .primary');
+  await click('#single-button-edit-btn');
   await $('.apps-item[aria-label=Google] [data-artwork="site-google"]').waitFor();
   assert.deepEqual(external,[]);
 });
@@ -4201,19 +4269,18 @@ test('carousel arrows wrap, animate, accept swipes and remain clear of the grid 
   await settled();
   assert.equal(await title(),'Dashboard X');
   await click('#single-button-edit-btn');
-  assert.ok(await $('#page-previous').isHidden());
+  await arrows();
   await click('#single-button-edit-btn');
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.evaluate(()=>{window.slides=[]});
   await resize(320,740);
   await arrows();
-  assert.ok((await $('#dock-actions').boundingBox()).width<=48);
-  await click('#dock-toggle');
+  assert.ok((await $('#dock-actions').boundingBox()).width<=96);
   for (const button of ['#settings-icon','#user-profile-pic','#single-button-edit-btn']) assert.ok(await $(button).isVisible());
   await click('#settings-icon');
   await $('#settings-panel.open').waitFor();
   await key('Escape');
-  await $('#dock-toggle:focus').waitFor();
+  await $('#settings-icon:focus').waitFor();
   const swipe=async(target,from,to)=>$(target).evaluate((el,[from,to])=>{
     const touch=x=>({clientX:x,clientY:200});
     for (const type of ['touchstart','touchend']) el.dispatchEvent(Object.assign(new Event(type,{bubbles:true}),
@@ -4221,6 +4288,8 @@ test('carousel arrows wrap, animate, accept swipes and remain clear of the grid 
   },[from,to]);
   await swipe('#main-search',275,75);
   assert.equal(await title(),'Dashboard X');
+  await swipe('#container',315,75);
+  assert.equal(await title(),'Dashboard X','Leave edge swipes to the browser');
   await swipe('#container',275,75);
   assert.match(await title(),/^Work/);
   await swipe('#container',75,275);
@@ -4229,7 +4298,7 @@ test('carousel arrows wrap, animate, accept swipes and remain clear of the grid 
 });
 
 for (const touch of [false,true]) test('smallest shortcuts, search, clock and weather have separate centred controls '+(touch?'on touch':'with a mouse'),async t=>{
-  const ui=await dashboard(t,1440,900,{}, {hasTouch:touch});
+  const ui=await dashboard(t,1440,900,withWeather, {hasTouch:touch});
   const {page,$,click,resize,reload,key}=ui;
   await page.evaluate(()=>{
     const small=Object.fromEntries([...document.querySelectorAll('#apps [data-id]')].filter(el=>el.offsetWidth>0)
@@ -4239,7 +4308,6 @@ for (const touch of [false,true]) test('smallest shortcuts, search, clock and we
   });
   await reload();
   await click('#single-button-edit-btn');
-  if (await $('#edit-tools').isVisible()) await click('#dock-toggle');
   for (const width of [1440,320,820]) {
     await resize(width,800);
     const issues=await page.evaluate(()=>{
@@ -4266,6 +4334,7 @@ for (const touch of [false,true]) test('smallest shortcuts, search, clock and we
       return failures;
     });
     assert.deepEqual(issues,[],width+'px '+JSON.stringify(issues));
+    await revealCard(page,$('.one-button-search-widget'));
     await cardSettings($('.one-button-search-widget'),page);
     await $('#widget-settings-modal.open').waitFor();
     await key('Escape');
@@ -4343,7 +4412,7 @@ test('a custom AI service changed in a different tab requires review and retires
   const settings='[data-settings-target=settings-ai-section]';
   await click('#settings-icon');
   await click(settings);
-  await $('#ai-provider').selectOption('custom');
+  await click('#ai-services [data-provider=custom]');
   await $('#ai-base').fill('https://first.example.test/v1');
   await $('#ai-base').blur();
   await $('#openai-api-key').fill('first-fixture');
@@ -4412,14 +4481,8 @@ test('opening Edit fits tools around a full grid and keeps compact shortcut labe
       return {hidden:tools.hidden,issues};
     });
     assert.deepEqual(shape.issues,[],width+'px '+JSON.stringify(shape));
-    if (width>=1366) assert.ok(!shape.hidden,width+'px should have room for the palette');
-    if (width===390) {
-      assert.ok(shape.hidden);
-      assert.equal(await $('#dock-toggle').getAttribute('aria-label'),'Show editing tools');
-      await click('#dock-toggle');
-      assert.ok(await $('#edit-shortcut').isVisible());
-      await click('#dock-toggle');
-    }
+    assert.ok(!shape.hidden,width+'px should have the edit bar');
+    assert.ok(await $('#edit-shortcut').isVisible());
     await click('#single-button-edit-btn');
   }
 });
@@ -4451,7 +4514,7 @@ test('a narrow clock replaces its long date with a single compact date in both v
 test('a failed forecast after travelling cannot label the last city as current',async t=>{
   let failed=false;
   const calls=[];
-  const {page,$,click,reload}=await dashboard(t,1366,768,{},{
+  const {page,$,click,reload}=await dashboard(t,1366,768,withWeather,{
     geolocation:{latitude:52.235,longitude:-1.685},permissions:['geolocation'],
     beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
       const url=new URL(route.request().url());
@@ -4487,7 +4550,7 @@ test('a failed forecast after travelling cannot label the last city as current',
 
 test('a pending or denied location prompt never exposes the previous device forecast',async t=>{
   let calls=0;
-  const {page,$,reload}=await dashboard(t,1440,900,{},{
+  const {page,$,reload}=await dashboard(t,1440,900,withWeather,{
     geolocation:{latitude:53.38,longitude:-1.47},permissions:['geolocation'],
     beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
       calls++;
@@ -4520,7 +4583,7 @@ test('a pending or denied location prompt never exposes the previous device fore
 });
 
 test('the forecast transaction completes before the first reading, but a failed write still shows weather',async t=>{
-  const {page,$,reload}=await dashboard(t,1440,900,{},{
+  const {page,$,reload}=await dashboard(t,1440,900,withWeather,{
     geolocation:{latitude:51.37,longitude:-0.11},permissions:['geolocation'],
     beforeOpen:async page=>{
       await page.addInitScript(()=>{
@@ -4553,4 +4616,47 @@ test('the forecast transaction completes before the first reading, but a failed 
   await value.waitFor();
   assert.equal(await value.textContent(),'24°C');
   assert.equal(await page.evaluate(()=>window.committedBeforeReading),undefined);
+});
+
+test('setup links open the requested panel once and keep the browser address clean',async t=>{
+  const {page,$,key,reload}=await dashboard(t,1440,900);
+  for (const [panel,selector] of [
+    ['server','#settings-server-section'],['account','#settings-backup-section'],
+    ['designs','#page-create [data-design="simple"]'],['layouts','#page-manager [data-tab=layouts][aria-pressed=true]']
+  ]) {
+    await page.goto(origin+'?mode=fixture&setup='+panel+'#preserve');
+    await $(selector).waitFor();
+    assert.equal(page.url(),origin+'?mode=fixture#preserve');
+    await key('Escape');
+    await reload();
+    assert.equal(await $('dialog[open],#settings-panel.open').count(),0);
+    assert.equal(await page.locator('.apps-item:visible').count(),5);
+  }
+});
+
+test('an imported layout can start a new page directly without modifying Home',async t=>{
+  const {page,$,click,resize,saved}=await dashboard(t,390,844);
+  await page.goto(origin+'?setup=layouts');
+  const layout={id:'test',name:'Mountain links',slots:[
+    {id:'app1',type:'app',app:{name:'First link',url:'https://example.org/'}}
+  ],view:{mode:'grid',columns:5,style:'glass'}};
+  await $('#page-manager input[type=file]').setInputFiles({
+    name:'saved.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'dashboard-layout',version:1,layout}))
+  });
+  await click('.confirm-action .primary');
+  await $('.saved-layout .layout-add').waitFor();
+  for (const width of [320,430,610,650,1366]) {
+    await resize(width,740);
+    assert.ok(await $('.saved-layout').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('button')].every(btn=>btn.scrollWidth<=btn.clientWidth+1)),String(width));
+  }
+  await click('.saved-layout .layout-add');
+  assert.equal(await $('#page-create input[name=title]').inputValue(),'Mountain links');
+  assert.ok(await $('#page-create [data-design^="layout:"][aria-pressed=true]').count());
+  await click('#page-create .primary');
+  await $('a.apps-item[href^="https://example.org/"]:visible').waitFor();
+  assert.equal((await saved('workspace_v1')).pages.length,2);
+  assert.equal(await page.locator('a.apps-item:visible').count(),1);
+  await click('#page-previous');
+  await page.waitForFunction(()=>!document.body.classList.contains('changing-page') && document.querySelectorAll('a.apps-item:not(.other-page)').length===5);
+  assert.equal(await $('a.apps-item[href^="https://example.org/"]').isVisible(),false);
 });

@@ -33,8 +33,11 @@ body.one-button-mode #apps .time-tool {
   background:#cbe2ff;color:#0d1c2d;
 }
 .time-actions i {font-size:1.1rem}
-.time-presets {gap:6px}
-.time-presets button {font-size:clamp(.74rem,4.5cqw,.9rem);padding:0 2.7cqw;height:32px;font-weight:500}
+.time-presets {gap:min(2cqw,6px)}
+.time-presets button {
+  flex:1 1 0;min-width:0;max-width:78px;padding:0;height:32px;
+  font-size:clamp(.72rem,5.7cqw,.9rem);font-weight:500
+}
 .one-button-countdown-picker {font-size:1.45rem;gap:2cqw;line-height:1}
 .one-button-countdown-stepper {
   display:inline-flex;align-items:center;justify-content:center;gap:2px;width:clamp(54px,26cqw,88px);

@@ -1,4 +1,4 @@
-import {constrain,round,starter} from './board-layout.js';
+import {round,starter} from './board-layout.js';
 
 // The original editor saved origins in pixels and sizes in 89px steps,
 // including a 12px gutter. Its last row and DOM order can both be incomplete.
@@ -62,6 +62,9 @@ function launcher(items,legacy,g,columns) {
 export function fromOriginal(items,g,view) {
   const {legacy}=view;
   if (!legacy || (view[g.slice] && (g.slice!=='desktop' || !scattered(view)))) return view;
+  // Once the wide grid is edited its order wins over the historical
+  // pixel backup, including when scaling down to a new width.
+  if ((g.slice==='phone' && view.tablet) || (g.slice!=='desktop' && view.desktop && !scattered(view))) return view;
   const rows=launcher(items,legacy,g,view.columns);
   if (rows) {
     if (view.desktop && g.slice==='desktop') {
@@ -72,14 +75,13 @@ export function fromOriginal(items,g,view) {
     return {...view,[g.slice]:rows};
   }
   if (view.desktop) return view;
-  if (g.slice!=='desktop') return view;
   const placed=items.filter(({id})=>legacy[id]);
   const boxes=Object.create(null);
   const width=Math.max(g.width,...placed.map(({id})=>legacy[id].x+span(legacy[id].w)+8));
   const top=Math.min(g.edge,...placed.map(({id})=>legacy[id].y));
   const horizontal=px=>round(px*g.cols/width);
   const vertical=px=>round((px-top)/g.dy);
-  for (const {id,type} of placed) {
+  for (const {id} of placed) {
     const {x,y,w,h}=legacy[id];
     // Convert both edges in the same coordinate system. The new grid
     // deducts its own gutter at paint time. Adding it here as well pushed
@@ -90,8 +92,10 @@ export function fromOriginal(items,g,view) {
       if (b.x>=right-12 && b.x<right && b.y<bottom-12 && b.y+span(b.h)-12>y) right=b.x;
       if (b.y>=bottom-12 && b.y<bottom && b.x<right-12 && b.x+span(b.w)-12>x) bottom=b.y;
     }
-    boxes[id]=constrain({x:horizontal(x),y:vertical(y),
-      w:horizontal(right)-horizontal(x),h:vertical(bottom)-vertical(y)},g,type);
+    // Leave shared edges intact. The viewport solver applies all of the
+    // minimums together once it has seen the neighbouring cards.
+    boxes[id]={x:horizontal(x),y:vertical(y),
+      w:round(horizontal(right)-horizontal(x)),h:round(vertical(bottom)-vertical(y))};
   }
-  return {...view,desktop:boxes};
+  return {...view,[g.slice]:boxes};
 }

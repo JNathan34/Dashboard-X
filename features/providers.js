@@ -2,18 +2,12 @@
 // Paths are fixed for managed providers. A custom connection has its own
 // credentials, even when it uses the same protocol as a managed one.
 export const providers={
-  gemini:{name:'Google Gemini',api:'gemini',base:'https://generativelanguage.googleapis.com/v1beta'},
+  gemini:{name:'Gemini',api:'gemini',base:'https://generativelanguage.googleapis.com/v1beta'},
   openai:{name:'OpenAI',api:'responses',base:'https://api.openai.com/v1',
     models:{'gpt-6.3-astra':'GPT-6.3 Astra','gpt-5-mini':'GPT-5 mini','gpt-4.1-mini':'GPT-4.1 mini'}},
-  anthropic:{name:'Anthropic Claude',api:'messages',base:'https://api.anthropic.com/v1',
+  anthropic:{name:'Claude',api:'messages',base:'https://api.anthropic.com/v1',
     models:{'claude-sonnet-5-6':'Claude Sonnet 5.6','claude-opus-5-6':'Claude Opus 5.6'}},
-  openrouter:{name:'OpenRouter',api:'chat',base:'https://openrouter.ai/api/v1',models:{'openrouter/auto':'Auto'}},
-  groq:{name:'Groq',api:'chat',base:'https://api.groq.com/openai/v1'},
-  deepseek:{name:'DeepSeek',api:'chat',base:'https://api.deepseek.com'},
-  mistral:{name:'Mistral',api:'chat',base:'https://api.mistral.ai/v1'},
-  xai:{name:'xAI',api:'chat',base:'https://api.x.ai/v1'},
-  ollama:{name:'Ollama on this device',api:'chat',base:'http://localhost:11434/v1',optional:true},
-  custom:{name:'Custom server',api:'chat',base:'',optional:true}
+  custom:{name:'Custom',api:'chat',base:'',optional:true}
 };
 export const protocols={chat:'Chat Completions',responses:'OpenAI Responses',messages:'Anthropic Messages',gemini:'Gemini'};
 export function validModel(model) {

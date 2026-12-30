@@ -69,7 +69,7 @@ const cases={
     buffered:{content:[{type:'text',text:'Café ☕'}],stop_reason:'max_tokens'},
     events:[{type:'content_block_start',content_block:{type:'text',text:'Café '}},
       {type:'content_block_delta',delta:{type:'text_delta',text:'☕'}},{type:'message_stop'}]},
-  openrouter:{path:'/chat/completions',
+  custom:{path:'/chat/completions',
     buffered:{choices:[{message:{content:'Café ☕'},finish_reason:'length'}]},
     events:[{choices:[{delta:{content:'Café '}}]},{choices:[{delta:{content:'☕'}}]},'[DONE]']}
 };

@@ -4,7 +4,69 @@ const permissions={drive:'https://www.googleapis.com/auth/drive.appdata',calenda
 const calendarChoice='google_calendar_enabled';
 const driveScopes=permissions.drive+' https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
 const driveFile=/^[\w-]{1,80}\.json$/.test(runtime.CONFIG.GOOGLE.DRIVE_FILE)?runtime.CONFIG.GOOGLE.DRIVE_FILE:'dashboard_save.json';
+const markerKey='google_session_id';
+async function accountRequest(action,data={}) {
+  const response=await fetch('/api/google/'+action,{
+    method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(13500),
+    headers:{'Content-Type':'application/json','X-Requested-With':'XmlHttpRequest','X-Dashboard-Action':'1'},
+    body:JSON.stringify(data)
+  });
+  if (!response.ok) throw Object.assign(Error('Google sign-in unavailable.'),{status:response.status});
+  return response.json();
+}
 const CloudManager = {
+    checkRemember() {
+      if (location.protocol!=='https:' || localStorage.temporary) return;
+      this.checkingSession??=accountRequest('config').then(result=>{
+        this.canRemember=!!result.available && result.clientId===runtime.CONFIG.GOOGLE.CLIENT_ID.trim();
+        this.showPermissions();
+      }).catch(()=>{this.checkingSession=null;});
+      return this.checkingSession;
+    },
+    restoreGoogle(session,force=false) {
+      if (this.renewing?.id===session) return this.renewing.promise;
+      if (this.sessionId!==session) {
+        this.cancelAuthorization();
+        this.sessionId=session;
+        this.accessToken=null;
+        this.saveFileId=null;
+        this.denied=new Set();
+        this.profile=this.readProfile();
+        this.calendarEnabled=this.readCalendarChoice();
+        this.updateUI(!!this.profile,this.profile);
+        this.log('Restoring your Google connection…');
+        runtime.CalendarManager.disconnect();
+      }
+      const current=()=>this.sessionId===session && localStorage.getItem(markerKey)===session;
+      const restoring={id:session};
+      clearTimeout(this.tokenExpiryTimer);
+      restoring.promise=accountRequest('renew',{session,force}).then(resp=>{
+        if (!current() || resp.session!==session) return;
+        if (!resp.access_token || !(resp.expires_in>30)) throw Object.assign(Error(),{status:401});
+        this.expired=false;
+        this.sessionOnly=false;
+        this.accessToken=resp.access_token;
+        this.rememberUntil=resp.rememberUntil;
+        this.scopes=resp.scope||localStorage.getItem('google_access_scopes')||'';
+        this.scheduleAuthorizationExpiry(Date.now()+resp.expires_in*1000);
+        this.setUploadState();
+        this.updateUI(true,this.profile);
+        if (!this.profile) this.fetchUserInfo();
+        runtime.CalendarManager.init();
+      }).catch(error=>{
+        if (!current()) return;
+        if ([401,409].includes(error.status)) {
+          localStorage.removeItem(markerKey);
+          this.sessionId=null;
+          this.markAuthorizationExpired();
+          return;
+        }
+        this.log('Can’t reach Google. Your sign-in is saved. Retrying soon.');
+        this.tokenExpiryTimer=setTimeout(()=>{if(current()) this.restoreGoogle(session,force);},60000);
+      }).finally(()=>{if(this.renewing===restoring) this.renewing=null;});
+      this.renewing=restoring;
+      return restoring.promise;
+    },
     readCalendarChoice() {
       const saved=localStorage.getItem(calendarChoice);
       // Keep an existing Calendar connection on an upgraded dashboard.
@@ -40,6 +102,10 @@ const CloudManager = {
       return list.has(permissions[service]);
     },
     showPermissions() {
+      if (this.rememberToggle) {
+        this.rememberToggle.closest('label').hidden=!this.canRemember||!!this.accessToken||!!this.sessionId;
+        this.extendBtn.hidden=!this.canRemember||!this.accessToken||!!this.sessionId;
+      }
       if (this.calendarToggle) {
         this.calendarToggle.checked=!!this.calendarEnabled;
         this.calendarToggle.disabled=false;
@@ -106,13 +172,20 @@ const CloudManager = {
       if (!this.initialized) {
         this.initialized=true;
         this.restoreSession();
+        const resume=()=>{
+          if (!this.sessionId || document.hidden) return;
+          if (!this.accessToken || Date.now()>=this.accessUntil-60000) this.restoreSession();
+        };
+        window.addEventListener('online',resume);
+        window.addEventListener('pageshow',resume);
+        document.addEventListener('visibilitychange',resume);
         window.addEventListener('storage',event=>{
           if (event.storageArea!==localStorage) return;
           if (event.key===calendarChoice) {
             this.setCalendarEnabled(this.readCalendarChoice(),true);
             return;
           }
-          if (event.key && !['google_user_info','google_access_token','google_token_expiry','google_access_scopes'].includes(event.key)) return;
+          if (event.key && ![markerKey,'google_user_info','google_access_token','google_token_expiry','google_access_scopes'].includes(event.key)) return;
           // Tabs can receive the token and its expiry in separate events.
           // Never clear the writing tab's credentials while processing them.
           clearTimeout(this.sessionRead);
@@ -121,11 +194,19 @@ const CloudManager = {
       } else {
         const user=this.profile || this.readProfile();
         this.updateUI(!!(this.accessToken || user),user);
-        if ((user || this.expired) && !this.accessToken) this.showReconnect();
+        if (this.sessionId && !this.accessToken) this.log('Restoring your Google connection…');
+        else if ((user || this.expired) && !this.accessToken) this.showReconnect();
         if (this.sessionOnly) this.log('Connected in this tab only. Browser storage is full.',true);
       }
     },
     restoreSession(fromOtherTab=false) {
+      const session=localStorage.getItem(markerKey);
+      if (/^[a-f0-9]{36}$/.test(session)) {
+        if (session===this.sessionId && fromOtherTab && this.accessToken) return;
+        return this.restoreGoogle(session);
+      }
+      this.sessionId=null;
+      this.shortGrant=false;
       const token=localStorage.getItem('google_access_token');
       const expiry=Number(localStorage.getItem('google_token_expiry'));
       const valid=token && Number.isFinite(expiry) && expiry>Date.now()+30000;
@@ -163,6 +244,9 @@ const CloudManager = {
     async requestGoogle(path,params={},options={}) {
       // A single authenticated transport for Calendar, Drive and profile data.
       // Only the optional consent dialog needs Google's identity script.
+      if (this.sessionId && (!this.accessToken || this.accessUntil<=Date.now()+30000)) {
+        await this.restoreGoogle(this.sessionId);
+      }
       const token=this.accessToken;
       if (!token) throw new Error('Sign in with Google first.');
       const url=new URL('https://www.googleapis.com/'+path);
@@ -216,7 +300,7 @@ const CloudManager = {
         clearTimeout(this.popupTimeout);
         return true;
       };
-      this.tokenClient = window.google.accounts.oauth2.initTokenClient({
+      this.codeOptions={
         client_id: runtime.CONFIG.GOOGLE.CLIENT_ID.trim(),
         scope: driveScopes,
         include_granted_scopes:false,
@@ -226,11 +310,23 @@ const CloudManager = {
             ? 'Google could not open. Allow pop-ups on this site and try again.'
             : 'Sign-in closed. Select the Google button to retry.',true);
         },
-        callback: (resp) => {
+        callback: async (resp) => {
           if (!finish()) return;
           if (resp.error) {
             this.log('Google sign-in did not finish. Try again when ready.',true);
             return;
+          }
+          const requestedLong=Boolean(resp.code);
+          if (requestedLong) {
+            this.exchanging=true;
+            this.log('Saving your sign-in on this browser…');
+            try {
+              resp=await accountRequest('exchange',{code:resp.code});
+              if (generation!==this.authRevision) return;
+            } catch {
+              if (generation===this.authRevision) this.log('Google could not save this sign-in. Try again or turn off 30 days.',true);
+              return;
+            } finally {this.exchanging=false;}
           }
           const lifetime=Number(resp.expires_in);
           if (!resp.access_token || !Number.isFinite(lifetime) || lifetime<=30) {
@@ -242,7 +338,11 @@ const CloudManager = {
           this.setUploadState();
           this.expired=false;
           this.denied=new Set();
-          this.scopes=typeof resp.scope==='string' ? resp.scope : this.requestedScopes;
+          if (this.sessionId && !resp.session) accountRequest('logout').catch(()=>{});
+          this.sessionId=resp.session||null;
+          this.shortGrant=requestedLong && !this.sessionId;
+          this.rememberUntil=resp.rememberUntil;
+          this.scopes=resp.scope || this.requestedScopes;
           this.accessToken=resp.access_token;
           this.profile=null;
           this.saveFileId=null;
@@ -252,22 +352,31 @@ const CloudManager = {
             writeTransaction(localStorage,[
               ['google_user_info',null],
               ['google_access_scopes',this.scopes],
-              ['google_token_expiry',String(expiry)],
-              ['google_access_token',this.accessToken],
+              ['google_token_expiry',this.sessionId?null:String(expiry)],
+              ['google_access_token',this.sessionId?null:this.accessToken],
+              [markerKey,this.sessionId],
             ]);
-          } catch {this.sessionOnly=true;}
+          } catch {
+            this.sessionOnly=true;
+            if (this.sessionId) {
+              this.sessionId=null;
+              accountRequest('logout').catch(()=>{});
+            }
+          }
           this.scheduleAuthorizationExpiry(expiry);
           this.updateUI(true);
           this.fetchUserInfo();
           runtime.CalendarManager.init();
         },
-      });
+      };
+      this.tokenClient=window.google.accounts.oauth2.initTokenClient(this.codeOptions);
     },
     handleAuthClick(action='sign-in') {
       if (!runtime.CONFIG.GOOGLE.CLIENT_ID?.trim()) {
         return this.log('Google sign-in is not configured on this site.',true);
       }
-      if (this.accessToken && action==='sign-in') {
+      if (this.exchanging) return;
+      if ((this.accessToken || this.sessionId) && action==='sign-in') {
         this.signOut();
         return;
       }
@@ -279,7 +388,7 @@ const CloudManager = {
         const button = action==='switch'?this.switchBtn:action==='grant'?this.grantBtn:this.btnEl;
         if (button) button.disabled = true;
         this.log('Connecting to Google…');
-        return this.prepareSignIn().then(() => {
+        return Promise.all([this.prepareSignIn(),this.checkingSession]).then(() => {
           if (revision!==this.authRevision || !this.tokenClient || !button?.offsetWidth) return;
           // A slow download can outlast the browser's popup permission.
           if (navigator.userActivation?.isActive === false) {
@@ -302,13 +411,17 @@ const CloudManager = {
       },120000);
       try {
         this.requestedScopes=driveScopes+(this.calendarEnabled?' '+permissions.calendar:'');
-        this.tokenClient.requestAccessToken({scope:this.requestedScopes,include_granted_scopes:false,prompt,...(hint?{login_hint:hint}:{})});
+        const options={scope:this.requestedScopes,include_granted_scopes:false,...(hint?{login_hint:hint}:{})};
+        if (this.canRemember && (this.sessionId||this.rememberToggle?.checked) && window.google.accounts.oauth2.initCodeClient) {
+          window.google.accounts.oauth2.initCodeClient({...this.codeOptions,...options,ux_mode:'popup',select_account:action==='switch'}).requestCode();
+        } else this.tokenClient.requestAccessToken({...options,prompt});
       } catch {
         this.cancelAuthorization();
         this.log('Google sign-in could not start. Allow pop-ups and retry.',true);
       }
     },
     markAuthorizationExpired() {
+      if (this.sessionId) return this.restoreGoogle(this.sessionId,true);
       this.cancelAuthorization();
       this.expired=true;
       window.clearTimeout(this.tokenExpiryTimer);
@@ -343,14 +456,23 @@ const CloudManager = {
     },
     scheduleAuthorizationExpiry(expiry) {
       window.clearTimeout(this.tokenExpiryTimer);
-      const delay = Math.max(0, Number(expiry) - Date.now() - 30_000);
-      this.tokenExpiryTimer = window.setTimeout(() => this.markAuthorizationExpired(), Math.min(delay, 2_147_000_000));
+      this.accessUntil=Number(expiry);
+      const delay=Math.max(0,this.accessUntil-Date.now()-30_000);
+      this.tokenExpiryTimer=window.setTimeout(()=>{
+        if (!this.sessionId) this.markAuthorizationExpired();
+        else if (!document.hidden) this.restoreGoogle(this.sessionId);
+      },Math.min(delay,2_147_000_000));
     },
     signOut() {
       this.cancelAuthorization();
       this.expired=false;
       clearTimeout(this.sessionRead);
       window.clearTimeout(this.tokenExpiryTimer);
+      if (this.sessionId || localStorage.getItem(markerKey)) {
+        this.sessionId=null;
+        localStorage.removeItem(markerKey);
+        accountRequest('logout').catch(()=>this.log('Signed out locally. Clear this site’s cookies to finish while offline.'));
+      }
       // A browser sign-out should not revoke the user's consent on every device.
       this.scopes=null;
       localStorage.removeItem('google_access_scopes');
@@ -374,14 +496,15 @@ const CloudManager = {
         if (token!==this.accessToken) return false;
         this.profile={name:data.name,email:data.email,picture:data.picture};
         this.updateUI(true,this.profile);
-        if (!this.sessionOnly && localStorage.getItem('google_access_token')===token) {
+        if (!this.sessionOnly && (this.sessionId ? localStorage.getItem(markerKey)===this.sessionId : localStorage.getItem('google_access_token')===token)) {
           try {localStorage.setItem('google_user_info',JSON.stringify(this.profile));}
           catch {this.log('Connected. Could not save the profile picture and account name.',true);return true;}
         }
         localStorage.removeItem(runtime.LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
         if (this.sessionOnly) this.log('Connected in this tab only. Browser storage is unavailable or full.',true);
         else if (!this.allows('drive')||(this.calendarEnabled && !this.allows('calendar'))) this.log('Connected. Review permissions to enable more features.');
-        else this.log('Connected. Choose Upload or Sync.');
+        else if (this.shortGrant && !this.sessionId) this.log('Google gave temporary access. You can still upload or sync. Choose Stay signed in to try again.');
+        else if (!this.sessionId) this.log('Connected. Choose Upload or Sync.');
         return true;
       } catch (error) {
         if (token!==this.accessToken) return false;
@@ -401,7 +524,8 @@ const CloudManager = {
       if (this.forgetBtn) this.forgetBtn.hidden=true;
       // Update Status Text
       if (this.statusEl) {
-         this.statusEl.textContent = isSignedIn ? 'Account connected' : 'Optional online backup and calendar';
+         const remembered=this.sessionId && this.rememberUntil;
+         this.statusEl.textContent = remembered ? 'Signed in until '+new Date(this.rememberUntil).toLocaleDateString(undefined,{day:'numeric',month:'short'}) : isSignedIn ? 'Account connected' : 'Optional online backup and calendar';
          this.statusEl.style.color = isSignedIn ? '#81c784' : '';
          this.statusEl.style.opacity = isSignedIn ? '1' : '0.6';
       }

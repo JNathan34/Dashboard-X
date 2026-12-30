@@ -129,7 +129,6 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
 
   if (temporary) {
     status.classList.add('temporary');
-    document.querySelector('.launcher-header').before(status);
   }
   function render() {
     if (temporary) {

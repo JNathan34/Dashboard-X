@@ -10,7 +10,7 @@ const notices = [
   'SVG Logos by Gil Barbara via Iconify (CC0). Product names and logos belong to their respective owners.',
   'https://github.com/gilbarbara/logos',
   'Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons',
-  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs are combined in home-server.svg with local IDs and styles. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
+  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
   ...['assets/dm-sans-LICENSE.txt','assets/lucide-LICENSE.txt','node_modules/dompurify/LICENSE',
     'node_modules/marked/LICENSE','node_modules/highlight.js/LICENSE'].map(file=>
       file+'\n'+require('node:fs').readFileSync(file,'utf8').replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim())

@@ -20,7 +20,7 @@ export function findTools(editor,query,input) {
   }
   for (const widget of document.querySelectorAll('#apps .one-button-widget[data-id]')) {
     const {id,widgetType:type,launcherOverlay}=widget.dataset;
-    if (type==='search' || launcherOverlay || widget.classList.contains('server-locked')) continue;
+    if ((workspace && !workspace.owns(id)) || type==='search' || launcherOverlay || widget.classList.contains('server-locked')) continue;
     present.add(type);
     const name=editor.getWidgetLabel(id,type);
     if (!match(name,query) && !(aliases[type]||[]).some(word=>match(word,query))) continue;
@@ -45,10 +45,9 @@ export function findTools(editor,query,input) {
   add('Settings',['preferences'],'#settings-icon','uil-cog');
   add('Wallpaper',['background','wallpapers'],'#wallpaper-btn','uil-image');
   add('Account and backup',['drive','backup','restore'],'#user-profile-pic','uil-user');
-  add('Add shortcut',['new shortcut','add app'],'.add-shortcut','uil-plus');
-  add('Add widget',['new widget'],'#add-widget','uil-plus');
-  add('Apps',['all apps'],'button[data-view=apps]','uil-apps');
-  add('Widgets',['all widgets'],'button[data-view=widgets]','uil-panels-top-left');
+  add('Add shortcut',['new shortcut','add app'],'#edit-shortcut','uil-plus');
+  add('Add widget',['new widget'],'#single-button-add-btn','uil-plus');
+  add('Pages',['designs','layouts'],'#manage-pages','uil-layers');
   return tools;
 }
 

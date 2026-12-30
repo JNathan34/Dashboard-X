@@ -9,6 +9,13 @@ const {unzipSync}=require('fflate');
 const {chromium}=require('playwright');
 const {root,serveSite,readSite}=require('../scripts/site.cjs');
 
+async function addCard(page,type) {
+  await page.click('#single-button-edit-btn');
+  await page.click('#single-button-add-btn');
+  await page.click('.widget-picker-item[data-widget-type="'+type+'"]');
+  await page.click('#single-button-edit-btn');
+}
+
 test('ZIP installs in two folders and the previous tab can still open its tools while offline', {timeout:60000}, async t=>{
   const current=readSite();
   const files=unzipSync(readFileSync(path.join(root,'dist','Dashboard-X.zip')));
@@ -76,10 +83,13 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   const chosen='assets/scene-ripples.webp';
   await first.locator('#settings-icon').click();
   await first.locator('[data-settings-target=settings-background-section]').click();
-  await first.locator('#page-scene').selectOption('scene-ripples');
+  await first.click('#background-options [data-bg="./assets/scene-ripples.webp"]');
   await first.waitForFunction(async path=>!!await caches.match(new URL(path,location.href)),chosen);
   assert.ok(scenery.includes(installs[0]+chosen));
+  await first.click('[data-settings-target=settings-search-section]');
+  await first.check('#search-ai-launcher-toggle');
   await first.keyboard.press('Escape');
+  await addCard(first,'todo');
   const requested=scenery.length;
   assert.equal(await first.evaluate(async()=>(await caches.keys()).filter(k=>k.endsWith('-shell')).length),2);
   await first.locator('.one-button-todo-input').fill('An unfinished entry');
@@ -138,7 +148,19 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   await first.locator('.classic-ai-launcher').click();
   await first.locator('.one-button-ai-widget.fullscreen').waitFor();
   await first.keyboard.press('Escape');
-  await second.goto(origin+installs[1]+'?view=apps');
+  // Both installation paths share origin storage. Pick up the first tab's
+  // new cards before changing the workspace from the second tab.
+  await second.locator('#save-status [data-reload]').waitFor();
+  await second.locator('#single-button-edit-btn').click({trial:true});
+  await second.reload();
+  await second.click('#single-button-edit-btn');
+  await second.click('#page-new');
+  await second.click('#page-create [data-design=simple]');
+  await second.click('#page-create .primary');
+  await second.locator('#page-create').waitFor({state:'detached'});
+  await second.click('#single-button-edit-btn');
+  assert.match(second.url(),/page=page-/);
+  await second.reload();
   await second.locator('#app-filter').waitFor();
   await second.goto(origin+installs[1]+'privacy/');
   assert.match(await second.locator('h1').innerText(),/privacy/i);
@@ -179,7 +201,7 @@ test('the new dashboard can start over cached entry files from the previous vers
 
 test('server archive contains precisely the runtime and the static site, with no local configuration',()=>{
   const files=unzipSync(readFileSync(path.join(root,'dist','Dashboard-X-Server.zip')));
-  const names=['server.mjs','metrics.mjs','session.mjs','media.mjs','queue.mjs'];
+  const names=['server.mjs','metrics.mjs','session.mjs','google.mjs','media.mjs','queue.mjs'];
   const site=readSite();
   assert.deepEqual(Object.keys(files).sort(),[...names,...Object.keys(site).map(name=>'public/'+name)].sort());
   for(const file of names) assert.ok(readFileSync(path.join(root,'server',file)).equals(files[file]));
@@ -313,6 +335,7 @@ test('a deployment that never finishes leaves the last working release available
   page.setDefaultTimeout(14000);
   await page.goto(origin);
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  await addCard(page,'notes');
   const notes=page.locator('.one-button-notes-editor').first();
   await notes.fill('Keep this note');
   await notes.blur();
@@ -377,6 +400,7 @@ test('an open dashboard recovers after reconnecting mid-deployment and missing t
   },next);
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  await addCard(page,'todo');
   const draft=page.locator('.one-button-todo-input').first();
   await draft.fill('Keep this draft open');
   await page.evaluate(async()=>{

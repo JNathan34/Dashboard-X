@@ -23,7 +23,7 @@ pack('Dashboard-X',site);
 // Keep the optional server separate. No runtime secrets, deployment settings,
 // source tree, build tooling or installed dependencies go into either ZIP.
 const server=Object.fromEntries(Object.entries(site).map(([name,data])=>['public/'+name,data]));
-for (const file of ['server.mjs','metrics.mjs','session.mjs','media.mjs','queue.mjs']) {
+for (const file of ['server.mjs','metrics.mjs','session.mjs','google.mjs','media.mjs','queue.mjs']) {
   server[file]=fs.readFileSync(path.join(root,'server',file));
 }
 pack('Dashboard-X-Server',server);

@@ -103,7 +103,10 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     assert.deepEqual(errors, [], 'No runtime errors');
     await page.evaluate(() => {
       localStorage.setItem('dashboard_single_widget_settings', JSON.stringify({ 'widget-notes': { text: 'Performance check notes' } }));
-      localStorage.setItem('dashboard_single_button_layout', JSON.stringify({ 'widget-notes': { x: 20, y: 450, w: 3.5, h: 2.5 } }));
+      const layout=JSON.parse(localStorage.dashboard_single_button_layout||'{}');
+      layout['widget-weather']={x:1210,y:20,w:2,h:1};
+      layout['widget-notes']={x:20,y:450,w:3.5,h:2.5};
+      localStorage.setItem('dashboard_single_button_layout',JSON.stringify(layout));
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.dashboardReady > 0);
@@ -116,16 +119,15 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await page.locator('#widget-settings-body input[data-setting="title"]').fill('Saved notes');
     await page.locator('#widget-settings-body input[data-setting="title"]').dispatchEvent('change');
     await page.locator('#widget-settings-close-btn').click();
-    if (await page.locator('#single-button-add-btn').isHidden()) await page.click('#dock-toggle');
+    assert.ok(await page.locator('#single-button-add-btn').isVisible());
     await page.locator('#single-button-add-btn').click();
     await page.locator('.widget-picker-item[data-widget-type="ai"]').click();
     await page.locator('#single-button-edit-btn').click();
     await page.locator('.one-button-ai-input').fill('Performance test');
     await page.locator('.one-button-ai-form').evaluate(form => form.requestSubmit());
-    await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Google Gemini API key'));
+    await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Gemini API key'));
     const openMobileSettings=async()=>{
-      assert.ok(await page.locator('#settings-icon').isHidden(),'A phone leaves only the corner arrow visible');
-      await page.locator('#dock-toggle').click();
+      assert.ok(await page.locator('#settings-icon').isVisible(),'Settings stays directly accessible on phones');
       await page.locator('#settings-icon').click();
       await page.locator('#settings-panel.open').waitFor();
     };
@@ -140,6 +142,13 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await measure('offline');
+    // On narrow devices additional rows are reached with the side arrows.
+    const noteEditor=page.locator('[data-id="widget-notes"] .one-button-notes-editor');
+    for (let i=0;i<10 && !await noteEditor.isVisible();i++) {
+      await page.click('#page-next');
+      await page.locator('body.changing-page').waitFor({state:'detached'});
+    }
+    await noteEditor.waitFor();
     assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
     assert.ok((await page.evaluate(() => localStorage.getItem('dashboard_single_widget_settings'))).includes('Saved notes'));
     await openMobileSettings();
@@ -151,11 +160,21 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
       assert.ok(await offlinePage.locator('main h1').isVisible());
       assert.equal(await offlinePage.evaluate(()=>getComputedStyle(document.body).fontFamily.includes('DM Sans')),true);
     }
-    await offlinePage.goto(origin+'/?view=apps');
-    await offlinePage.locator('#app-filter').waitFor();
-    await offlinePage.goto(origin+'/?view=widgets');
+    await offlinePage.goto(origin+'/');
     await offlinePage.locator('.one-button-notes-editor').waitFor();
+    await offlinePage.click('#single-button-edit-btn');
+    await offlinePage.click('#page-new');
+    await offlinePage.click('[data-design=simple]');
+    await offlinePage.click('#page-create .primary');
+    await offlinePage.locator('#page-create').waitFor({state:'detached'});
+    await offlinePage.click('#single-button-edit-btn');
+    const appsUrl=offlinePage.url();
+    assert.match(appsUrl,/page=page-/);
+    await offlinePage.goto(appsUrl);
+    await offlinePage.locator('#app-filter').waitFor();
     assert.equal(await offlinePage.locator('#main-search').isVisible(),false);
+    await offlinePage.click('#page-previous');
+    await offlinePage.locator('.one-button-notes-editor').waitFor();
     const installable = await offlinePage.evaluate(async()=>{
       const manifest = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
       const icons = await Promise.all(manifest.icons.map(async icon=>{
@@ -170,6 +189,7 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await offlinePage.close();
     // With permission to confirm the same location, a stale forecast must
     // survive an offline reload. Denying location intentionally forgets it.
+    await page.setViewportSize({width:1440,height:900});
     await context.setGeolocation({latitude:51.5,longitude:-0.1});
     await context.grantPermissions(['geolocation'],{origin});
     await page.evaluate(async () => {
@@ -191,7 +211,10 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => [...document.querySelectorAll('[aria-busy=false] .weather-temp')].some(el => el.textContent.includes('19')));
-    assert.ok((await page.locator('[data-id="widget-weather"]').innerText()).includes('Saved weather'));
+    await page.click('[data-id="widget-weather"] .weather-temp');
+    await page.waitForFunction(()=>document.querySelector('#weather-panel[open] .weather-updated')?.textContent.includes('Saved weather'));
+    await page.keyboard.press('Escape');
+    await page.locator('#weather-panel').waitFor({state:'hidden'});
     assert.equal(await page.locator('#fatal-error-overlay').count(), 0);
     // A failed send is intentionally a draft. Check recovery after two offline
     // reloads, then finish it before testing an idle, automatic update.

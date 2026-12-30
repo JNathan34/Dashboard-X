@@ -69,7 +69,7 @@ body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-
 body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events {overflow:hidden}
 body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events>* {flex:none}
 @container (max-height:84px) {
-  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events>:nth-child(n+2) {display:none}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events>:nth-child(n/**/+2) {display:none}
 }
 @container (max-height:54px) or (max-width:76px) {
   body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events {display:none}
@@ -109,12 +109,9 @@ body.one-button-mode #apps .calendar-back-btn {white-space:nowrap}
   body.one-button-mode #apps .one-button-calendar-widget .calendar-nav-btn {width:32px;height:32px}
 }
 @media (min-width:961px) and (max-height:900px) {
-  body.flow-layout[data-view=home] #apps .time-tool:is(.one-button-timer-widget,.one-button-alarm-widget,.one-button-countdown-widget) {
-    padding:10px 14px; gap:5px;
-  }
+
   .time-tool .one-button-countdown-stepper input {height:38px}
 }
-
 
 @media(max-width:420px) {
   .dashboard-dialog .event-times:has([name=date]) {grid-template-columns:minmax(0,1fr)}
@@ -136,11 +133,10 @@ body.one-button-mode #apps .calendar-back-btn {white-space:nowrap}
   body.one-button-mode #apps .one-button-todo-widget.fullscreen {inset:6px 8px!important;gap:6px;padding:10px}
 }
 
-
 /* Keep whole task rows in the compact card. The expanded list retains
    full titles, dates and the user's text size. */
-body.flow-layout #apps .one-button-todo-widget:not(.fullscreen) {
-  padding-block:14px;gap:8px;--todo-scale:1!important
+body.board-layout #apps .one-button-todo-widget.todo-compact:not(.fullscreen) {
+  padding-block:7px;gap:4px
 }
 body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .one-button-todo-list {
   container:task-rows / size;flex:1 1 0;gap:0;scroll-snap-type:y mandatory;scrollbar-width:thin;

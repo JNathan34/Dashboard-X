@@ -46,6 +46,17 @@ function shortcutSprite() {
 
 // Keep the full catalogue out of the startup module and off third-party CDNs.
 // "@" is a Lucide symbol, "!" a multicolour SVG Logo, otherwise Simple Icons.
+// Pinned, locally served artwork from homarr-labs/dashboard-icons at
+// d48edaaa9ee9ba390294d558e30497944d43532a. The source file names are kept
+// with each drawing. SVGs were optimised, styles inlined and IDs namespaced.
+const art=require('./brand-icons.json');
+function checkedDrawing(name) {
+  const value=art[name].svg;
+  if (!value.includes('viewBox="') || /<(?:[a-z]*:)?(?:script|image|foreignObject|link|iframe|animate|style|audio|video|set|embed|object)\b|\son[a-z]+\s*=|(?:href|src)="(?!#)|url\((?!#)|[a-z]+script:/i.test(value)) {
+    throw Error('Invalid drawing for '+name);
+  }
+  return value;
+}
 function siteSprite() {
   const sites=Object.values(require('../features/sites.json')).flat();
   const ids=new Set();
@@ -56,10 +67,14 @@ function siteSprite() {
       throw Error('Invalid site icon '+id);
     }
     ids.add(id);
-    const drawing=item.body.replaceAll('currentColor',tint);
+    if (Object.hasOwn(art,id)) return '<symbol id="'+id+'" '+checkedDrawing(id)+'</symbol>';
+    let drawing=item.body.replaceAll('currentColor',tint);
+    for (const [,token] of item.body.matchAll(/\bid="([\w-]+)"/g)) {
+      drawing=drawing.replaceAll('id="'+token+'"','id="'+id+'-'+token+'"').replaceAll('#'+token,'#'+id+'-'+token);
+    }
     return '<symbol id="'+id+'" viewBox="0 0 '+(item.width||set.width)+' '+(item.height||set.height)+'">'+drawing+'</symbol>';
   });
-  fs.writeFileSync('assets/site-icons.svg','<svg xmlns="http://www.w3.org/2000/svg">\n'+symbols.join('\n')+'\n</svg>\n');
+  fs.writeFileSync('assets/site-icons.svg','<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n'+symbols.join('\n')+'\n</svg>\n');
 }
 
 exports.visuals = () => {
@@ -79,8 +94,10 @@ exports.visuals = () => {
   });
   const services = require('../features/catalog.json').map(item=>item.logo).filter(Boolean);
   const small=Object.values(require('../features/compact-logos.json'));
-  for (const name of new Set(['google-icon','bing','duckduckgo',...small,...services])) {
-    fs.writeFileSync('assets/'+name+'.svg', svg(logos,name));
+  for (const name of new Set(['google-icon','bing','duckduckgo','claude-icon',...small,...services])) {
+    const alternate={steam:'steam',twitch:'twitch','netflix-icon':'netflix'}[name];
+    const image=alternate?'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '+checkedDrawing(alternate)+'</svg>':svg(logos,name);
+    fs.writeFileSync('assets/'+name+'.svg',image);
   }
   return css.join('\n');
 };

@@ -14,97 +14,67 @@
 @supports not (backdrop-filter:blur(2px)) {
   :root {--glass-tint:#182131ec;--glass-panel:#181e2bf7}
 }
+html:has(.board-layout),body.one-button-mode.board-layout {
+  width:100%;height:100dvh;min-height:0;overflow:hidden;overflow:clip;overscroll-behavior:none;
+}
+body.board-layout[data-board-scene^="online-"] {background-image:var(--page-photo)!important}
+body.one-button-mode.board-layout :is(#container,#apps) {
+  height:var(--board-height,100dvh);min-height:0;max-height:100dvh;margin:0;padding:0;
+}
+body.one-button-mode.board-layout #container {overflow:clip}
+body.one-button-mode.board-layout #info-section {display:none!important}
 body.one-button-mode.board-layout .launcher-header {
   position:fixed;inset:auto var(--corner-right) var(--corner-bottom) auto;z-index:180;
   display:flex;align-items:end;flex-direction:column;gap:10px;
   width:max-content;max-width:calc(100vw - var(--corner-right) - 10px);padding:0;
 }
-body.one-button-mode .launcher-header #dock-actions {display:flex;gap:10px;align-items:center}
-body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:column;align-items:flex-end}
-body.one-button-mode .launcher-actions :is(#settings-icon,#user-profile-pic,.corner-edit),
+body.one-button-mode.board-layout .launcher-header #dock-actions {
+  display:flex;flex-direction:column;align-items:center;gap:9px
+}
+body.one-button-mode.board-layout .launcher-header :is(#settings-icon,#user-profile-pic,:where(#dock-actions) #single-button-edit-btn),
 body.one-button-mode .launcher-header #page-arrows button {
-  display:flex;align-items:center;justify-content:center;padding:0;
+  display:inline-flex;align-items:center;justify-content:center;padding:0;
   background:var(--glass-tint);border:var(--glass-line);backdrop-filter:var(--glass-filter);
-  border-radius:100px;box-shadow:0 3px 16px #05102a1f;height:44px;
+  border-radius:100px;box-shadow:0 3px 16px #05102a1f;height:45px;width:45px;font-size:22px;overflow:hidden;
 }
-body.one-button-mode.board-layout .launcher-header #user-profile-pic {
-  position:fixed;top:max(18px,env(safe-area-inset-top));left:max(18px,env(safe-area-inset-left));width:42px;height:42px;
+body.one-button-mode.board-layout .launcher-header button#user-profile-pic {
+  position:fixed;top:max(26px,env(safe-area-inset-top));left:max(28px,env(safe-area-inset-left));
+  width:53px;height:53px;font-size:24px;isolation:isolate;
 }
-@media(min-width:801px) {
-  body.one-button-mode.board-layout .launcher-header.has-pages #user-profile-pic {left:6px;width:38px;height:38px}
-  body.one-button-mode.board-layout .launcher-header.profile-in-corner #user-profile-pic {position:static}
-  body.one-button-mode.board-layout .launcher-header.profile-in-corner #dock-actions {flex-direction:row}
-  body.one-button-mode.board-layout .launcher-header.has-pages {right:6px}
-  body.one-button-mode.board-layout .launcher-header.has-pages #settings-icon {width:38px;height:38px}
+body.one-button-mode.board-layout .launcher-header #user-profile-pic img {width:100%;height:100%;object-fit:cover}
+body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn {
+  width:auto;padding:0 18px;gap:9px;font-size:.96rem;letter-spacing:-.01em
 }
-body.one-button-mode .corner-edit #single-button-edit-btn,
-body.one-button-mode .corner-edit #dock-toggle {
-  display:inline-flex;min-width:0;overflow:hidden;align-items:center;justify-content:center;
-  padding:0;height:42px;background:transparent;border:0;backdrop-filter:none;font-size:14px;
+body.one-button-mode.board-layout.compact-dock .launcher-header #dock-actions #single-button-edit-btn {
+  min-width:0;font-size:0;width:45px;gap:0;padding:0
 }
-body.one-button-mode .corner-edit #single-button-edit-btn {width:auto;padding:0 10px 0 15px;border-radius:50px 0 0 50px}
-body.one-button-mode .corner-edit #single-button-edit-btn::before {display:none}
-body.one-button-mode .corner-edit #dock-toggle {
-  width:34px;padding-right:4px;border-radius:0 50px 50px 0;font-size:17px
-}
-#dock-toggle i {transition:transform .18s}
-#dock-toggle[aria-expanded=true] i {transform:rotate(180deg)}
-body.one-button-mode .launcher-actions :is(#single-button-edit-btn,#dock-toggle):hover {background:var(--soft-hover)}
-body.one-button-mode.one-button-edit .corner-edit #single-button-edit-btn {background:white;color:#11151e}
-body.one-button-mode.compact-dock:not(.one-button-edit) .corner-edit #single-button-edit-btn {font-size:0;gap:0}
-body.one-button-mode.compact-dock:not(.one-button-edit) #single-button-edit-btn::before {display:block}
-body.one-button-mode.board-layout .launcher-actions :is(#settings-icon,#user-profile-pic):hover {background:#293244bb}
-#corner-menu,body.one-button-mode.one-button-edit .launcher-header .edit-dock {
+body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic):hover {background:#293244cc}
+body.one-button-mode.one-button-edit .launcher-header :is(#dock-actions,#user-profile-pic) {display:none!important}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools {
+  display:flex;position:fixed;inset:auto auto var(--corner-bottom) 50%;transform:translateX(-50%);
+  width:max-content;max-width:calc(100vw - 20px);padding:8px;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center;
   background:var(--glass-panel);backdrop-filter:var(--glass-filter);border:var(--glass-line);
-  box-shadow:var(--glass-shadow);padding:10px;border-radius:24px;
-  color:white;scrollbar-width:thin;scrollbar-color:#ffffff38 transparent;overscroll-behavior:contain;
+  box-shadow:var(--glass-shadow);border-radius:28px;
 }
-#corner-menu {
-  position:absolute;right:0;top:calc(100% + 8px);width:min(282px,calc(100vw - 32px));
-  max-height:calc(100dvh - var(--corner-bottom) - 120px);overflow:auto;z-index:4;
+body.one-button-mode.one-button-edit #edit-tools #layout-history {display:flex;flex:none;gap:inherit}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button {
+  display:flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  width:auto;min-width:40px;height:42px;padding:0 13px;font:560 .94rem/1 'DM Sans',sans-serif;
+  border:0;background:transparent;border-radius:26px;backdrop-filter:none;white-space:nowrap;color:#f7f9ff;
+  position:static;margin:0;box-shadow:none;float:none;transform:none;
 }
-body.board-layout #corner-menu {top:auto;bottom:calc(100% + 10px)}
-#corner-menu:not([hidden]) {display:flex;flex-direction:column;gap:7px}
-body.one-button-mode #corner-menu :is(nav,#board-add,#page-tabs) {display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:2px}
-#corner-menu #board-add {padding-bottom:8px;border-bottom:var(--glass-line)}
-#corner-menu #page-tabs {overflow:visible;flex:none}
-#corner-menu :is(nav,#board-add) {flex:none}
-:root:has(.board-layout .launcher-header.has-pages) {scrollbar-gutter:stable}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button i {font-size:19px;line-height:1;display:grid;place-content:center}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button i::before {margin:0}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {padding:0;width:40px}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#single-button-add-btn,#edit-shortcut) {background:#ffffff16}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools .dock-divider {height:24px;border-left:var(--glass-line);margin-inline:3px}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button:disabled {opacity:.38;cursor:default}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools #undo-delete:disabled {display:none!important}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools button:hover:not(:disabled) {background:#ffffff29}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-edit-btn {background:#f9fbff;color:#141924;padding:0 20px;font-weight:700}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-delete-btn.active {background:#bd2849;color:white}
+body.one-button-mode.one-button-edit .launcher-header #edit-tools #selection-options {background:#cedfff26;box-shadow:inset 0 0 0 1px #fff5}
 .launcher-header #page-arrows {display:contents}
-.launcher-header.dock-open #page-arrows, body.one-button-edit .launcher-header #page-arrows {display:none}
-body.one-button-mode #corner-menu button {
-  display:flex;align-items:center;justify-content:flex-start;gap:12px;white-space:nowrap;width:100%;min-height:42px;
-  height:42px;flex:none;padding:0 14px;font-size:.96rem;line-height:1.2;letter-spacing:-.01em;
-  border:0;border-radius:24px;text-shadow:none;background:transparent;color:#fff;
-}
-#corner-menu button i {font-size:1.19rem}
-body.one-button-mode #corner-menu button:hover {background:var(--soft-hover)}
-body.one-button-mode #corner-menu :is(button[data-page],button[data-view=home]) {
-  display:block;text-align:left;overflow:hidden;text-overflow:ellipsis
-}
-body.one-button-mode #corner-menu button[aria-current] {background:#f7f9ff;color:#10131c}
-body.one-button-mode.one-button-edit .launcher-header .edit-dock[hidden] {display:none!important}
-body.one-button-mode:not(.board-layout) .launcher-header {position:relative;z-index:150;justify-content:flex-end}
-body.one-button-mode.flow-layout.one-button-edit .launcher-header {position:sticky;top:0}
-body.one-button-mode:not(.board-layout) #corner-menu {right:var(--edge)}
-body.one-button-mode:not(.board-layout) #dock-toggle i {transform:rotate(180deg)}
-body.one-button-mode:not(.board-layout) #dock-toggle[aria-expanded=true] i {transform:none}
-body.one-button-mode.one-button-edit .launcher-header .edit-dock {
-  flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:5px;width:min(var(--tools-width,364px),calc(100vw - 30px));max-height:calc(100dvh - 150px);overflow:auto
-}
-body.one-button-mode.one-button-edit.board-layout .launcher-header .edit-dock {position:absolute;right:0;bottom:calc(100% + 8px)}
-body.one-button-mode.one-button-edit .edit-dock :is(button,select,#single-button-add-btn,#single-button-delete-btn,#undo-delete) {
-  height:39px;min-width:37px;flex:1 0 auto;border:0;background:#ffffff0d;color:white;backdrop-filter:none;gap:7px;
-  padding:0 12px;white-space:nowrap;font-size:.91rem;line-height:1;letter-spacing:-.01em;
-}
-#layout-history {display:none}
-body.board-layout #layout-history {display:flex;gap:5px;justify-content:center;flex:1 0 auto}
-body.one-button-mode.one-button-edit .edit-dock :is(#grid-undo,#grid-redo,#undo-delete) {padding:0 8px;flex:0 0 40px;font-size:17px}
-body.one-button-mode.one-button-edit .edit-dock :is(#single-button-add-btn,#edit-shortcut) {order:-1;background:#f7f8fd;color:#121822;font-weight:620}
-body.one-button-mode.one-button-edit .edit-dock :is(#single-button-add-btn,#edit-shortcut):hover {background:#dce7fa;color:#121822}
-body.one-button-mode.one-button-edit .edit-dock button:not(:disabled):hover {box-shadow:inset 0 0 0 1px #fff5}
-body.one-button-mode.one-button-edit .edit-dock #single-button-delete-btn.active {background:#b91f44;color:white}
-body.one-button-mode.one-button-edit .edit-dock button:disabled {opacity:.38;cursor:default}
 body.one-button-mode .launcher-header #page-arrows button {
   position:fixed;top:calc(50% - 29px);width:37px;height:58px;font-size:23px;color:white;
   z-index:160;transition:transform .18s,background-color .18s;
@@ -113,67 +83,78 @@ body.one-button-mode .launcher-header #page-arrows button:is(:hover,:focus-visib
 #page-previous {left:6px}
 #page-next {right:6px}
 #page-announcement {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
-body.changing-page #container {overflow-x:clip}
 body.changing-page #apps .page-leaving {pointer-events:none!important}
+body.board-layout.board-dragging .launcher-header {pointer-events:none;opacity:0}
+body.board-layout.simple-page .apps-heading {
+  display:flex;position:absolute;top:27px;left:100px;right:max(5vw,40px);height:50px;gap:18px;
+  max-width:1150px;margin:0 auto;justify-content:space-between;align-items:center;z-index:45;
+}
+body.board-layout.simple-page .apps-heading h2 {font-size:clamp(1.35rem,2vw,2rem);font-weight:560;letter-spacing:-.035em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.board-layout.simple-page .apps-heading #app-filter {
+  display:block;min-width:0;margin-left:auto;max-width:360px;flex:1;padding:0 20px;height:46px;border-radius:24px;
+  border:var(--glass-line);background:var(--glass-tint);backdrop-filter:var(--glass-filter);color:white;font:inherit
+}
+body.board-layout.simple-page .apps-heading #shelf-actions {display:flex;gap:8px}
+body.board-layout.simple-page .apps-heading #shelf-actions button {width:46px;height:46px;padding:0;font-size:20px;background:var(--glass-tint);border:var(--glass-line);backdrop-filter:var(--glass-filter)}
+body.board-layout #app-groups {display:none}
+body.board-layout.simple-page #app-groups:not([hidden]) {display:flex;position:absolute;top:90px;left:var(--board-left);right:var(--board-left);overflow:auto;max-width:1150px;margin:0 auto;z-index:45;gap:6px}
+body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {margin-block-start:var(--message-offset,0px)}
+@media (max-width:619px) {
+  body.board-layout.simple-page .apps-heading #app-filter {margin-block-start:var(--message-offset,0px)}
+}
+#simple-empty {position:absolute;top:42%;text-align:center;left:0;width:100%}
+@media(max-width:1050px) {
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {padding:0 10px;gap:6px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools :is(#grid-options,#manage-pages,#page-new) span {display:none}
+}
 @media(max-width:800px) {
   :root {--corner-right:max(12px,env(safe-area-inset-right));--corner-bottom:max(12px,env(safe-area-inset-bottom))}
-  body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:row}
-  body.one-button-mode.board-layout .launcher-header #user-profile-pic {position:static}
-  #corner-menu {max-height:calc(100dvh - var(--corner-bottom) - 70px)}
   body.one-button-mode .launcher-header #page-arrows button {width:28px;height:52px;font-size:18px}
   #page-previous {left:1px}
   #page-next {right:1px}
-  body.board-layout #apps :is(.apps-item,.one-button-widget) {scroll-margin-bottom:176px}
-  body.board-layout #container {padding-bottom:50px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button span,
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools .dock-divider {display:none}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:40px;padding-inline:9px;font-size:.86rem}
 }
-/* A full row of floating controls would cover the last shortcut or
-   forecast on a phone. Keep the same trigger under the thumb as it opens. */
-@media(max-width:599px) {
-  body.one-button-mode.board-layout .launcher-header #dock-actions {gap:7px}
-  body.one-button-mode.board-layout .launcher-header .corner-edit {order:1}
-  body.one-button-mode.board-layout:not(.one-button-edit) .launcher-header:not(.dock-open)
-    :is(#user-profile-pic,#settings-icon,#single-button-edit-btn) {display:none}
-  body.one-button-mode.board-layout .launcher-header .corner-edit #dock-toggle {
-    width:43px;padding:0;font-size:20px;
-  }
-  body.one-button-mode.board-layout:not(.one-button-edit) .launcher-header:not(.dock-open) #dock-toggle {
-    border-radius:50%;
-  }
+@media(max-width:619px) {
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic {width:42px;height:42px;top:15px;left:16px;font-size:19px}
+  body.one-button-mode.board-layout .launcher-header #dock-actions {gap:6px}
+  body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn {height:40px;padding:0 14px;font-size:.89rem}
+  body.one-button-mode.board-layout .launcher-header #settings-icon {width:40px;height:40px;font-size:20px}
+  body.board-layout.simple-page .apps-heading {top:14px;left:69px;right:16px;gap:8px;height:44px}
+  body.board-layout.simple-page .apps-heading h2 {font-size:1.14rem;max-width:calc(100vw - 200px)}
+  body.board-layout.simple-page .apps-heading #shelf-actions {margin-left:auto}
+  body.board-layout.simple-page .apps-heading #app-filter {position:fixed;top:66px;left:var(--board-left);width:calc(100% - 2 * var(--board-left));max-width:none;height:40px}
+  body.board-layout.simple-page #app-groups:not([hidden]) {top:112px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools {border-radius:24px;max-width:min(378px,calc(100vw - 16px));gap:3px;padding:6px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {min-width:36px;height:38px;padding-inline:7px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-edit-btn {padding:0 13px}
 }
-@media(max-height:520px) {
-  body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:row}
-  #corner-menu,body.one-button-mode.one-button-edit .launcher-header .edit-dock {max-height:calc(100dvh - 84px)}
+@media(max-height:440px) {
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic {width:38px;height:38px;top:10px;left:12px}
+  body.one-button-mode.board-layout .launcher-header #dock-actions {gap:5px}
+  body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn,
+  body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {height:37px;width:37px;min-width:0;padding:0;font-size:0;gap:0}
+  body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {font-size:19px}
 }
-body.one-button-mode.one-button-edit.board-layout .launcher-header .corner-edit #dock-toggle {
-  width:auto;gap:3px;padding:0 9px 0 12px;
-}
-body.one-button-mode.one-button-edit.board-layout #dock-toggle::before {content:"Tools";font-size:14px}
-body.one-button-mode.one-button-edit .edit-dock :is(select,button) {max-width:100%}
-body.one-button-mode.one-button-edit .edit-dock select {text-overflow:ellipsis}
-/* Let the grid scroll underneath the phone controls without its labels
-   showing through the buttons. Clear the drop area during a drag. */
-@media(max-width:800px) {
-  body.board-layout.one-button-edit #dock-actions::before {
-    content:"";position:fixed;pointer-events:none;z-index:-1;
-    inset:auto 0 0 auto;height:calc(76px + var(--corner-bottom));width:min(100vw,330px);
-    backdrop-filter:blur(16px);background:#10192755;
-    mask-image:radial-gradient(ellipse 100% 100% at 100% 100%,black 60%,transparent);
-  }
-}
-body.board-layout.board-dragging .launcher-header {pointer-events:none;opacity:0}
-@media(prefers-reduced-motion:reduce) {#dock-toggle i {transition:none}}
+#settings-panel #page-appearance {display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;align-items:center}
+#settings-panel .scope-picker {background:#0b102337;padding:4px;border-radius:28px;display:flex;border:1px solid #fff2}
+#settings-panel .scope-picker button {color:white;cursor:pointer;font:550 .93rem 'DM Sans',sans-serif;background:transparent;border:0;border-radius:24px;padding:9px 16px}
+#settings-panel .scope-picker button[aria-pressed=true] {background:white;color:#131822}
+#settings-panel #page-appearance #scene-clear {padding-inline:14px;width:auto}
 
 /* Settings uses the wallpaper itself as a backdrop. Keep the dashboard in
    place and preserve scroll, form state and any running tools underneath. */
 body:has(#settings-panel.open) :is(#container,.launcher-header,#info-section) {visibility:hidden}
 body #settings-panel {
   padding:clamp(16px,5.2vh,76px) clamp(22px,6.7vw,124px);
-  background:linear-gradient(105deg,#06080ee6,#0509178c 67%,#070b16a3);
+  background:linear-gradient(105deg,#06080e83,#05091735 67%,#070b1663);
   backdrop-filter:blur(3px) saturate(105%);
 }
 #settings-panel .settings-panel-content {
   width:min(1176px,100%);height:min(820px,89dvh);max-height:100%;
-  background:transparent;backdrop-filter:none;overflow:visible
+  background:var(--glass-panel);backdrop-filter:var(--glass-filter);overflow:hidden;
+  padding:clamp(18px,2vw,30px);border-radius:32px;border:var(--glass-line);box-shadow:var(--glass-shadow)
 }
 #settings-panel .settings-panel-header {
   padding:0 5px clamp(16px,3vh,30px);align-items:center;
@@ -214,9 +195,9 @@ body #settings-panel {
 #settings-panel .settings-sections {
   --inner:clamp(24px,2.6vw,38px);
   padding:var(--inner);min-width:0;min-height:0;overscroll-behavior:contain;
-  background:linear-gradient(138deg,#ffffff22,#ffffff09),#141c285c;
-  border:var(--glass-line);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-shadow);
-  border-radius:32px;scroll-padding:20px
+  background:linear-gradient(140deg,#f4f8ff0e,transparent 76%);
+  border:0;backdrop-filter:none;box-shadow:none;
+  border-radius:24px;scroll-padding:20px
 }
 #settings-panel .settings-section {background:transparent;backdrop-filter:none;padding:0;border:none;box-shadow:none;margin:0}
 #settings-panel .settings-section h3 {font-weight:540;font-size:clamp(1.35rem,1.9vw,1.78rem);margin:0 0 22px;letter-spacing:-.032em}
@@ -426,3 +407,127 @@ body:has(.dashboard-dialog[open],#widget-settings-modal.open,#widget-picker-moda
   #settings-panel .ai-model-tools,#settings-panel #ai-manual>div {grid-template-columns:minmax(0,1fr)}
   #settings-panel .ai-key-tools {align-items:start;flex-direction:column}
 }
+
+/* Page design browser */
+body #page-create.dashboard-dialog {
+  width:min(1080px,calc(100% - 32px));max-width:none;max-height:min(880px,92dvh);padding:0;
+  overflow:hidden;flex-direction:column;background:var(--glass-panel);border:var(--glass-line);
+  border-radius:30px;box-shadow:var(--glass-shadow);backdrop-filter:var(--glass-filter)
+}
+body #page-create[open] {display:flex}
+#page-create .dialog-heading {flex:none;padding:22px 28px 14px;margin:0}
+#page-create form {display:flex;flex-direction:column;gap:0;min-height:0;overflow:hidden}
+#page-create .design-gallery {overscroll-behavior:contain;min-height:0;overflow-y:auto;scrollbar-color:#fff4 transparent;scrollbar-width:thin;padding:6px 27px 22px}
+#page-create .design-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#page-create .design-grid h3 {grid-column:1/-1;margin:14px 0 0;font-size:1.1rem;font-weight:550}
+#page-create .design-tools {display:flex;gap:9px;margin-bottom:18px}
+#page-create button[data-design] {background:#ffffff0d;border:1px solid #ffffff20;box-sizing:border-box;color:white;min-width:0}
+#page-create button[data-design]:is(:hover,:focus-visible) {background:#ffffff1a;border-color:#ffffff72}
+#page-create button[data-design][aria-pressed=true] {color:white;border-color:white;box-shadow:0 0 0 1px white;background:#ffffff20}
+#page-create .design-tools [aria-pressed=true] {color:#152030;background:white}
+#page-create .design-grid button {display:block;width:100%;max-width:none;height:auto;border-radius:20px;position:relative;text-align:left;padding:6px 6px 12px;overflow:hidden}
+#page-create .design-grid [aria-pressed=true]::after {
+  content:"✓";position:absolute;top:14px;right:14px;width:25px;height:25px;display:grid;place-items:center;font-weight:bold;border-radius:50%;background:#fafbff;color:#101520
+}
+#page-create .design-grid :is(strong,small) {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 9px}
+#page-create .design-grid strong {font-size:1rem;letter-spacing:-.014em;font-weight:620;margin-top:10px}
+#page-create .design-grid small {font-size:.84rem;color:var(--soft-text);margin-top:3px;font-weight:420}
+#page-create .design-grid small::first-letter {text-transform:uppercase}
+.design-preview {display:block;width:100%;position:relative;overflow:hidden;border-radius:14px;aspect-ratio:1.98;background:radial-gradient(ellipse at 50% 0,#182747,#070b17 70%);container-type:inline-size}
+.design-preview>img {width:100%;height:100%;object-fit:cover;opacity:.8}
+.design-preview .design-tile {
+  display:flex;align-items:center;justify-content:center;position:absolute;
+  background:#090f218a;background-clip:padding-box;color:white;font-weight:560;
+  line-height:1;font-size:4.2cqw;border:1.55px solid transparent;border-radius:2.2cqw;
+  box-sizing:border-box;text-shadow:0 1px 3px #06081166
+}
+.design-preview .design-tile[data-kind=time] {background:none;font-size:5.8cqw;font-weight:700;letter-spacing:-.04em}
+.design-preview .design-tile[data-kind=search] {justify-content:start;background-color:#f3f6ffbf;color:#121729;font-size:2.7cqw;padding:0 2cqw;border-radius:10cqw}
+.design-preview .design-tile[data-kind=app] {background-color:#070b1591}
+.design-preview .design-tile img {width:60%;height:61%;object-fit:contain}
+#page-create .design-footer {display:flex;flex:none;align-items:center;justify-content:space-between;padding:18px 26px;gap:14px;border-top:var(--glass-line);background:#08101d3d}
+#page-create .design-footer label {display:flex;flex:1;align-items:center;gap:16px;flex-direction:row;min-width:0}
+#page-create .design-footer input {flex:1;min-width:0;max-width:420px;height:46px;background:#ffffff14;border-radius:25px;border:1px solid #fff3;padding:0 17px}
+#page-create .design-footer .primary {flex:none;height:46px}
+@media(max-width:820px) {
+  #page-create .design-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #page-create .design-footer label {display:block;font-size:0}
+  #page-create .design-footer input {width:100%;font-size:1rem}
+}
+@media(max-width:540px) {
+  body #page-create.dashboard-dialog {width:calc(100% - 16px);max-height:95dvh;border-radius:22px}
+  #page-create .dialog-heading {padding:14px 16px 6px}
+  #page-create .design-gallery {padding:6px 11px 14px}
+  #page-create .design-tools {margin-bottom:11px}
+  #page-create .design-tools button {padding-inline:9px;font-size:.86rem;gap:6px;flex:1}
+  #page-create .design-grid {gap:9px}
+  #page-create .design-grid button {padding:5px 5px 9px;border-radius:16px}
+  #page-create .design-grid :is(strong,small) {margin-inline:5px}
+  #page-create .design-grid strong {font-size:.94rem}
+  #page-create .design-grid small {font-size:.78rem}
+  #page-create .design-footer {gap:8px;padding:12px}
+  #page-create .design-footer .primary {padding:0 13px;font-size:.94rem}
+}
+
+.ai-service-choice {display:grid;gap:10px;width:100%}
+#ai-services {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#ai-services button,#settings-panel .glass-choice {
+  width:100%;max-width:none;display:flex;align-items:center;justify-content:center;gap:11px;
+  font:570 .99rem 'DM Sans',sans-serif;letter-spacing:-.012em;color:white;cursor:pointer;border:1px solid #ffffff26;
+  border-radius:17px;padding:15px 12px;background:#f0f7ff0a;min-width:0;transition:background .16s,border-color .16s
+}
+#ai-services button {flex-direction:column;gap:9px}
+#ai-services :is(img,i) {height:29px;width:29px;object-fit:contain;font-size:26px;display:grid;place-content:center}
+#ai-services button[data-provider=openai] img {filter:brightness(0) invert()}
+#ai-services button:hover,#settings-panel .glass-choice:not(:disabled):hover {background:#ffffff18;border-color:#fff6}
+#ai-services button[aria-checked=true] {background:#ffffff1f;border-color:#fffffff0;box-shadow:0 0 0 1px #ffffff80}
+#settings-panel .glass-choice {justify-content:space-between;padding:0 16px;min-height:46px;text-align:left;border-radius:16px;font-weight:450}
+#settings-panel .glass-choice span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#settings-panel .glass-choice[aria-expanded=true] {border-color:#fff9;box-shadow:0 0 0 3px #ffffff14}
+#settings-panel .glass-choice:disabled {opacity:.6;cursor:default}
+#settings-panel .glass-options {
+  position:fixed;inset:auto;margin:0;padding:5px;background:linear-gradient(120deg,#ffffff11,transparent),#111927e8;
+  backdrop-filter:var(--glass-filter);color:white;box-shadow:var(--glass-shadow);border:var(--glass-line);
+  border-radius:18px;outline:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#fff4 transparent;overscroll-behavior:contain
+}
+#settings-panel .glass-options [role=option] {font-size:.95rem;font-weight:460;display:block;padding:11px 26px 11px 13px;border-radius:13px;cursor:pointer;overflow-wrap:anywhere;position:relative}
+#settings-panel .glass-options [aria-selected=true]::after {content:"✓";position:absolute;right:11px}
+#settings-panel .glass-options [role=option].focused {background:#ffffff19}
+#settings-panel .glass-options [role=option]:hover {background:#ffffff27}
+@media(max-width:620px) {
+  #ai-services {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  #ai-services button {padding:12px 8px;font-size:.89rem;flex-direction:row;gap:6px}
+  #ai-services :is(img,i) {width:21px;height:21px;font-size:20px}
+}
+
+#server-login .code-help {display:grid;gap:7px;margin-bottom:5px}
+#server-login .code-help strong {font-size:1.26rem;font-weight:610;letter-spacing:-.025em}
+#server-login .code-help p,#server-login details p {font-weight:420;color:var(--soft-text);line-height:1.5;font-size:.93rem;overflow-wrap:anywhere}
+#server-login .code-tools {display:flex;gap:10px;align-items:start;flex-wrap:wrap;margin:0 0 7px}
+#server-login .code-tools .settings-btn {width:auto;padding-inline:16px;min-height:43px}
+#server-login .code-tools details {margin:0;flex:1 0 180px;padding:0 13px;border-radius:20px;min-width:0}
+#server-login .code-tools details[open] {padding-bottom:14px;flex-basis:100%}
+#server-login .code-tools summary {min-height:41px}
+#server-login .code-tools code {user-select:all;display:block;overflow-wrap:anywhere;background:#0c192c47;padding:10px;border-radius:10px;margin:9px 0}
+#server-login .code-tools kbd {color:white}
+body dialog.forecast-motion::backdrop {animation:forecast-dim .25s ease-out both}
+body dialog.forecast-motion.forecast-leave {pointer-events:none}
+body dialog.forecast-motion.forecast-leave::backdrop {animation:forecast-out .185s ease-in both}
+@keyframes forecast-dim {from{opacity:0}to{opacity:1}}
+@keyframes forecast-out {from{opacity:1}to{opacity:0}}
+
+/* All website tiles share the page material. Brand art is separate. */
+body.board-layout #apps #apps-loop .apps-item[data-brand],
+body.one-button-mode #widget-settings-modal #shortcut-preview .apps-item[data-brand] {
+  background:linear-gradient(155deg,#1a2b425c,#07132484)!important;
+  border:1px solid #ffffff38;backdrop-filter:blur(16px) saturate(135%)!important;
+}
+body.one-button-mode #apps #apps-loop [data-brand] .app-mark,
+body.one-button-mode #widget-settings-modal #shortcut-preview [data-brand] .app-mark {color:white}
+body.one-button-mode #apps #apps-loop .apps-item:is([data-brand=github],[data-brand=chatgpt]) .app-mark img,
+body.one-button-mode #widget-settings-modal #shortcut-preview :is([data-brand=github],[data-brand=chatgpt]) .app-mark img,
+:is(#apps-loop,#shortcut-preview) [data-artwork]:is([src$="github-icon.svg"],[src$="openai-icon.svg"]),
+.design-tile img[src$="github-icon.svg"],.design-tile img[src$="openai-icon.svg"] {filter:brightness(0) invert(1)}
+body.one-button-mode #apps #apps-loop [data-brand=tiktok] .app-mark img {filter:drop-shadow(0 0 1px #fffd)}
+body.one-button-mode #apps #apps-loop [data-brand=netflix] .app-mark img {filter:brightness(1.35) saturate(1.15)}
+body.one-button-mode #apps #apps-loop [data-brand=steam] .app-mark img {filter:drop-shadow(0 1px 3px #08132344)}

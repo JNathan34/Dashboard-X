@@ -12,9 +12,5 @@
   "icons": [
     { "src": "./assets/app-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
     { "src": "./assets/app-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
-  ],
-  "shortcuts": [
-    { "name": "Apps", "url": "./?view=apps" },
-    { "name": "Widgets", "url": "./?view=widgets" }
   ]
 }

@@ -64,6 +64,11 @@ test(engine+' reopens from disk without an origin and keeps the tab preference',
       } else {
         await toggle.uncheck();
         await page.keyboard.press('Escape');
+        assert.equal(await editor.count(),0,'Notes start off');
+        await page.click('#single-button-edit-btn');
+        await page.click('#single-button-add-btn');
+        await page.click('.widget-picker-item[data-widget-type=notes]');
+        await page.click('#single-button-edit-btn');
         await editor.fill(note);
         await editor.blur();
         await page.waitForFunction(value=>localStorage.dashboard_single_widget_settings?.includes(value) &&

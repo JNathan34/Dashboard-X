@@ -43,7 +43,8 @@ body.dashboard-layout-pending #apps-loop .instant-link {
   content:"";position:absolute;bottom:4%;width:87%;height:66%;border-radius:2px 2px 5px 5px;
   background:linear-gradient(90deg,#f1373b 0 25%,#1583ed 25% 50%,#ffc12c 50% 75%,#95cb35 75%)
 }
-.instant-link :is([data-logo=openai-icon],[data-logo=github-icon],[data-logo=tiktok-icon],[data-logo=twitch],[data-logo=steam],[data-logo=instagram-icon]) {background:#fff;padding:2%;box-sizing:border-box}
+.instant-link :is([data-logo=openai-icon],[data-logo=github-icon]) img {filter:brightness(0) invert()}
+.instant-link [data-logo=tiktok-icon] img {filter:drop-shadow(0 0 1px #fffd)}
 
 .instant-link.no-caption b {top:50%}
 .instant-link.no-caption span {display:none}

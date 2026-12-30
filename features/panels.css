@@ -215,11 +215,25 @@ body.reduce-motion,body.reduce-motion *,body.reduce-motion *::before,body.reduce
 }
 
 
+/* This is distinct from the short-lived Undo notice. A persistent save
+   conflict or update must leave space for Edit and its toolbar. */
+#dashboard-messages {
+  display:flex;flex-direction:column;align-items:center;position:fixed;top:10px;left:50%;transform:translateX(-50%);
+  z-index:190;gap:6px;max-height:35dvh;overflow-y:auto;scrollbar-width:thin;width:max-content;
+  max-width:min(720px,calc(100vw - 158px));text-align:center
+}
+#dashboard-messages :is(#save-status,#update-ready) {
+  background:var(--glass-panel);backdrop-filter:var(--glass-filter);max-width:100%;
+}
+body:has(.fullscreen,.panel-open) #dashboard-messages {visibility:hidden}
+@media(max-width:619px) {
+  #dashboard-messages {left:66px;transform:none;max-width:calc(100vw - 78px)}
+  #dashboard-messages #save-status:not([hidden]) {padding:7px 10px;gap:4px;font-size:.84rem}
+}
 #save-status:not([hidden]) {
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:fixed;right:16px;bottom:16px;
-  max-width:min(440px,calc(100vw - 32px));padding:12px 14px;z-index:12000;
-  background:#162134;color:#fff;box-shadow:0 10px 40px #0006;border:1px solid #d0e3ff4f;
-  border-radius:16px;font-size:.9rem;line-height:1.4;
+  display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:8px;
+  padding:10px 14px;color:white;border:1px solid #d0e3ff4f;
+  border-radius:22px;font-size:.9rem;line-height:1.4;
 }
 #save-status.unsaved {border-color:#f6bd81}
 #save-status.unsaved span {width:100%;margin-bottom:4px}
@@ -301,7 +315,7 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 #info-section:not([hidden]) {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;font-size:.9rem;color:#ffffffca}
 #info-section a,.dashboard-guide a {color:#deebff;text-underline-offset:4px}
 #update-ready:not([hidden]) {
-  position:fixed;z-index:12001;display:flex;align-items:center;gap:12px;bottom:20px;left:16px;background:#15233b;
+  display:flex;align-items:center;justify-content:center;gap:12px;color:white;
   padding:8px 9px 8px 16px;border:var(--line);border-radius:28px;box-shadow:0 12px 28px #0004;font-size:.92rem
 }
 #update-ready button {border:0;padding:8px 14px;background:#ecf4ff;color:#111725;border-radius:22px;cursor:pointer;font:inherit}
@@ -311,6 +325,10 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 .dashboard-guide h4 {margin:24px 0 12px;font-size:1.1rem}
 .dashboard-guide dl > div {display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff17;padding:13px 0;gap:10px}
 .dashboard-guide dd {white-space:nowrap;color:#d5e2f7}
+@media(max-width:480px) {
+  .dashboard-guide dl > div {align-items:flex-start;flex-direction:column}
+  .dashboard-guide dd {white-space:normal;margin:0;line-height:1.9}
+}
 .dashboard-guide kbd {background:#ffffff12;border:var(--line);border-bottom-width:2px;padding:.15em .5em;border-radius:6px}
 .legal-links {display:flex;gap:16px;flex-wrap:wrap;padding:12px 0}
 .dashboard-guide small {color:#c3d0e6}
@@ -367,7 +385,7 @@ body.one-button-mode .dark-logo-tile .app-mark.mark-with-label {color:#fff}
 [data-brand="google calendar"] .app-mark.mark-with-label {font-size:calc(var(--tile-size,100cqw)*.116)}
 body.one-button-mode #app-suggestions .app-mark {width:80%;color:#fff;max-height:92%}
 #app-suggestions .app-mark img {max-height:36cqw}
-#app-suggestions :is([data-brand=github],[data-brand=instagram],[data-brand=chatgpt],[data-brand=steam]) img {filter:brightness(0) invert(1)}
+#app-suggestions :is([data-brand=github],[data-brand=instagram],[data-brand=chatgpt]) img {filter:brightness(0) invert(1)}
 #app-suggestions [data-brand=netflix] img {filter:brightness(1.23) saturate(1.2)}
 #app-suggestions [data-brand=discord] img {filter:brightness(1.35)}
 body.one-button-mode #app-suggestions .mark-with-label {font-size:11cqw;gap:5cqw}
@@ -396,11 +414,7 @@ body.one-button-mode .app-mark img {object-fit:contain}
 }
 
 
-#save-status.temporary:not([hidden]) {
-  position:relative;top:auto;right:auto;bottom:auto;max-width:none;
-  width:100%;border:0;border-radius:0;background:#493414;color:#fff0cb;
-  padding:9px var(--edge);justify-content:center;gap:10px 20px;z-index:20
-}
+#dashboard-messages #save-status.temporary:not([hidden]) {background:#493414e0;color:#fff0cb}
 #save-status.temporary.unsaved span {width:auto;margin:0}
 
 #restore-backup {width:min(480px,94vw)}

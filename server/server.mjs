@@ -4,6 +4,7 @@ import {gzipSync,brotliCompressSync,constants} from 'node:zlib';
 import {createHash,randomBytes} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {extname,resolve} from 'node:path';
+import {googleSessions} from './google.mjs';
 import {createGate,createVerifier,reply} from './session.mjs';
 import {createMetrics} from './metrics.mjs';
 import {createMedia} from './media.mjs';
@@ -66,6 +67,7 @@ function sendFile(files,req,res,url) {
 export function makeServer(config,folder,{metrics=createMetrics(config),media=createMedia(config)}={}) {
   const files=snapshot(folder,config);
   const gate=createGate(config);
+  const google=googleSessions(config,gate.secure);
   return createServer({requestTimeout:15000,headersTimeout:10000},async (req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
@@ -79,6 +81,7 @@ export function makeServer(config,folder,{metrics=createMetrics(config),media=cr
       if (!path.startsWith('/api/')) return sendFile(files,req,res,url);
       res.setHeader('Cache-Control','private, no-store');
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      if (path.startsWith('/api/google/')) return await google(req,res,path);
       if (!await gate.authorize(req,res,path)) return;
       if (req.method==='GET' && path==='/api/dashboard') return reply(res,200,await metrics());
       const service=path.match(/^\/api\/media\/(streams|recent|queue|requests)$/);

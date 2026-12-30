@@ -114,7 +114,7 @@ test('the previous dashboard can upgrade in place and transfer its JSON to a fre
       if (backup) {
         const clean=await open();
         await clean.locator(ready).waitFor();
-        assert.equal(await clean.locator(notes).first().innerText(),'');
+        assert.equal(await clean.locator(notes).count(),0);
         await clean.locator('#settings-icon').click();
         await clean.locator('[data-settings-target=settings-backup-section]').click();
         await clean.locator('#import-settings-input').setInputFiles({
@@ -128,4 +128,98 @@ test('the previous dashboard can upgrade in place and transfer its JSON to a fre
       assert.deepEqual(errors,[]);
     });
   }
+});
+
+// Exercise the immediately preceding public release as well as the original
+// launcher above. The older service worker should update an already open page
+// without dropping per-page data, saved placements or the local layout library.
+const previousGrid='afbabb456511a6d2afaac525a65e7818264aef88';
+function readPreviousGrid() {
+  const {unzipSync}=require('fflate');
+  const snapshot=execFileSync('git',['archive','--format=zip',previousGrid,
+    'index.html','script.min.js','style.min.css','sw.js','manifest.webmanifest','fav.png','chunks','privacy','terms','assets'],
+    {cwd:root,windowsHide:true,maxBuffer:24*1024*1024});
+  return Object.fromEntries(Object.entries(unzipSync(snapshot))
+    .filter(([name])=>!name.endsWith('/')).map(([name,bytes])=>[name,Buffer.from(bytes)]));
+}
+test('the deployed grid upgrades an open tab with a custom page, edits and saved layout intact',{timeout:120000},async t=>{
+  let serve=serveSite(readPreviousGrid());
+  const server=http.createServer((req,res)=>serve(req,res));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({channel:'chrome'});
+  t.after(()=>browser.close());
+  const ctx=await browser.newContext({viewport:{width:1700,height:1000},reducedMotion:'reduce'});
+  await ctx.route(url=>url.origin!==origin,route=>route.abort());
+  const errors=[];
+  ctx.on('weberror',error=>errors.push(error.error().message));
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(12500);
+  const click=sel=>p.locator(sel).first().click();
+  const saved=()=>p.evaluate(()=>JSON.parse(localStorage.dashboard_workspace_v1));
+  await p.goto(origin+'/');
+  await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await p.locator(ready).waitFor();
+  assert.match(await p.locator('meta[name=dashboard-version]').getAttribute('content'),/dashboard-x-v59-/);
+  await p.locator(notes).fill(note);
+  await p.locator(notes).blur();
+  await p.locator('.one-button-todo-input').fill(task);
+  await p.keyboard.press('Enter');
+  await click(edit);
+  await p.locator('.card-more').first().waitFor();
+  await p.locator('.apps-item').first().focus();
+  await p.keyboard.press('Alt+ArrowLeft');
+  await click('#layout-save');
+  await p.locator('dialog[aria-label="Save page layout"] input').fill('Saved before update');
+  await click('dialog[aria-label="Save page layout"] .primary');
+  await click(edit);
+  if (await p.locator('#page-new').isHidden()) await click('#dock-toggle');
+  await click('#page-new');
+  await p.locator('#page-create input').fill('Personal');
+  await p.locator('#page-create select').selectOption('copy');
+  await click('#page-create .primary');
+  await p.waitForFunction(()=>document.querySelector('#page-tabs [aria-current]')?.textContent==='Personal');
+  const before=await saved();
+  assert.equal(before.pages.length,2);
+  assert.ok(Object.keys(before.views.home.desktop).length>=7);
+  assert.equal(before.layouts[0].name,'Saved before update');
+  const checkHome=async()=>{
+    await p.locator(ready).waitFor();
+    await p.waitForFunction(()=>document.title==='Dashboard X'&&!document.body.classList.contains('changing-page'));
+    assert.equal(await p.locator(notes+':visible').innerText(),note);
+    assert.equal(await p.locator('.one-button-todo-text:visible').innerText(),task);
+    assert.equal(await p.locator('a.apps-item:visible').count(),5);
+    assert.equal(await p.locator('#save-status').isVisible(),false);
+    const now=await saved();
+    assert.deepEqual(now.pages,before.pages);
+    assert.deepEqual(now.assigned,before.assigned);
+    assert.deepEqual(now.layouts,before.layouts);
+    assert.deepEqual(now.views.home.desktop,before.views.home.desktop);
+  };
+  serve=serveSite(current);
+  await p.evaluate(async()=>await (await navigator.serviceWorker.ready).update());
+  await p.locator('meta[name=dashboard-version][content="'+expected+'"]').waitFor({state:'attached',timeout:30000});
+  await p.locator(ready).waitFor();
+  assert.equal(await p.title(),'Personal · Dashboard X');
+  assert.equal(await p.locator('#dock-toggle,#corner-menu,#page-tabs').count(),0);
+  assert.equal(await p.locator('a.apps-item:visible').count(),5);
+  await click('#page-previous');
+  await checkHome();
+  for (const [width,height] of [[1100,610],[740,710],[390,844],[1700,1000]]) {
+    await p.setViewportSize({width,height});
+    await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    assert.equal(await p.evaluate(()=>document.scrollingElement.scrollHeight>innerHeight),false);
+    assert.deepEqual((await saved()).views.home.desktop,before.views.home.desktop);
+  }
+  await checkHome();
+  await ctx.setOffline(true);
+  await p.reload();
+  await checkHome();
+  await click(edit);
+  await click('#manage-pages');
+  await click('#page-manager [data-tab=layouts]');
+  assert.equal(await p.locator('.saved-layout strong').innerText(),'Saved before update');
+  assert.deepEqual(errors,[]);
+  await ctx.close();
 });

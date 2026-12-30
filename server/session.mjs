@@ -28,7 +28,7 @@ export function reply(res,status,data,headers={}) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store',...headers});
   res.end(JSON.stringify(data));
 }
-async function readBody(req) {
+export async function readBody(req) {
   let data='';
   req.setEncoding('utf8');
   for await (const chunk of req) {

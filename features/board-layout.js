@@ -20,14 +20,17 @@ export function gridWidth() {
 export function gridFor(width,view={},multiple=false,gutter=0) {
   const slice=width<600?'phone':width<1060?'tablet':'desktop';
   const cols=columnCount[slice];
-  const edge=slice==='phone'?14:Math.round(clamp(width*.017,16,46));
+  // A 320px phone fits three 94px tap targets plus two 6px gaps.
+  const edge=slice==='phone'?(width<340?12:14):Math.round(clamp(width*.017,16,46));
   const gap=clamp(Number.isFinite(view.gap)?view.gap:Math.round(width*.009),6,slice==='phone'?16:28);
   // Navigation occupies side gutters on multi-page dashboards. Keep the
   // same number of columns and vertical origin when opening the editor.
   const left=multiple?Math.max(edge,width<=800?31:50):edge;
   // A classic scrollbar sits outside the fixed right-hand arrow. Keep
   // the same width class, but stop the grid before that reserved space.
-  const dx=(width-left*2+gap-(multiple?clamp(gutter,0,32):0))/cols;
+  // Hidden frames and minimised windows may briefly report a zero width.
+  // Keep all conversions finite until the next real size arrives.
+  const dx=Math.max(gap+1,width-left*2+gap-(multiple?clamp(gutter,0,32):0))/cols;
   const dy=clamp(Math.round(dx),24,34);
   return {width,cols,edge,left,gap,dx,dy,slice};
 }
@@ -39,8 +42,8 @@ function units(px,pitch,gap) { return Math.ceil((px+gap)/pitch-.001); }
 export function minimum(type,{cols,dx,dy,gap}) {
   const [w,h]=({countdown:[228,211],alarm:[228,208],timer:[216,192],calculator:[227,294],
     search:[244,51],time:[194,86],date:[150,72],weather:[145,60],app:[94,82],
-    analog:[104,104],text:[104,80],image:[96,88],todo:[218,164],notes:[192,142],
-    calendar:[254,276],ai:[264,240],agenda:[198,166],world:[157,102],counter:[132,108],
+    analog:[104,104],text:[104,80],image:[96,88],todo:[225,164],notes:[222,142],
+    calendar:[260,294],ai:[270,240],agenda:[198,166],world:[157,102],counter:[132,108],
     habit:[185,140],progress:[166,113],links:[188,126],converter:[218,190],focus:[197,152],
     countdate:[164,122],'page-link':[96,80],'page-previous':[94,76],'page-next':[94,76],
     'calendar-launcher':[94,76],'ai-launcher':[94,76],storage:[196,151],'top-processes':[204,167],
@@ -135,12 +138,15 @@ export function displace(base,changes,policy='push') {
 
 // Shared by the inline, first-visit links and the full editor. It is
 // important that a link under the pointer never moves during startup.
+export function startInset(free,available,keepClear=0) {
+  return Math.round(clamp(free*.34,0,Math.min(195,available*.26,free-keepClear)));
+}
 export function launcherRows(g,columns=5,focus=true) {
   const {cols,dx,dy,gap,slice}=g;
   const phone=slice==='phone';
   const timeHeight=units(!phone && dx>=28?107:100,dy,gap);
-  const searchHeight=focus && !phone ? Math.ceil((51+gap)/dy*4)/4 : units(51,dy,gap);
-  const limit=phone?3:clamp(columns,2,10);
+  const searchHeight=focus ? Math.ceil((51+gap)/dy*4)/4 : units(51,dy,gap);
+  const limit=clamp(columns,2,phone?3:10);
   const count=Math.min(limit,Math.max(1,Math.floor(cols/units(phone?94:98,dx,gap))));
   // Half-column widths keep five shortcuts close to 184×140 on a
   // 1920px start page. Large monitors shouldn't round up a whole row.
@@ -243,7 +249,11 @@ export function starter(items,g,preset='focus',columns=5) {
     const apps=items.filter(item=>item.type==='app');
     if (apps.length) {
       if (y) y+=offset;
-      apps.forEach((item,i)=>place(item,start+(i%count)*w,y+Math.floor(i/count)*h,w,h));
+      apps.forEach((item,i)=>{
+        const n=Math.min(count,apps.length-Math.floor(i/count)*count);
+        const x=focus?(cols-w*n)/2:start;
+        place(item,x+(i%count)*w,y+Math.floor(i/count)*h,w,h);
+      });
       y=round(y+h*Math.ceil(apps.length/count));
     }
     const ordinary=[phone?weather:null,take('todo'),take('notes')].filter(Boolean);
@@ -269,8 +279,56 @@ export function starter(items,g,preset='focus',columns=5) {
   return boxes;
 }
 
+// A design is a set of flexible rows until the user edits a given width.
+// Split at real widget minimums and share any remaining space by weight.
+function compose(items,g,view) {
+  const pending=new Map(items.map(item=>[item.id,item]));
+  const map=Object.create(null),lines=[];
+  for (const row of view.rows) {
+    const limit=Math.min(g.cols,(row.w+g.gap)/g.dx);
+    let line;
+    for (const [i,id] of row.cards.entries()) {
+      const item=pending.get(id);
+      if (!item) continue;
+      pending.delete(id);
+      const min=minimum(item.type,g);
+      if (!line || min.w+line.used>limit+.001) {
+        line={entries:[],used:0,total:0,min:0,goal:(row.h+g.gap)/g.dy,limit};
+        lines.push(line);
+      }
+      const weight=row.weights?.[i]||1;
+      line.entries.push({id,weight,min,type:item.type});
+      line.total+=weight;
+      line.used+=min.w;
+      line.min=Math.max(line.min,min.h);
+      line.goal=Math.max(line.goal,min.h);
+    }
+  }
+  const minimumRows=lines.reduce((sum,l)=>sum+l.min,0);
+  const extra=lines.reduce((sum,l)=>sum+l.goal-l.min,0);
+  const ratio=extra && g.room?clamp((g.room-minimumRows-.02)/extra,0,1):1;
+  let y=0;
+  for (const line of lines) {
+    const apps=line.entries.every(e=>e.type==='app');
+    const width=Math.max(line.used,apps?Math.min(line.limit,line.entries.length*(196+g.gap)/g.dx):line.limit);
+    let x=(g.cols-width)/2;
+    const h=round(line.min+(line.goal-line.min)*ratio);
+    for (const {id,weight,min} of line.entries) {
+      const w=min.w+(width-line.used)*weight/line.total;
+      map[id]={x:round(x),y,w:round(x+w)-round(x),h};
+      x+=w;
+    }
+    y=round(y+h);
+  }
+  for (const {id,type} of pending.values()) {
+    map[id]=vacant(constrain({x:0,y,...sizeFor(type,g)},g,type),map,g.cols);
+  }
+  return map;
+}
+
 export function arrange(items,g,view) {
   const map=view[g.slice];
+  if (!map && view.rows?.length) return compose(items,g,view);
   if (!map) return starter(items,g,view.preset,view.columns||5);
   const output=Object.create(null);
   const ordered=[...items].sort((a,b)=>Number(!!map[b.id]?.locked)-Number(!!map[a.id]?.locked));

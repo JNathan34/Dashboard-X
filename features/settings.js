@@ -47,24 +47,36 @@ export function createSettings(runtime) {
     }
 
     document.getElementById('import-designs-btn').onclick = () => runtime.importDesignsInput.click();
-    const scene=document.getElementById('page-scene');
-    function chooseScene(value) {
-      scene.value=value;
-      scene.dispatchEvent(new Event('change'));
+    const space=runtime.OneButtonEditor.launcher.workspace;
+    const pageScope=document.getElementById('scene-page');
+    const sharedScope=document.getElementById('scene-shared');
+    let thisPage=!!space.view.scene;
+    function setScope(page) {
+      thisPage=page;
+      pageScope.setAttribute('aria-pressed',String(page));
+      sharedScope.setAttribute('aria-pressed',String(!page));
     }
-    document.getElementById('share-wallpaper').onclick=()=>chooseScene('');
-    new MutationObserver(runtime.syncThemeSelection).observe(document.body,{attributes:true,attributeFilter:['data-board-scene']});
+    pageScope.onclick=()=>setScope(true);
+    sharedScope.onclick=()=>setScope(false);
+    document.getElementById('scene-clear').onclick=document.getElementById('share-wallpaper').onclick=()=>{
+      space.setScene('');
+      setScope(false);
+    };
+    setScope(thisPage);
+    new MutationObserver(()=>{
+      setScope(!!space.view.scene);
+      runtime.syncThemeSelection();
+    }).observe(document.body,{attributes:true,attributeFilter:['data-board-scene']});
     async function chooseWallpaper(bg,style={}) {
-      if (scene.value) {
-        const name=bg.match(/^\.\/assets\/([a-z-]+)\.webp$/)?.[1];
-        if (name && [...scene.options].some(option=>option.value===name)) {
-          chooseScene(name);
-          if (Object.keys(style).length) runtime.updateSettingsBatch(style);
-          return;
-        }
-        if (!await confirmAction('Use a shared wallpaper?', 'This will replace the wallpaper on this page and all other pages using the shared wallpaper.', 'Use shared wallpaper')) return;
-        chooseScene('');
+      if (thisPage && space.data.pages.length>1 && bg!=='shuffle') {
+        const key=bg.match(/^\.\/assets\/([a-z-]+)\.webp$/)?.[1]||'online-'+online.indexOf(bg);
+        space.setScene(key);
+        if (Object.keys(style).length) runtime.updateSettingsBatch(style);
+        return;
       }
+      if (thisPage && bg==='shuffle' && !await confirmAction('Shuffle shared wallpapers?', 'Shuffle changes the background each time a shared page opens.', 'Use shared wallpaper')) return;
+      if (space.view.scene) space.setScene('');
+      setScope(false);
       runtime.updateSettingsBatch({bgMode:bg==='shuffle'?'shuffle':'static',background:bg,...style});
     }
     const themes = [
@@ -196,7 +208,7 @@ export function createSettings(runtime) {
       const group=starter.querySelector('.button-group');
       const editor=runtime.OneButtonEditor;
       const choices={time:'Clock',search:'Search',weather:'Weather',todo:'To-do',notes:'Notes'};
-      const missing=Object.keys(choices).filter(type=>!editor.getWidgetsByType(type).length);
+      const missing=Object.keys(choices).filter(type=>!editor.getWidgetsByType(type).some(el=>editor.launcher.workspace.owns(el.dataset.id)));
       starter.hidden=!missing.length;
       group.replaceChildren();
       const offer=(title,types)=>{
@@ -206,8 +218,7 @@ export function createSettings(runtime) {
         button.textContent=title;
         button.onclick=()=>{
           closeSettings();
-          editor.launcher.showHome();
-          for (const type of types) if (!editor.getWidgetsByType(type).length) editor.addUtilityWidget(type);
+          for (const type of types) if (!editor.getWidgetsByType(type).some(el=>editor.launcher.workspace.owns(el.dataset.id))) editor.addUtilityWidget(type);
           notify('Added '+new Intl.ListFormat('en-GB').format(types.map(type=>choices[type])));
         };
         group.append(button);
@@ -334,6 +345,9 @@ export function createSettings(runtime) {
         </div>
 
         <div class="preference-list">
+          <label id="cloud-session-choice" hidden><span>Stay signed in for 30 days<small>Only on this browser. You can sign out at any time.</small></span>
+            <input type="checkbox" id="cloud-remember" checked>
+          </label>
           <label><span>Google Calendar<small>Show read-only events in Calendar and Agenda.</small></span>
             <input type="checkbox" id="cloud-calendar-enabled" disabled>
           </label>
@@ -362,6 +376,7 @@ export function createSettings(runtime) {
             <img src="./assets/google-icon.svg" alt="" width="18" height="18">
             <span>Sign in with Google</span>
         </button>
+        <button type="button" id="cloud-extend-btn" class="settings-btn" hidden>Stay signed in for 30 days</button>
         <button type="button" id="cloud-switch-btn" class="settings-btn" hidden>Switch Google account</button>
         <button type="button" id="cloud-forget-btn" class="settings-btn" hidden>Forget this account on this device</button>
         <style>
@@ -378,6 +393,12 @@ export function createSettings(runtime) {
       runtime.CloudManager.uploadProgressEl = document.getElementById('cloud-upload-progress');
 
       runtime.CloudManager.forgetBtn = document.getElementById('cloud-forget-btn');
+      runtime.CloudManager.rememberToggle=document.getElementById('cloud-remember');
+      runtime.CloudManager.extendBtn=document.getElementById('cloud-extend-btn');
+      runtime.CloudManager.extendBtn.onclick=()=>{
+        runtime.CloudManager.rememberToggle.checked=true;
+        runtime.CloudManager.handleAuthClick('extend');
+      };
       runtime.CloudManager.calendarToggle=document.getElementById('cloud-calendar-enabled');
       runtime.CloudManager.calendarToggle.onchange=event=>runtime.CloudManager.setCalendarEnabled(event.target.checked);
       runtime.CloudManager.permissionsEl=document.getElementById('cloud-permissions');
@@ -407,7 +428,7 @@ export function createSettings(runtime) {
       'icon-label-visibility-select':'iconLabelVisibility', 'icon-label-size-slider':'iconLabelSize',
       'icon-label-bubble-toggle':'iconLabelBubble', 'icon-label-color-input':'iconLabelColor',
       'panel-style':'panelStyle', 'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
-      'web-suggestions':'webSuggestions', 'reduce-motion':'reduceMotion', 'brand-tiles':'brandTiles', 'home-app-rows':'homeAppRows','open-new-tab':'openNewTab',
+      'web-suggestions':'webSuggestions', 'reduce-motion':'reduceMotion', 'brand-tiles':'brandTiles', 'open-new-tab':'openNewTab',
     };
     for (const [id,key] of Object.entries(preferenceFields)) {
       const input = document.getElementById(id);
@@ -557,6 +578,7 @@ export function createSettings(runtime) {
           section.dataset.connected='pending';
           runtime.CloudManager.ensureLoaded().then(manager => {
             manager.init();
+            manager.checkRemember();
             section.dataset.connected='true';
           }).catch(() => {
             delete section.dataset.connected;
@@ -607,9 +629,7 @@ export function createSettings(runtime) {
   function getDesignModeBadge(design) {
     const workspace=design.data?.workspace;
     if (workspace?.pages?.length>1) return {text:workspace.pages.length+' pages',className:'design-badge--advanced'};
-    if (workspace?.views?.home?.mode==='grid') return {text:'Grid',className:'design-badge--advanced'};
-    const auto = design.data?.settings?.homeLayout === 'auto' || design.data?.responsiveLayout;
-    return {text:auto ? 'Automatic' : 'Freeform',className:'design-badge--advanced'};
+    return {text:workspace?.views?.home?.simple?'Simple apps':'Grid',className:'design-badge--advanced'};
   }
 
   function buildDesignPreviewDataUrl(design) {

@@ -27,6 +27,21 @@ export function connections(runtime) {
   let tab={};
   try {tab=JSON.parse(sessionStorage.getItem(tabKey))||{};} catch {}
   if (typeof tab!=='object'||Array.isArray(tab)) tab={};
+  // Older builds offered several fixed Chat Completions endpoints.
+  // Preserve an active one as Custom only at the exact same destination.
+  const former={
+    openrouter:'https://openrouter.ai/api/v1',groq:'https://api.groq.com/openai/v1',
+    deepseek:'https://api.deepseek.com',mistral:'https://api.mistral.ai/v1',
+    xai:'https://api.x.ai/v1',ollama:'http://localhost:11434/v1'
+  };
+  if (Object.hasOwn(former,config.active) && !profiles.custom) {
+    const id=config.active,tag=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const previous=profiles[id]||{};
+    profiles.custom={...previous,api:'chat',base:former[id],tag,model:previous.model||(id==='openrouter'?'openrouter/auto':'')};
+    if (tab[id]) {tab['custom-'+tag]=tab[id];delete tab[id];}
+    delete profiles[id];
+    active='custom';
+  }
   function entry(id=active) {
     if (!valid(profiles[id])) profiles[id]={};
     return profiles[id];
@@ -138,6 +153,7 @@ export function connections(runtime) {
     setModels(models) {choices.set(read().scope,models);update();},
     refresh:update
   };
-  update(false);
+  if (active==='custom' && config.active!=='custom') save();
+  else update(false);
   return instance;
 }

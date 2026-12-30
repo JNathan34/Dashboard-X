@@ -1,7 +1,7 @@
 // Pages serves the start page statically. Only the private API is forwarded.
 // A deployment without both production bindings has no upstream or session.
 const reads=/^\/api\/(?:session|dashboard|media\/(?:streams|recent|queue|requests)|(?:plex|tmdb)-art)$/;
-const writes=/^\/api\/(?:session(?:\/logout)?|media-request\/\d+\/(?:approve|decline))$/;
+const writes=/^\/api\/(?:google\/(?:config|exchange|renew|logout)|session(?:\/logout)?|media-request\/\d+\/(?:approve|decline))$/;
 const cookie='__Host-dashboard';
 const defaults={
   'Cache-Control':'private, no-store',
@@ -34,13 +34,20 @@ export async function forwardAPI(request,env,send=fetch) {
   const headers=new Headers({Accept:'application/json'});
   // Other cookies, custom headers and user-supplied destinations stay here.
   const token=request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-dashboard=([a-f0-9]{64})(?:;|$)/)?.[1];
-  if (token) headers.set('Cookie',cookie+'='+token);
+  const google=url.pathname.startsWith('/api/google/');
+  if (google) {
+    if (request.headers.get('x-requested-with')!=='XmlHttpRequest') return unavailable(403);
+    headers.set('X-Requested-With','XmlHttpRequest');
+    const receipt=request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-dx-google=([a-zA-Z0-9_-]{55,3600})(?:;|$)/)?.[1];
+    if (receipt) headers.set('Cookie','__Host-dx-google='+receipt);
+  } else if (token) headers.set('Cookie',cookie+'='+token);
   if (post) {
     if (source!==url.origin || request.headers.get('x-dashboard-action')!=='1' ||
         request.headers.get('content-type')?.split(';')[0]!=='application/json') return unavailable(403);
     if (Number(request.headers.get('content-length'))>4096) return unavailable(413);
     headers.set('Content-Type','application/json');
-    headers.set('Origin',upstream);
+    // Only the validated production origin can select its Google client.
+    headers.set('Origin',google?url.origin:upstream);
     headers.set('X-Dashboard-Action','1');
   }
   const path=url.pathname;
@@ -60,6 +67,9 @@ export async function forwardAPI(request,env,send=fetch) {
     const output=new Headers({...defaults,'Content-Type':mime});
     const value=response.headers.get('set-cookie');
     if (post && path.startsWith('/api/session') && /^__Host-dashboard=(?:[a-f0-9]{64})?; Secure; HttpOnly; Path=\/; SameSite=Strict(?:; Max-Age=\d+)?$/.test(value)) {
+      output.set('Set-Cookie',value);
+    }
+    if (google && /^__Host-dx-google=[A-Za-z0-9_-]{0,3600}; Secure; HttpOnly; Path=\/; SameSite=Strict; Max-Age=\d{1,7}$/.test(value)) {
       output.set('Set-Cookie',value);
     }
     if (response.status===429) output.set('Retry-After','60');

@@ -1,6 +1,6 @@
 import {localIcon} from './local-icon.js';
 import {defaultApps} from './first-apps.js';
-import {gridFor,launcherRows,pixels} from './board-layout.js';
+import {gridFor,launcherRows,pixels,startInset} from './board-layout.js';
 
 // Compiled inline at the app list. Expose native shortcuts before waiting
 // for an external stylesheet, script, image or web font, even on day one.
@@ -10,12 +10,22 @@ function launch() {
   const read=key=>localStorage.getItem('dashboard_'+key);
   let tiles,items;
   if (!localStorage.length && !params.get('page')) {
+    if (innerHeight<=440 || (innerWidth>=600 && innerWidth<620)) return;
     const grid=gridFor(innerWidth);
     const {timeHeight,searchHeight,offset,count,start,w,h}=launcherRows(grid);
+    const phone=grid.slice==='phone';
+    const top=phone?66:grid.edge;
+    const available=innerHeight-top-(innerHeight<480?16:phone?70:84);
+    const bottom=timeHeight+searchHeight+offset+Math.ceil(defaultApps.length/count)*h;
+    const free=available-bottom*grid.dy+grid.gap;
+    const clear=(phone?106:125)-(innerHeight<480?16:phone?70:84);
+    if (free<clear) return;
+    grid.edge=top+startInset(free,available,clear);
     const logos=['youtube-icon','facebook','amazon','ebay','google-gmail'];
     tiles=defaultApps.map(({id},i)=>{
       const y=timeHeight+searchHeight+offset+Math.floor(i/count)*h;
-      const box=pixels({x:start+(i%count)*w,y,w,h},grid);
+      const n=Math.min(count,defaultApps.length-Math.floor(i/count)*count);
+      const box=pixels({x:start+(count-n)*w/2+(i%count)*w,y,w,h},grid);
       return [id,box.x,box.y,box.w,box.h,logos[i]];
     });
     items=defaultApps;
@@ -24,9 +34,11 @@ function launch() {
     if (!raw || raw.length>24000) return;
     const hint=JSON.parse(raw);
     const page=params.get('page') || (hint.start==='last'?read('last_page')||'home':hint.start);
-    if (hint.width!==innerWidth || hint.stamp!==read('local_last_modified') ||
+    if (hint.stamp!==read('local_last_modified') ||
         hint.build!==document.querySelector('meta[name="dashboard-version"]').content) return;
-    const selected=hint.page===page?hint:hint.other?.page===page?hint.other:null;
+    const screen=[hint,...(hint.displays||[])].find(item=>item.width===innerWidth && item.height===innerHeight);
+    if (!screen) return;
+    const selected=screen.page===page?screen:screen.other?.page===page?screen.other:null;
     if (selected?.scene) document.body.dataset.boardScene=selected.scene;
     tiles=selected?.tiles;
     if (!tiles?.length) return;
@@ -37,7 +49,7 @@ function launch() {
   const fragment=document.createDocumentFragment();
   for (const [id,x,y,w,h,icon,same,hidden,scale] of tiles) {
     const app=apps.get(id);
-    if (!app || ![x,y,w,h].every(n=>Number.isFinite(n)&&n>=0) || x+w>innerWidth+1) return;
+    if (!app || ![x,y,w,h].every(n=>Number.isFinite(n)&&n>=0) || x+w>innerWidth+1 || y+h>innerHeight+1) return;
     // Never trust a URL or markup from a placement hint.
     if (!/^https?:\/\//i.test(app.url)) continue;
     const url=new URL(app.url);

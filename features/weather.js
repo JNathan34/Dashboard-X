@@ -1,7 +1,7 @@
 import {localStorage,writeTransaction} from './storage.js';
 import { pinnedCity, chooseLocation } from './location.js';
 import { readWeatherCache, writeWeatherCache, clearWeatherCache } from './browser-cache.js';
-import { notify } from './dialogs.js';
+import { notify,revealForecast,dismissDialog } from './dialogs.js';
 
 const refreshAfter = 15*60*1000;
 const modeKey = 'dashboard_weather_mode';
@@ -266,8 +266,8 @@ export function createWeather(editor,getTimeFormat) {
     widgets().forEach(renderWidget);
     if (panel?.open) renderPanel();
   }
-  function choose() {
-    chooseLocation({
+  function choose(source) {
+    chooseLocation({source,
       current:!!(cached || locationEnabled()),
       select:city=>{
         if (city==='off') {
@@ -287,7 +287,7 @@ export function createWeather(editor,getTimeFormat) {
     });
   }
   function open(el) {
-    if (!cached) return choose();
+    if (!cached) return choose(el);
     panelWidget=el;
     if (!panel) {
       panel=document.createElement('dialog');
@@ -301,12 +301,12 @@ export function createWeather(editor,getTimeFormat) {
       <button id="change-location" type="button"><i class="uil uil-location-point"></i> Change location</button>
       <div id="weather-details-content"></div>`;
       document.body.append(panel);
-      panel.querySelector('#change-location').onclick=()=>{panel.close();choose();};
+      panel.querySelector('#change-location').onclick=()=>dismissDialog(panel,()=>choose(panelWidget));
       panel.querySelector('#refresh-weather').onclick=()=>refresh(true);
     }
     renderPanel();
     panel.scrollTop=0;
-    panel.showModal();
+    revealForecast(panel,el);
   }
 
 

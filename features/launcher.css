@@ -26,7 +26,7 @@ body.one-button-mode::before {
 body.one-button-mode :focus-visible:not(.searchbox) {outline: 2px solid #fff; outline-offset:3px}
 body.one-button-mode button { -webkit-tap-highlight-color:transparent; }
 body.one-button-mode button:disabled { cursor:default; opacity:.5 }
-.launcher-header,.launcher-header nav,.launcher-actions,.shelf-heading,.dialog-heading,.dialog-actions,.edit-dock {
+.launcher-header,.launcher-actions,.shelf-heading,.dialog-heading,.dialog-actions,.edit-dock {
   display:flex; align-items:center;
 }
 .launcher-header {
@@ -36,8 +36,7 @@ body.one-button-mode button:disabled { cursor:default; opacity:.5 }
   position:relative;
   gap:16px;
 }
-.launcher-header nav { gap:6px }
-.dashboard-mark { margin-right:22px }
+
 .launcher-actions { gap:12px }
 .launcher-header button,.shelf-heading button,.dashboard-dialog button,.edit-dock select,#dashboard-notice button {
   display:inline-flex; justify-content:center; align-items:center; gap:8px;
@@ -45,9 +44,9 @@ body.one-button-mode button:disabled { cursor:default; opacity:.5 }
   font:inherit; font-weight:550; cursor:pointer; padding:0 20px; height:44px;
   transition:background .17s,color .17s,transform .17s;
 }
-.launcher-header nav button { font-size:1.06rem; letter-spacing:-.02em; text-shadow:0 1px 5px #0006 }
+
 .launcher-header button:hover,.shelf-heading button:hover,.dashboard-dialog button:hover { background:#ffffff20 }
-.launcher-header nav button[aria-current],.dashboard-dialog .primary,body.one-button-edit .launcher-actions #single-button-edit-btn {
+.dashboard-dialog .primary,body.one-button-edit .launcher-actions #single-button-edit-btn {
   background:#f9fbff; color:#131724; text-shadow:none;
 }
 body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic),
@@ -73,54 +72,17 @@ body.one-button-mode.one-button-edit .edit-dock #single-button-delete-btn.active
 .edit-dock {display:none}
 .one-button-edit .edit-dock { display:flex; gap:8px; justify-content:center; width:100% }
 .edit-dock option {background:var(--panel)}
-body.one-button-mode:not(.one-button-edit) .edit-dock,body.flow-layout.one-button-edit::after { display:none }
+body.one-button-mode:not(.one-button-edit) .edit-dock{ display:none }
 
-/* The freeform canvas sits below navigation and retains its own coordinate space. */
 .shelf-heading,.add-shortcut,#app-filter {display:none}
-body.flow-layout #container,body.flow-layout #apps,body.flow-layout #apps-loop {
-  min-height:0; overflow:visible; width:100%;
-}
-body.flow-layout #container {padding:0 var(--edge) 64px}
-body.flow-layout #apps {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap);
-  align-items:start;
-}
-body.flow-layout #info-section { position:relative; inset:auto; transform:none; padding:16px; width:100% }
-body.flow-layout #apps .one-button-widget:not(.fullscreen) {
-  position:relative; inset:auto!important; width:100%!important; min-width:0;
-  height:var(--card-height,218px)!important; min-height:0; margin:0; border-radius:21px;
-  transition:border-color .18s,box-shadow .18s; touch-action:pan-y;
-}
-body.flow-layout #apps .one-button-widget.wide-widget:not(.fullscreen) {grid-column:span 2}
-body.flow-layout #apps :is(#time-widget,#search) {grid-column:1/-1; justify-self:start}
-body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {
-  padding-top:clamp(38px,10vh,160px);
-}
-body.flow-layout #apps #time-widget:not(.fullscreen) {
-  height:auto!important; width:fit-content!important; max-width:100%; overflow:visible; padding:0;
-  justify-content:start; order:-5; align-items:start; text-shadow:0 3px 22px #06091538;
-}
-body.flow-layout #time-widget .one-button-time-stack { align-items:flex-start; gap:6px; text-align:left }
-body.flow-layout #time-widget .one-button-time-value {
-  font-size:min(25vw,var(--clock-size,clamp(4.3rem,min(8.6vw,13vh),9rem)))!important; line-height:1; font-weight:500;
-  letter-spacing:-.06em; font-variant-numeric:tabular-nums;
-}
-body.flow-layout #time-widget .one-button-time-value span {font-size:.32em;letter-spacing:-.025em;font-weight:550}
-body.flow-layout #time-widget .one-button-time-date {
-  font-size:clamp(1.05rem,1.6vw,1.65rem); line-height:1.35; letter-spacing:-.025em;
-  margin:0 0 0 4px; font-weight:480; opacity:.96; color:white;
-}
-body.flow-layout #apps #search:not(.fullscreen) {
-  order:-4; height:60px!important; width:min(100%,640px)!important; margin-top:12px; padding:0 9px;
-  border-radius:40px; box-shadow:0 6px 32px #0002; z-index:15;
-}
+
 body.one-button-mode #apps :is(#search,.one-button-search-widget).glass-search {
   border:1px solid #ffffff54!important;
   background:linear-gradient(110deg,#ffffff26,#ffffff0d),#0b142965!important;
   backdrop-filter:blur(26px) saturate(1.2)!important;
 }
-body.flow-layout #apps #search:focus-within {border-color:#ffffff88!important}
-body.one-button-mode :is(#search,.one-button-search-widget).glass-search .searchbox,body.flow-layout #search .searchbox {
+
+body.one-button-mode :is(#search,.one-button-search-widget).glass-search .searchbox{
   background:transparent; border:0; height:54px; outline:none; box-shadow:none;
   padding-right:4px; backdrop-filter:none;
 }
@@ -159,22 +121,7 @@ body.one-button-mode #apps .one-button-search-widget:focus-within,body.one-butto
 @media(max-width:420px){
   #autocomplete-results .autocomplete-item {gap:8px;padding-inline:10px}
 }
-.flow-layout .shelf-heading {
-  display:flex; justify-content:space-between; grid-column:1/-1; min-height:34px;
-  margin-bottom:calc(10px - var(--gap));
-}
-.flow-layout .shelf-heading h2 {font-size:clamp(1.16rem,1.5vw,1.5rem); font-weight:560;letter-spacing:-.03em}
-.flow-layout .shelf-heading button {font-size:.95rem; padding:0 12px; height:36px;color:#e6edff; margin-right:-10px}
-.flow-layout .shelf-heading button i {font-size:1.25rem}
-.flow-layout .apps-heading {order:-3; margin-top:clamp(20px,5vh,72px)}
-.flow-layout .widgets-heading {order:-1; margin-top:16px}
-.flow-layout:not([data-view="home"]) .shelf-heading {margin-top:36px; margin-bottom:8px}
-.flow-layout:not([data-view="home"]) .shelf-heading h2 {font-size:clamp(1.6rem,3vw,2.8rem)}
-body.flow-layout[data-view="apps"] #apps > .one-button-widget:not(.fullscreen),
-body.flow-layout[data-view="apps"] .widgets-heading,
-body.flow-layout[data-view="widgets"] #apps-loop,body.flow-layout[data-view="widgets"] .apps-heading,
-body.flow-layout:not([data-view="home"]) #apps :is(#time-widget,#search),
-body.flow-layout[data-view="apps"] #shelf-actions {display:none!important}
+
 body[data-view="apps"] #app-filter {
   display:block; border-radius:30px; padding:0 16px; height:44px; width:min(46vw,360px); font-size:1rem; background:var(--glass); color:white; border:var(--line)
 }
@@ -182,34 +129,15 @@ body[data-view="apps"] #app-filter {
 #shelf-actions {display:flex; align-items:center; gap:4px}
 #shelf-actions button {margin:0; padding-inline:9px}
 #shelf-actions #wallpaper-btn {margin-right:-8px}
-#shelf-actions [hidden], body.one-button-edit #shelf-actions,
-body.flow-layout[data-view="home"]:not(.one-button-edit) #apps-loop .outside-shelf {display:none!important}
+#shelf-actions [hidden], body.one-button-edit #shelf-actions{display:none!important}
 @media (max-width:380px) {
   #shelf-actions button {font-size:.85rem; padding-inline:7px}
 }
-body.flow-layout #apps-loop {
-  display:grid; order:-2; grid-column:1/-1; gap:var(--gap);
-  grid-template-columns:repeat(6,minmax(0,1fr))!important;
-}
-body.flow-layout[data-view="apps"] #apps-loop {grid-template-columns:repeat(4,minmax(0,1fr))!important}
-body.flow-layout #apps-loop .apps-item,body.flow-layout #apps-loop .add-shortcut {
-  position:relative; inset:auto!important; display:flex; flex-direction:column;
-  justify-content:center; align-items:center; padding:0; width:100%!important; height:auto!important;
-  aspect-ratio:1.78; border-radius:clamp(12px,1.15vw,21px); gap:6px;
-  color:#fff; cursor:pointer; touch-action:pan-y;
-  transition:transform .18s,box-shadow .18s,background .18s;
-}
-body.flow-layout #apps-loop .apps-item[hidden] {display:none}
+
 #apps-loop.no-matches::before {content:"No matching apps";align-self:center}
-body.flow-layout #apps-loop .apps-item .apps-text {
-  position:static; transform:none; margin:0; max-width:90%; line-height:1.2;
-}
-body.flow-layout #apps-loop .apps-item .apps-icon {transform:none; margin:0}
-body.flow-layout #apps-loop .add-shortcut {
-  background:#ffffff12; border:1.5px dashed #ffffff61; font-size:.96rem; font-weight:500; backdrop-filter:blur(18px)
-}
+
 .add-shortcut i {font-size:1.75rem}
-body.one-button-mode.flow-layout #apps-loop .apps-item {will-change:auto}
+
 .app-mark {display:none}
 body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item[data-brand] {
   border:0; backdrop-filter:none!important; background:#fcfcfc!important
@@ -230,66 +158,44 @@ body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="amazon"].app
 [data-brand="gmail"] .app-mark {gap:5%; font-size:calc(var(--tile-size,100cqw) * .15);color:#535861}
 [data-brand="gmail"] .app-mark b {font-weight:550}
 [data-brand="gmail"] img {width:31%}
-body.flow-layout:not(.one-button-edit) #apps-loop :is(.apps-item,.add-shortcut):is(:hover,:focus-visible) {
-  transform:scale(1.035); box-shadow:0 0 0 3px #121728,0 0 0 6px white,0 12px 32px #0004;outline:none;z-index:4;
-}
-body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item) {touch-action:none}
-body.flow-layout #apps :is(.apps-item,#time-widget,#search) .single-resize-handle {display:none!important}
-body.flow-layout #apps .moving-tile {z-index:90!important; pointer-events:none;opacity:.8;transition:none}
-body.flow-layout #apps .drop-here {outline:3px solid var(--brand-color); outline-offset:3px}
+
 body.one-button-edit #apps :is(.apps-item,.one-button-widget) :is(.single-settings-handle,.single-resize-handle) {
   width:32px; height:32px; border-radius:50%; bottom:7px; background:#121725eb; color:white; font-size:17px;
 }
 body.one-button-edit #apps .single-settings-handle {right:44px}
-body.one-button-edit.flow-layout #apps :is(.apps-item,#time-widget,#search) .single-settings-handle { right:8px }
+
 @media(max-width:1100px){
   :root {--edge:4.5vw}
-  body.flow-layout #apps-loop {grid-template-columns:repeat(3,minmax(0,1fr))!important}
-  body.flow-layout #apps {grid-template-columns:repeat(2,minmax(0,1fr))}
+
 }
-@media(min-width:961px) and (max-width:1100px) {
-  body.flow-layout[data-view=home] #apps-loop {grid-template-columns:repeat(6,minmax(0,1fr))!important}
-  body.flow-layout #apps-loop .add-shortcut {font-size:.85rem;gap:3px}
-}
+
 @media(max-width:760px){
   :root {--edge:20px}
   .launcher-header {gap:8px; padding-top:20px}
-  .launcher-actions,.launcher-header nav {gap:3px}
-  .dashboard-mark {margin-right:8px; width:25px}
-  .launcher-header nav button {padding:0 12px;height:39px;font-size:.94rem}
+  .launcher-actions{gap:3px}
+
   body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic) {font-size:19px;width:38px;min-width:38px;height:38px;padding:0}
   body.one-button-mode .launcher-actions #single-button-edit-btn {font-size:0;gap:0}
   body.one-button-edit .launcher-actions #single-button-edit-btn {font-size:13px;width:54px}
-  body.flow-layout #apps-loop,body.flow-layout[data-view="apps"] #apps-loop {grid-template-columns:repeat(2,minmax(0,1fr))!important}
-  body.flow-layout #apps {grid-template-columns:minmax(0,1fr)}
-  body.flow-layout #apps .one-button-widget.wide-widget:not(.fullscreen) {grid-column:span 1}
-  body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {padding-top:6svh}
-  body.flow-layout #apps #search:not(.fullscreen) {height:54px!important;padding:0 6px}
-  body.flow-layout #time-widget.with-seconds .one-button-time-value {font-size:min(16vw,var(--clock-size,4.5rem))!important}
-  .flow-layout .apps-heading {margin-top:20px}
-  .flow-layout .widgets-heading {margin-top:10px}
+
   body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers .view-toggle-btn {width:36px;height:36px;font-size:19px}
   .search-wrapper.has-engine-selector .searchbox {padding-left:57px}
   .search-engine-btn {width:50px;gap:3px}
 }
 @media(max-width:500px){
   :root {--edge:16px}
-  .dashboard-mark {display:none}
-  .launcher-header nav button {padding:0 10px;font-size:.9rem}
+
   body.one-button-edit .edit-dock :is(#single-button-add-btn,#single-button-delete-btn,#undo-delete),.edit-dock select {min-width:0;height:38px;padding:0 12px;font-size:14px}
 }
 @media(max-width:380px){
   :root {--edge:12px}
-  .launcher-header nav button {padding:0 7px;font-size:.83rem}
+
   body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic) {height:34px;min-width:34px;width:34px}
   body.one-button-edit .launcher-actions #single-button-edit-btn {width:44px}
 }
 
-/* Widget shelf */
-body.flow-layout #apps #time-widget:not(.fullscreen) { container-type:normal; min-width:min(100%,300px) }
-body.flow-layout #apps #time-widget .one-button-time-date { font-size:clamp(1rem,1.55vw,1.6rem)!important; text-align:left }
-body.flow-layout #apps #time-widget .one-button-time-stack { gap:6px }
-body.flow-layout #time-widget .one-button-time-value span {margin-left:.15em}
+/* Widget surfaces */
+
 body.one-button-mode :is(#apps-loop,#shortcut-preview) :is([data-brand="facebook"],[data-brand="amazon"]) .app-mark {color:white}
 body.one-button-mode #apps .one-button-widget:not(.fullscreen,#search,#time-widget,.one-button-image-widget,.one-button-text-widget,.one-button-date-widget,.one-button-analog-clock-widget) {
   background-image:linear-gradient(135deg,#ffffff10,#ffffff06)!important;
@@ -328,72 +234,21 @@ body.one-button-mode #apps .one-button-weather-widget {
   background:#ffffff14; color:white; font-size:.9rem; cursor:pointer
 }
 .weather-setup span:hover,#change-location:hover {background:#ffffff24}
-body.flow-layout #apps .one-button-weather-widget .weather-error {font-size:.83rem;text-align:center; color:#dce9ff; max-width:none}
-body.flow-layout #apps .one-button-weather-widget .weather-error:empty {display:none}
-body:not(.flow-layout) #apps .weather-short .weather-setup > :is(i,strong) {display:none}
-body:not(.flow-layout) #apps .weather-short .weather-setup span {font-size:.8rem;border:none;background:none;padding:0}
-body:not(.flow-layout) #apps .one-button-weather-widget {min-height:55px}
-/* Reserve space for the app row, then use the remaining height for the
-   clock and cards. Short laptop displays still have room for the task field. */
-@media (min-width:961px) and (max-height:1120px) {
-  body.flow-layout[data-view="home"] {
-    --gap:clamp(12px,min(1.35vw,1.9vh),24px);
-    --hero-room:calc(100svh - min(8vw,144px));
-    --card-height:clamp(184px,calc(var(--hero-room) * .24 + 36px),218px);
-  }
-  body.flow-layout[data-view="home"]:not(.one-button-edit) .launcher-header {
-    padding-top:clamp(15px,calc(var(--hero-room) * .078 - 32px),46px);
-    padding-bottom:clamp(9px,calc(var(--hero-room) * .04 - 15px),20px)
-  }
-  body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {padding-top:clamp(8px,calc(var(--hero-room) * .265 - 163px),115px)}
-  body.flow-layout[data-view="home"] #apps #search:not(.fullscreen) {margin-top:clamp(0px,calc(var(--hero-room) * .09 - 60px),12px)}
-  body.flow-layout[data-view="home"] .apps-heading {margin-top:clamp(4px,calc(var(--hero-room) * .12 - 73px),54px)}
-  body.flow-layout[data-view="home"] .widgets-heading {margin-top:clamp(4px,calc(var(--hero-room) * .065 - 39px),16px)}
-  body.flow-layout[data-view="home"] #container {padding-bottom:clamp(14px,1.8vh,22px)}
-}
-@media (min-width:961px) and (max-height:840px) {
-  body.flow-layout[data-view="home"] #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget):not(.fullscreen) {padding:13px 16px;gap:8px}
-  body.flow-layout #time-widget .one-button-time-value {font-size:min(25vw,var(--clock-size,clamp(4.2rem,min(8.6vw,12vh),9rem)))!important}
-}
-@media (min-width:961px) and (max-width:1100px) {
-  body.flow-layout #apps {grid-template-columns:repeat(3,minmax(0,1fr))}
-}
-@media (min-width:961px) and (max-height:710px) {
-  body.flow-layout[data-view="home"]:not(.one-button-edit) .launcher-header {padding-block:10px 4px}
-  body.flow-layout[data-view="home"] #apps #search:not(.fullscreen) {height:52px!important}
-  body.flow-layout #time-widget .one-button-time-value {font-size:min(25vw,var(--clock-size,clamp(3.5rem,min(8.6vw,10.5vh),9rem)))!important}
-  .flow-layout .shelf-heading {min-height:32px; margin-bottom:calc(6px - var(--gap))}
-  .flow-layout .shelf-heading button {height:32px}
-}
-body.flow-layout #apps .one-button-todo-form {flex-direction:row;align-items:center;gap:8px}
-body.flow-layout #apps .one-button-todo-form .one-button-todo-add-btn {width:42px}
-@media(min-width:761px) and (max-width:1100px) {
-  body.flow-layout #apps-loop {grid-template-columns:repeat(3,minmax(0,1fr))!important}
-  body.flow-layout #apps-loop .apps-item,body.flow-layout #apps-loop .add-shortcut {aspect-ratio:2.15}
-}
-@media(max-width:760px) {
-  body.flow-layout #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget) {padding:14px 16px}
-}
 
+body.board-layout #apps .weather-short .weather-setup > :is(i,strong) {display:none}
+body.board-layout #apps .weather-short .weather-setup span {font-size:.8rem;border:none;background:none;padding:0}
+body.board-layout #apps .one-button-weather-widget {min-height:55px}
 
-/* Taller tools occupy two rows. Adjacent small widgets can stack. */
-body.flow-layout #apps .one-button-widget:is(.one-button-ai-widget,.one-button-calendar-widget,.one-button-calculator-widget,.wide-widget):not(.fullscreen) {
-  grid-row:span 2; height:calc(2 * var(--card-height,218px) + var(--gap))!important;
-}
-body.flow-layout #apps .one-button-widget:is(.one-button-countdown-widget,.one-button-alarm-widget,.one-button-timer-widget,.one-button-calculator-widget,.one-button-calendar-widget,.one-button-ai-widget):not(.fullscreen) {
-  padding:16px;gap:12px
-}
 body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-keys {
   align-content:stretch; grid-auto-rows:minmax(0,1fr); gap:8px; overflow:visible; padding:0
 }
 body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-key {height:100%; min-height:0; font-size:1.12rem}
 body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-display {flex:none}
-body.flow-layout #apps .one-button-countdown-widget {justify-content:space-between}
+
 body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-title {display:none}
 body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-toolbar {width:100%; max-width:none;gap:4px}
 body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-model-select {flex:1; min-width:0; max-width:none}
-body.flow-layout #apps .one-button-analog-clock-widget {padding:0}
-body.flow-layout #apps .one-button-analog-clock-widget .one-button-analog-face {scale:.94}
+
 body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day-events {display:none}
 body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day.has-events:after {content:"";width:5px;height:5px;background:var(--brand-color);border-radius:50%}
 body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-header {gap:6px;flex-wrap:wrap}
@@ -408,12 +263,6 @@ body #apps .one-button-widget.fullscreen {
 }
 #settings-panel .preference-list input[type=range] {width:min(46%,250px)}
 body.one-button-edit #apps :is(#search,.one-button-search-widget) .classic-search-launchers {visibility:hidden}
-body.flow-layout.one-button-edit #apps .one-button-widget:not(#time-widget,#search) :is(.single-settings-handle,.single-resize-handle) {top:5px;bottom:auto;z-index:16}
-body.flow-layout.one-button-edit #apps .one-button-widget:not(#search) > :not(.single-settings-handle,.single-resize-handle,.tile-grip) {pointer-events:none}
-@media(max-width:480px) {
-  body.flow-layout #apps .one-button-widget:is(.one-button-countdown-widget,.one-button-alarm-widget,.one-button-timer-widget,.one-button-calculator-widget,.one-button-calendar-widget,.one-button-ai-widget):not(.fullscreen) {padding:12px}
-}
-
 
 body.one-button-mode :is(#apps-loop,#shortcut-preview) .app-mark {
   transform:scale(clamp(.56,calc(var(--brand-scale,1) * var(--widget-icon-scale,1)),1.16));
@@ -427,27 +276,6 @@ body.one-button-mode .one-button-image-widget .one-button-image-empty {
 }
 body.one-button-mode .one-button-image-widget .one-button-image-empty:hover {background:#ffffff0b}
 body.one-button-mode .tile-grip {display:none}
-body.flow-layout.one-button-edit .launcher-header {
-  position:sticky;top:0;z-index:110;padding-block:12px;gap:8px;
-  background:linear-gradient(#0a1122d9,#11192ab8);backdrop-filter:blur(24px);
-  box-shadow:0 1px 0 #ffffff17;
-}
-body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item,button) {scroll-margin-top:145px}
-body.flow-layout.one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
-body.flow-layout.one-button-edit #apps .one-button-widget .single-resize-handle {cursor:pointer}
-@media (any-pointer:coarse) {
-  body.flow-layout.one-button-edit #apps :is(.apps-item,.one-button-widget) {touch-action:pan-y}
-  body.flow-layout.one-button-edit:not(.one-button-delete) #apps .tile-grip {
-    display:inline-flex;position:absolute;bottom:7px;left:7px;z-index:18;width:36px;height:36px;
-    background:#121725eb;color:white;border:var(--line);font-size:20px;
-    border-radius:50%;touch-action:none;pointer-events:auto;user-select:none;
-  }
-}
-@media(max-height:480px){
-  body.flow-layout.one-button-edit .launcher-header {padding-block:6px;gap:6px}
-  body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item,button) {scroll-margin-top:110px}
-}
-
 
 body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-display {
   gap:3px;padding:6px 13px;flex-direction:column-reverse;min-width:0;text-align:right;
@@ -464,26 +292,14 @@ body.one-button-mode #apps .one-button-calculator-key.is-op {background:#fed5a52
 body.one-button-mode #apps .one-button-calculator-key[data-calc-key="="] {background:#f9fbff;color:#122037}
 body.one-button-mode #apps .one-button-calculator-key:hover {background:#cbe2ff;color:#122037}
 
-
-#compact-hint {display:none}
-body.compact-layout.one-button-edit #compact-hint {
-  display:block; flex-basis:100%; text-align:center; font-size:.85rem; color:#e1ecff;
-}
-body.one-button-mode:not(.flow-layout) #apps :is(#search,.one-button-search-widget).glass-search {padding:0 9px;border-radius:48px}
-body.one-button-mode:not(.flow-layout) #apps .one-button-widget:not(#search,#time-widget,.fullscreen) {border-radius:21px}
-body.one-button-mode:not(.flow-layout) #time-widget .one-button-time-value {font-weight:500;letter-spacing:-.05em}
-body.one-button-mode:not(.flow-layout) .one-button-time-widget .one-button-time-value span {font-size:.36em;margin-left:.14em;letter-spacing:0}
-body.one-button-mode:not(.flow-layout).one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
-body.one-button-mode:not(.flow-layout,.board-layout).one-button-edit #apps .one-button-widget:not(#search) .single-settings-handle {
-  top:7px;right:7px;bottom:auto;left:auto
-}
+body.one-button-mode.board-layout #apps :is(#search,.one-button-search-widget).glass-search {padding:0 9px;border-radius:48px}
+body.one-button-mode.board-layout #apps .one-button-widget:not(#search,#time-widget,.fullscreen) {border-radius:21px}
+body.one-button-mode.board-layout #time-widget .one-button-time-value {font-weight:500;letter-spacing:-.05em}
+body.one-button-mode.board-layout .one-button-time-widget .one-button-time-value span {font-size:.36em;margin-left:.14em;letter-spacing:0}
+body.one-button-mode.board-layout.one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
 
 #app-groups {display:none}
-body.flow-layout[data-view="apps"] #app-groups:not([hidden]) {
-  grid-column:1/-1;order:-3;display:flex;gap:7px;min-width:0;
-  overflow-x:auto;scrollbar-width:thin;padding:5px 4px 10px;margin:-5px -4px 0;
-  overscroll-behavior-inline:contain;
-}
+
 #app-groups button {
   background:#111c3180; border:var(--line); border-radius:36px;
   color:white;font:inherit;font-size:.96rem; font-weight:550;flex:none;
@@ -493,52 +309,46 @@ body.flow-layout[data-view="apps"] #app-groups:not([hidden]) {
 #app-groups button:hover {background:#ffffff26}
 #app-groups button[aria-pressed=true] {background:white;color:#141b29}
 @media(max-width:600px) {
-  body.flow-layout[data-view=apps] #app-groups:not([hidden]) {padding-bottom:5px;margin-bottom:2px;scrollbar-width:none}
+
   #app-groups button {padding:9px 17px;font-size:.9rem}
 }
 
-
-/* The freeform canvas uses the same controls as the responsive shelves. */
-body.one-button-mode:not(.flow-layout) #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget):not(.fullscreen) {
+body.one-button-mode.board-layout #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget):not(.fullscreen) {
   padding:12px 15px;gap:8px; container-type:size;
 }
-body.one-button-mode:not(.flow-layout) #apps .one-button-todo-widget:not(.fullscreen) {--todo-scale:1!important}
-body.one-button-mode:not(.flow-layout) #apps .one-button-time-widget {
+body.one-button-mode.board-layout #apps .one-button-todo-widget:not(.fullscreen) {--todo-scale:1!important}
+body.one-button-mode.board-layout #apps .one-button-time-widget {
   container:clock / size;padding:2px;overflow:hidden
 }
-body.one-button-mode:not(.flow-layout) #apps .one-button-time-stack {gap:min(5cqh,6px)}
-body.one-button-mode:not(.flow-layout) #apps .one-button-time-value {
+body.one-button-mode.board-layout #apps .one-button-time-stack {gap:min(5cqh,6px)}
+body.one-button-mode.board-layout #apps .one-button-time-value {
   font-size:min(27cqw,80cqh,var(--clock-size,5.7rem))!important;font-weight:500;
   line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums
 }
-body.one-button-mode:not(.flow-layout) #apps .with-seconds .one-button-time-value {
+body.one-button-mode.board-layout #apps .with-seconds .one-button-time-value {
   font-size:min(19cqw,80cqh,var(--clock-size,5.7rem))!important
 }
-body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {
+body.one-button-mode.board-layout #apps .one-button-time-date {
   font-size:min(5.83cqw,20cqh,1.4rem);line-height:1.18;font-weight:500;letter-spacing:-.022em;
 }
 @container clock (max-width:208px) {
   /* The short date replaces the full date at every grid size and in Edit. */
-  body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {font-size:0!important}
+  body.one-button-mode.board-layout #apps .one-button-time-date {font-size:0!important}
   .one-button-time-date::after {content:attr(data-short);font-size:min(.98rem,17cqw,20cqh)}
 }
-body.flow-layout.one-button-edit #apps #time-widget .single-settings-handle {top:0; bottom:auto; left:auto; right:-38px}
-@media(max-width:520px){
-  body.flow-layout.one-button-edit #apps #time-widget .single-settings-handle {right:2px}
-  body.flow-layout.one-button-edit #apps #time-widget.with-seconds .one-button-time-value {font-size:min(16vw,4.5rem)!important}
-}
-body.one-button-mode:not(.flow-layout) #apps :is(.one-button-ai-widget,.one-button-calendar-widget,.one-button-calculator-widget):not(.fullscreen) {
+
+body.one-button-mode.board-layout #apps :is(.one-button-ai-widget,.one-button-calendar-widget,.one-button-calculator-widget):not(.fullscreen) {
   gap:10px;padding:13px;
 }
-body.one-button-mode:not(.flow-layout) #apps .one-button-calendar-widget:not(.fullscreen) > .widget-header {padding:0 0 6px;margin-bottom:0}
-body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget {container:search / inline-size}
+body.one-button-mode.board-layout #apps .one-button-calendar-widget:not(.fullscreen) > .widget-header {padding:0 0 6px;margin-bottom:0}
+body.one-button-mode.board-layout #apps .one-button-search-widget {container:search / inline-size}
 @container search (max-width:250px){
-  body.one-button-mode:not(.flow-layout) #apps :is(#search,.one-button-search-widget) .classic-search-launchers {display:none}
+  body.one-button-mode.board-layout #apps :is(#search,.one-button-search-widget) .classic-search-launchers {display:none}
 }
 @container search (max-width:148px) {
-  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .searchbox {background:none;border:none;box-shadow:none;backdrop-filter:none;padding:0;font-size:.86rem!important;text-overflow:ellipsis}
-  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .search-wrapper::before,
-  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .search-engine-btn {display:none}
+  body.one-button-mode.board-layout #apps .one-button-search-widget .searchbox {background:none;border:none;box-shadow:none;backdrop-filter:none;padding:0;font-size:.86rem!important;text-overflow:ellipsis}
+  body.one-button-mode.board-layout #apps .one-button-search-widget .search-wrapper::before,
+  body.one-button-mode.board-layout #apps .one-button-search-widget .search-engine-btn {display:none}
 }
 @container (max-width:240px) {
   body.one-button-mode #apps .one-button-notes-widget:not(.fullscreen) .one-button-notes-actions button,
@@ -547,33 +357,32 @@ body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget {containe
 }
 /* Tiny saved cards open the full tool instead of clipping interactive fields. */
 body.one-button-mode #apps .mini-widget-open {display:none}
-body.one-button-mode:not(.flow-layout) #apps .one-button-widget.mini-widget:not(.fullscreen) {
+body.one-button-mode.board-layout #apps .one-button-widget.mini-widget:not(.fullscreen) {
   padding:0;container-type:size
 }
-body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen)>:not(.mini-widget-open,.single-settings-handle,.single-resize-handle,.tile-grip,.card-more) {
+body.one-button-mode.board-layout #apps .mini-widget:not(.fullscreen)>:not(.mini-widget-open,.single-settings-handle,.single-resize-handle,.tile-grip,.card-more) {
   display:none!important
 }
-body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen) .mini-widget-open {
+body.one-button-mode.board-layout #apps .mini-widget:not(.fullscreen) .mini-widget-open {
   display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;
   width:100%;height:100%;color:white;background:transparent;border:0;cursor:pointer;
   font:inherit;font-size:clamp(.78rem,9cqw,1.05rem);font-weight:560;letter-spacing:-.02em
 }
 .mini-widget-open i {font-size:clamp(20px,min(28cqw,42cqh),38px);color:var(--brand-color)}
-body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen) .mini-widget-open:hover {background:#ffffff0f}
+body.one-button-mode.board-layout #apps .mini-widget:not(.fullscreen) .mini-widget-open:hover {background:#ffffff0f}
 body.one-button-mode #apps .one-button-ai-widget.fullscreen .one-button-ai-clear-btn {display:inline-flex}
 
-
-body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget.small-search:focus-within:has(input:not(:placeholder-shown)) {
+body.one-button-mode.board-layout #apps .one-button-search-widget.small-search:focus-within:has(input:not(:placeholder-shown)) {
   left:clamp(4px,var(--saved-x),100% - min(510px,90vw) - 5px)!important;
   width:min(510px,90vw)!important;
   z-index:100;box-shadow:0 12px 34px #070c1a80;
 }
-body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget {container:date / size;padding:4px}
-body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget .one-button-date-value {
+body.one-button-mode.board-layout #apps .one-button-date-widget {container:date / size;padding:4px}
+body.one-button-mode.board-layout #apps .one-button-date-widget .one-button-date-value {
   max-width:100%;overflow-wrap:anywhere;line-height:1.22;letter-spacing:-.02em;opacity:1;font-weight:550;
 }
 @container date (max-width:128px) or ((max-height:112px) and (max-width:180px)) {
-  body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget .one-button-date-value {font-size:0!important}
+  body.one-button-mode.board-layout #apps .one-button-date-widget .one-button-date-value {font-size:0!important}
   .one-button-date-value::after {content:attr(data-short);font-size:min(22cqw,34cqh,1.65rem)}
 }
 body.one-button-mode #apps .one-button-image-widget:not(.fullscreen) {container:photo / size}
@@ -588,10 +397,9 @@ body.one-button-mode #apps .one-button-text-content {overflow:auto;align-items:s
   body.one-button-mode #apps .one-button-text-content {font-size:min(23cqw,var(--text-size,1rem))!important}
 }
 
-
 /* Centre all non-artwork tiles as an icon/label pair. The size limits also
    leave room for the largest label and its optional background. */
-body.one-button-mode:not(.flow-layout) #apps-loop .apps-item {
+body.one-button-mode.board-layout #apps-loop .apps-item {
   container-type:size;--tile-size:min(100cqw,178cqh); --shelf-icon:var(--single-icon-size);
   justify-content:center;flex-direction:column;gap:4px;padding:0
 }
