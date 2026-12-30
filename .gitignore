@@ -8,3 +8,9 @@ server/.env*
 .env*
 private.json
 dashboard-private.json
+*.pem
+*.p12
+*.pfx
+client_secret_*.json
+*-admin-code.txt
+*.credentials.json

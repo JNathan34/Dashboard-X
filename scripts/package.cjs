@@ -2,11 +2,13 @@ const {zipSync,unzipSync}=require('fflate');
 const fs=require('node:fs');
 const path=require('node:path');
 const {root,readSite}=require('./site.cjs');
+const {checkFiles}=require('./check-credentials.cjs');
 const site=readSite();
 const output=path.join(root,'dist');
 fs.mkdirSync(output,{recursive:true});
 
 function pack(name,files) {
+  checkFiles(files);
   const zip=zipSync(files,{level:9,mtime:new Date(2020,0,1)});
   const check=unzipSync(zip);
   if (Object.keys(check).length!==Object.keys(files).length || Object.keys(files).some(name=>!files[name].equals(check[name]))) {

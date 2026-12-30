@@ -2,8 +2,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:credentials": "node scripts/check-credentials.cjs",
+    "prebuild": "node scripts/check-credentials.cjs",
     "build": "node scripts/build.cjs",
-    "test": "node --test tests/regressions.cjs tests/grid.cjs tests/server.cjs",
+    "test": "node --test tests/regressions.cjs tests/grid.cjs tests/server.cjs tests/credentials.cjs",
     "test:startup": "node tests/startup.cjs",
     "test:performance": "node tests/performance.cjs",
     "test:performance:slow": "node tests/performance.cjs --slow",

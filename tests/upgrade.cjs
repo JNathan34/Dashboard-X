@@ -1,4 +1,4 @@
-// Optional integration check. Read the unmodified previous release directly
+// Optional integration check. Read the sanitised previous release directly
 // from Git so no old bundles or embedded API keys are copied into the tree.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -8,7 +8,7 @@ const http=require('node:http');
 const {chromium}=require('playwright');
 const {root,readSite,serveSite}=require('../scripts/site.cjs');
 
-const previousCommit='49843fb5accf3c723509fe65f7312dd4312aa223';
+const previousCommit='7bdf2491b8c3dc77a5cb846671f71b0ec881cb6d';
 const note='Plan a day trip · 旅行';
 const task='Check the timetable';
 const edit='#single-button-edit-btn';
