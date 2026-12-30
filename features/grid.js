@@ -9,12 +9,13 @@ export function gridNeighbour(items,tile,key) {
   if (key==='ArrowRight') return items[index+1];
   if (key!=='ArrowUp' && key!=='ArrowDown') return;
   const direction=key==='ArrowUp' ? -1 : 1;
-  const y=tile.offsetTop, x=tile.offsetLeft+tile.offsetWidth/2;
+  const center=item=>item.offsetLeft+item.offsetWidth*(Number(item.style?.getPropertyValue('--tile-scale'))||1)/2;
+  const y=tile.offsetTop, x=center(tile);
   let closest, depth=Infinity, distance=Infinity;
   for (const other of items) {
     const dy=direction*(other.offsetTop-y);
     if (dy<=0 || dy>depth) continue;
-    const dx=Math.abs(other.offsetLeft+other.offsetWidth/2-x);
+    const dx=Math.abs(center(other)-x);
     if (dy<depth || dx<distance) {
       closest=other;
       depth=dy;

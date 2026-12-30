@@ -1,4 +1,6 @@
-import {measureBoard,screenGrid} from './viewport.js';
+import {measureBoard} from './viewport.js';
+import {gridPoint,projectRect} from './canvas.js';
+import {syncPreview} from './compact-cards.js';
 import {cacheLaunch} from './launch-cache.js';
 import {arrange,clamp,constrain,gridWidth,pixels,slices,vacant} from './board-layout.js';
 import {emptyWorkspace,pagesKey} from './workspace-data.js';
@@ -44,7 +46,6 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   const legacy=home.mode||settings.homeLayout||(localStorage.getItem('dashboard_classic_responsive_layout')==='1'?'grid':'free');
   if (legacy==='free' && !home.legacy && !home.desktop) home.legacy=structuredClone(editor.layoutById||{});
   home.mode='grid';
-  let screen=0,screens=[],revealId='';
   function initialPage() {
     const id=new URLSearchParams(location.search).get('page') ||
       (data.start==='last'?localStorage.getItem(lastKey):data.start);
@@ -61,10 +62,10 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   function persist() { return store.commit({[pagesKey]:data}); }
   function refresh() {editor.syncWidgetLayouts({persistLayout:false});}
   function renderTabs() {
-    arrows.hidden=data.pages.length<2 && screens.length<2;
+    arrows.hidden=data.pages.length<2;
     const index=data.pages.findIndex(p=>p.id===page);
-    previous.title='Previous · '+(screen>0?currentName()+' '+screen:data.pages.at(index-1).name);
-    next.title='Next · '+(screen+1<screens.length?currentName()+' '+(screen+2):data.pages[(index+1)%data.pages.length].name);
+    previous.title='Previous · '+data.pages.at(index-1).name;
+    next.title='Next · '+data.pages[(index+1)%data.pages.length].name;
     document.title=page==='home'?'Dashboard X':currentName()+' · Dashboard X';
     header.classList.toggle('has-pages',!arrows.hidden);
     for (const item of document.querySelectorAll('[data-page-name]')) {
@@ -116,10 +117,10 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     finishSlide=finish;
     Promise.allSettled(animations.map(a=>a.finished)).then(finish);
   }
-  function go(id,{history=true,direction=0,pane=0}={}) {
+  function go(id,{history=true,direction=0}={}) {
     if (!data.pages.some(entry=>entry.id===id)) return;
     finishSlide?.();
-    const animate=direction && enabled && (id!==page || pane!==screen) && !editor.isEditMode &&
+    const animate=direction && enabled && id!==page && !editor.isEditMode &&
       Element.prototype.animate && !settings.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const leaving=animate?[...elements.values()]:null;
     if (document.querySelector('.one-button-widget.fullscreen')) toggleExpanded();
@@ -127,14 +128,12 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     gridAdd=drop=null;
     store.flush();
     selected.clear();
-    screen=pane;
-    if (direction) revealId='';
     if (history) savePage(id);
     else page=id;
     refresh();
     if (leaving) slide(leaving,direction);
-    if (direction) announcement.textContent=currentName()+' · '+(screens.length>1?
-      'screen '+(screen+1)+' of '+screens.length:(data.pages.findIndex(p=>p.id===id)+1)+' of '+data.pages.length);
+    if (direction) announcement.textContent=currentName()+' · '+
+      (data.pages.findIndex(p=>p.id===id)+1)+' of '+data.pages.length;
   }
   function savePage(id) {
     page=id;
@@ -145,11 +144,9 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (requested!==page) go(requested,{history:false});
   }
   function adjacent(dir) {
-    const target=screen+dir;
-    if (target>=0 && target<screens.length) return go(page,{direction:dir,pane:target,history:false});
-    if (data.pages.length<2 && screens.length<2) return;
+    if (data.pages.length<2) return;
     const i=data.pages.findIndex(p=>p.id===page);
-    go(data.pages[(i+dir+data.pages.length)%data.pages.length].id,{direction:dir,pane:dir<0?Infinity:0});
+    go(data.pages[(i+dir+data.pages.length)%data.pages.length].id,{direction:dir});
   }
   previous.onclick=()=>adjacent(-1);
   next.onclick=()=>adjacent(1);
@@ -212,7 +209,6 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (!id) return;
     clearHistory();
     placeOnPage(id,page);
-    revealId=id;
     if (enabled && geometry) {
       const g=geometry;
       const start=drop;
@@ -227,7 +223,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
         delete map[id];
         const candidate=arrange(list,g,{...view(),[g.slice]:map})[id];
         if (candidate) {
-          const target=start?constrain({...candidate,...start},g,type):candidate;
+          const target=start?constrain({...candidate,x:start.x,
+            y:clamp(start.y,0,g.lastRow-candidate.h)},g,type):candidate;
           map[id]=vacant(target,map,g.cols);
           view()[g.slice]=map;
         }
@@ -239,7 +236,11 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
 
   function paint(tile,box,g) {
     const px=pixels(box,g);
-    const logical={x:px.x,y:px.y,w:(px.w+12)/89,h:(px.h+12)/89};
+    // The anchor moves in screen pixels. CSS scales the contents and
+    // border from that point, so internal container queries never reflow.
+    const {x,y}=projectRect(px,g);
+    const logical={x,y,w:(px.w+12)/89,h:(px.h+12)/89};
+    tile.style.setProperty('--tile-scale',String(g.scale));
     editor.applyLayoutToWidget(tile,logical);
     // The older pixel layout used a one-unit minimum. Tiny launcher cards
     // and fine settings can be smaller than that on the responsive grid.
@@ -265,7 +266,9 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   // UI owns its bounds. The underlying grid can change in the meantime.
   container.addEventListener('dashboard-expansion',event=>{
     const tile=event.target,id=tile.dataset.id;
-    if (geometry && elements.get(id)===tile && !tile.classList.contains('fullscreen')) paint(tile,positions[id],geometry);
+    if (!geometry || elements.get(id)!==tile) return;
+    if (!tile.classList.contains('fullscreen')) paint(tile,positions[id],geometry);
+    syncPreview(tile,geometry.scale,editor.getWidgetLabel(id,tile.dataset.widgetType));
   },true);
   function sync() {
     enabled=true;
@@ -300,11 +303,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     byId('simple-empty').hidden=!searching||!!list.length;
     const width=gridWidth();
     const height=innerHeight;
-    if (geometry && (geometry.width!==width || geometry.height!==height)) {
-      const focused=container.querySelector('[data-id].fullscreen') || document.activeElement?.closest('#apps [data-id]');
-      if (focused && owns(focused.dataset.id)) revealId=focused.dataset.id;
-      finishSlide?.();
-    }
+    if (geometry && (geometry.windowWidth!==width || geometry.windowHeight!==height)) finishSlide?.();
     messageHeight=messages.offsetHeight;
     editingHeight=editor.isEditMode?tools.offsetHeight:0;
     const banner=messageHeight?messageHeight+18:0;
@@ -314,32 +313,22 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
       banner,editingHeight,multiple:data.pages.length>1,groups:!byId('app-groups').hidden,editing:editor.isEditMode
     });
     positions=board.map;
-    screens=board.screens;
-    screen=clamp(screen,0,screens.length-1);
-    if (revealId) {
-      const target=screens.findIndex(pane=>pane.ids.has(revealId));
-      if (target>=0) {screen=target;revealId='';}
-    }
     renderTabs();
-    const ids=screens[screen].ids;
-    const g=geometry=screenGrid(board,screen);
+    const g=geometry=board.g;
     body.dataset.boardSize=g.slice;
-    body.style.setProperty('--pitch-x',g.dx+'px');
-    body.style.setProperty('--pitch-y',g.dy+'px');
-    body.style.setProperty('--board-edge',g.edge+'px');
-    body.style.setProperty('--board-left',g.left+'px');
-    body.style.setProperty('--board-gap',g.gap+'px');
+    body.style.setProperty('--pitch-x',g.dx*g.scale+'px');
+    body.style.setProperty('--pitch-y',g.dy*g.scale+'px');
+    body.style.setProperty('--board-edge',g.offsetY+g.edge*g.scale+'px');
+    body.style.setProperty('--grid-left',g.offsetX+g.left*g.scale+'px');
+    const gutter=height<=360?(editor.isEditMode?32:56):width<620?14:32;
+    body.style.setProperty('--board-left',gutter+'px');
+    body.style.setProperty('--board-gap',g.gap*g.scale+'px');
     body.style.setProperty('--board-height',innerHeight+'px');
-    body.style.setProperty('--board-middle',Math.round(board.top+board.available/2)+'px');
+    body.style.setProperty('--board-middle',Math.round(g.middle)+'px');
+    body.style.setProperty('--arrow-y',g.arrowY+'px');
     let changed=false;
     for (const {id,type} of list) {
       const tile=elements.get(id);
-      if (!ids.has(id)) {
-        tile.classList.add('other-page');
-        elements.delete(id);
-        selected.delete(id);
-        continue;
-      }
       const first=tile.dataset.widgetBound!=='true';
       if (!editor.layoutById[id]) {
         const px=pixels(positions[id],g);
@@ -351,6 +340,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
       if (first) editor.bindWidgetEvents(tile);
       if (first || tile.dataset.editState!==String(editor.isEditMode)) editControls(tile,editor.isEditMode);
       if (editor.isEditMode) studio?.controls(tile);
+      else if (type!=='app') syncPreview(tile,g.scale,editor.getWidgetLabel(id,type));
     }
     if (changed) editor.saveLayout();
     editor.syncToggleLabel();
@@ -423,8 +413,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   function jumpToTile(tile) {
     if (!enabled || !tile) return;
     const id=tile.dataset.id;
-    if (!owns(id)) {revealId=id;go(idFor(id));}
-    else if (!elements.has(id)) {revealId=id;refresh();}
+    if (!owns(id)) go(idFor(id));
+    else if (!elements.has(id)) refresh();
   }
   pageButton.onclick=()=>open('manager');
   byId('page-new').onclick=()=>open('newPage');
@@ -438,7 +428,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   byId('empty-layouts').onclick=()=>open('manager','layouts');
   container.addEventListener('dblclick',e=>{
     if (!enabled || !editor.isEditMode || e.target.closest('[data-id],button,input,a,dialog')) return;
-    gridAdd={x:Math.floor((e.clientX-geometry.left)/geometry.dx),y:Math.floor((e.clientY+scrollY-geometry.edge)/geometry.dy)};
+    const point=gridPoint(e.clientX,e.clientY+scrollY,geometry);
+    gridAdd={x:Math.floor(point.x),y:Math.floor(point.y)};
     editor.openAddWidgetPanel();
   });
   document.addEventListener('keydown',e=>{
@@ -456,7 +447,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   const api={
     get data(){return data;},get page(){return page;},get g(){return geometry;},get map(){return positions;},
     get elements(){return elements;},get active(){return enabled;},get view(){return view();},
-    get canCache(){return screen===0 && !(view().simple && filtering());},
+    get canCache(){return !(view().simple && filtering());},
     get undoCount(){return back.length;},get redoCount(){return forward.length;},
     header,editor,store,settings,updateSetting,exportSettings,getApps,getLocation,normalizeDashboardUrl,selected,
     travel,remember,clearHistory,paint,go,adjacent,saveUrl,renderTabs,complete,refresh,persist,addPage,idFor,

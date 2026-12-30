@@ -1,5 +1,6 @@
-import {arrange, clamp, constrain, displace, gridWidth, gridFor, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {arrange, clamp, constrain, displace, gridFor, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
 import {pageDesigns} from './designs.js';
+import {arrangement,canvasGrid} from './canvas.js';
 import {compactLogos,catalog} from './shared.js';
 import {fromOriginal} from './legacy-layout.js';
 
@@ -48,19 +49,18 @@ function button(text,icon,action,iconOnly=false) {
 export function createStudio(space) {
   const {editor,selected}=space;
   let stop;
-  const activeSlice=()=>space.g?.slice||gridFor(gridWidth()).slice;
+  const activeSlice=()=>space.g?.slice||arrangement(space.view);
   const tiles=()=>space.members().map(el=>({id:el.dataset.id,type:el.dataset.widgetType}));
   const selection=$('selection-options');
   selection.onclick=()=>tileMenu(space.elements.get([...selected][0]));
   const output=$('grid-position');
   function status() {
-    // Precise positions use different units on a desktop, tablet or phone.
-    // Never apply the old numbers to the new grid after a monitor change.
+    // Ordinary resizes preserve the grid and any open position fields.
     const sized=document.querySelector('dialog[open][data-grid-slice]');
     if (sized && (sized.dataset.gridSlice!==activeSlice() ||
         (sized.dataset.gridCard && !space.elements.has(sized.dataset.gridCard)))) {
       sized.close();
-      notify('Screen changed. Reopen the grid or card menu to edit this size.');
+      notify('Page changed. Reopen the card menu to edit its position.');
     }
     $('grid-undo').disabled=!space.undoCount;
     $('grid-redo').disabled=!space.redoCount;
@@ -177,11 +177,11 @@ export function createStudio(space) {
       }
       const step=free?0:editor.snapScale;
       const snap=v=>step?round(Math.round(v/step)*step):round(v);
-      result=change(base,id,snap(dx/g.dx),snap(dy/g.dy),resize);
+      result=change(base,id,snap(dx/(g.dx*g.scale)),snap(dy/(g.dy*g.scale)),resize);
       const map=result||base;
       for (const [key,el] of space.elements) space.paint(el,map[key],g);
       const rect=pixels(map[id],g);
-      output.textContent=!result?'Locked':resize?rect.w+' × '+rect.h+' px':'X '+map[id].x+'   Y '+map[id].y;
+      output.textContent=!result?'Locked':resize?Math.round(rect.w*g.scale)+' × '+Math.round(rect.h*g.scale)+' px':'X '+map[id].x+'   Y '+map[id].y;
       output.style.left=clamp(x,85,innerWidth-85)+'px';
       output.style.top=clamp(y-48,8,innerHeight-42)+'px';
       output.hidden=false;
@@ -255,13 +255,10 @@ export function createStudio(space) {
     if (space.map[id].locked) return notify('Unlock this card to move it.');
     if (!selected.has(id)) {selected.clear();selected.add(id);}
     const resize=e.shiftKey||!!e.target.closest('.single-resize-handle');
-    const box=space.map[id];
-    // With snapping off, move the rendered edge by one CSS pixel. Adding
-    // 1/pitch to a half-pixel coordinate can otherwise round back to itself.
-    const step=(direction,edge,pitch)=>!direction?0:editor.snapScale?editor.snapScale*direction:
-      (Math.round(edge*pitch)+direction)/pitch-edge;
-    const dx=step((k==='arrowright')-(k==='arrowleft'),box.x+(resize?box.w:0),space.g.dx);
-    const dy=step((k==='arrowdown')-(k==='arrowup'),box.y+(resize?box.h:0),space.g.dy);
+    // With snapping off move one displayed CSS pixel, at any canvas size.
+    const step=(direction,pitch)=>direction*(editor.snapScale||1/(pitch*space.g.scale));
+    const dx=step((k==='arrowright')-(k==='arrowleft'),space.g.dx);
+    const dy=step((k==='arrowdown')-(k==='arrowup'),space.g.dy);
     saveMap(change(space.map,id,dx,dy,resize));
   }
 
@@ -427,8 +424,7 @@ export function createStudio(space) {
 
   function repack(preset,columns=space.view.columns) {
     const slice=activeSlice();
-    const width=gridWidth();
-    const g=gridFor(width,space.view,space.data.pages.length>1,width-document.body.clientWidth);
+    const g=canvasGrid(space.view);
     const cards=tiles();
     const next=arrange(cards,g,{preset,columns});
     const saved=space.view[slice];
@@ -453,7 +449,7 @@ export function createStudio(space) {
           <label>Starter columns<input class="settings-input" name="columns" type="number" min="2" max="10" required></label>
         </div>
         <p>Drag any card or resize from its corner. Hold Shift to select more cards and Alt to move freely. Double-click an empty spot to add a card there.</p>
-        <div class="studio-options"><button type="button" data-reset>Repack this screen</button><button type="button" data-presets>Saved layouts</button></div>
+        <div class="studio-options"><button type="button" data-reset>Repack this page</button><button type="button" data-presets>Saved layouts</button></div>
         <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Apply</button></div>
       </form>`);
     const form=dialog.querySelector('form');
@@ -462,31 +458,18 @@ export function createStudio(space) {
     const {snap,gap,policy,style,columns}=form.elements;
     const compact=slice!=='desktop';
     const columnKey=compact?slice+'Columns':'columns';
-    if (compact && space.view[slice]) {
-      const wider=slice==='phone' && space.view.tablet?'tablet':'desktop';
-      const follow=button('Follow '+wider+' layout','uil-undo-2',async()=>{
-        const placements=space.view[slice];
-        if (!placements || !dialog.open || slice!==activeSlice()) return;
-        const displayed=new Set(tiles().map(tile=>tile.id));
-        if (Object.entries(placements).some(([id,box])=>box.locked || !displayed.has(id))) {
-          const info=dialog.querySelector('form > p');
-          info.setAttribute('role','alert');
-          info.textContent='Unlock this page’s cards before resetting their positions.';
-          return;
-        }
-        const proceed=await confirmAction('Follow the '+wider+' layout?',
-          'This replaces the custom '+slice+' positions on this page. All your cards and their contents are kept.',
-          'Follow layout');
-        if (!proceed || !dialog.open || slice!==activeSlice() || placements!==space.view[slice]) return;
+    // Keep alternate positions that were explicitly saved by older versions.
+    // Switching is deliberate and reversible, never tied to a breakpoint.
+    for (const key of slices) {
+      if (key===slice || (key!=='desktop' && !Object.keys(space.view[key]||{}).length)) continue;
+      const use=button('Use '+key+' positions','uil-undo-2',()=>{
         space.remember();
-        delete space.view[slice];
-        delete space.view[columnKey];
+        space.view.arrangement=key;
         dialog.close();
         space.complete();
-        notify('Following the '+wider+' layout','Undo',()=>space.travel(-1));
+        notify('Using '+key+' positions on all displays','Undo',()=>space.travel(-1));
       });
-      follow.dataset.follow=wider;
-      dialog.querySelector('.studio-options').prepend(follow);
+      dialog.querySelector('.studio-options').prepend(use);
     }
     snap.value=String(editor.snapScale);
     gap.max=space.g.slice==='phone'?'16':'28';
@@ -507,7 +490,7 @@ export function createStudio(space) {
       if (gap.value!==originalGap) space.view.gap=Number(gap.value);
       Object.assign(space.view,{policy:policy.value,style:style.value});
       if (changeColumns) {
-        // A two-column phone should not force a desktop to two columns.
+        // The column choice is shared across all displays for this page.
         const count=Number(columns.value);
         space.view[columnKey]=count;
         if (!compact) space.view.preset='focus';
@@ -734,11 +717,12 @@ export function createStudio(space) {
     const frame=document.createElement('div');
     frame.className='layout-mini';
     frame.setAttribute('aria-hidden','true');
-    const boxes=Object.values(arrange(slots,gridFor(1440,view),view));
+    const g=canvasGrid(view);
+    const boxes=Object.values(arrange(slots,g,view));
     const max=Math.max(24,...boxes.map(b=>b.y+b.h));
     for (const b of boxes.slice(0,80)) {
       const rect=document.createElement('span');
-      Object.assign(rect.style,{left:b.x/60*100+'%',top:b.y/max*100+'%',width:b.w/60*100+'%',height:b.h/max*100+'%'});
+      Object.assign(rect.style,{left:b.x/g.cols*100+'%',top:b.y/max*100+'%',width:b.w/g.cols*100+'%',height:b.h/max*100+'%'});
       frame.append(rect);
     }
     return frame;
@@ -876,7 +860,7 @@ export function createStudio(space) {
           const view={mode:'grid',preset:key,style:'glass',columns:space.view.columns||5};
           const pick=button('',null,()=>{
             space.remember();
-            // Apply to the current width without resetting personal phone or desktop maps.
+            // Keep any alternate positions imported from older versions.
             delete space.view.rows;
             Object.assign(space.view,view);
             if (space.active && (space.view[activeSlice()]||space.view.legacy)) repack(key);

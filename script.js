@@ -400,7 +400,7 @@ function startDashboard() {
 
   const buildDefaultSearchPlaceholder = (engineKey) => {
     const meta = getSearchEngineMeta(engineKey);
-    return window.innerWidth < 600 ? 'Search' : `Search ${meta.label} or enter a URL`;
+    return `Search ${meta.label} or enter a URL`;
   };
 
   const refreshSearchEngineUiForWrapper = (wrapperEl) => {
@@ -1270,10 +1270,6 @@ function startDashboard() {
       this.initialized = true;
 
       if (!this.resizeBound) {
-        const compactSearch = matchMedia('(width < 600px)');
-        compactSearch.addEventListener('change', () => {
-          document.querySelectorAll('.search-wrapper').forEach(refreshSearchEngineUiForWrapper);
-        });
         // refresh already coalesces work into a single frame. Waiting another
         // frame here briefly exposes the last orientation's canvas on phones.
         const fit=()=>this.refresh({persistLayout:false});

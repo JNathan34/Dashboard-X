@@ -30,6 +30,7 @@ export function emptyWorkspace() {
 }
 export function validView(view) {
   return plain(view) &&
+    (view.arrangement==null || slices.includes(view.arrangement)) &&
     (view.columns==null || Number.isInteger(view.columns) && view.columns>=2 && view.columns<=10) &&
     (view.phoneColumns==null || Number.isInteger(view.phoneColumns) && view.phoneColumns>=2 && view.phoneColumns<=3) &&
     (view.tabletColumns==null || Number.isInteger(view.tabletColumns) && view.tabletColumns>=2 && view.tabletColumns<=10) &&

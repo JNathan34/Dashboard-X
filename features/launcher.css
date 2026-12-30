@@ -178,9 +178,6 @@ body.one-button-edit #apps .single-settings-handle {right:44px}
   body.one-button-mode .launcher-actions #single-button-edit-btn {font-size:0;gap:0}
   body.one-button-edit .launcher-actions #single-button-edit-btn {font-size:13px;width:54px}
 
-  body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers .view-toggle-btn {width:36px;height:36px;font-size:19px}
-  .search-wrapper.has-engine-selector .searchbox {padding-left:57px}
-  .search-engine-btn {width:50px;gap:3px}
 }
 @media(max-width:500px){
   :root {--edge:16px}

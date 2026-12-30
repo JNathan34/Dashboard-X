@@ -109,7 +109,7 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
 }
 @media(max-width:800px) {
   :root {--corner-right:max(12px,env(safe-area-inset-right));--corner-bottom:max(12px,env(safe-area-inset-bottom))}
-  body.one-button-mode .launcher-header #page-arrows button {width:28px;height:52px;font-size:18px}
+  body.one-button-mode .launcher-header #page-arrows button {top:calc(var(--arrow-y,50%) - 26px);width:28px;height:52px;font-size:18px}
   #page-previous {left:1px}
   #page-next {right:1px}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button span,

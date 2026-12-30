@@ -142,14 +142,14 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await measure('offline');
-    // On narrow devices additional rows are reached with the side arrows.
+    // A narrow offline start still renders the complete saved page.
     const noteEditor=page.locator('[data-id="widget-notes"] .one-button-notes-editor');
-    for (let i=0;i<10 && !await noteEditor.isVisible();i++) {
-      await page.click('#page-next');
-      await page.locator('body.changing-page').waitFor({state:'detached'});
-    }
     await noteEditor.waitFor();
-    assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
+    assert.equal(await page.locator('#page-next').isVisible(),false);
+    assert.equal(await noteEditor.innerText(), 'Notes edited in the browser');
+    await page.locator('[data-id="widget-notes"] .preview-open').click();
+    assert.equal(await page.locator('.fullscreen .one-button-notes-editor').innerText(),'Notes edited in the browser');
+    await page.keyboard.press('Escape');
     assert.ok((await page.evaluate(() => localStorage.getItem('dashboard_single_widget_settings'))).includes('Saved notes'));
     await openMobileSettings();
     await page.keyboard.press('Escape');

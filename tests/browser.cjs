@@ -62,6 +62,27 @@ async function choose(page,id,value) {
   await page.click('#'+id+'-list-'+index);
   assert.equal(await page.inputValue('#'+id),value);
 }
+function clippedParts({selector,xLimit=2,yLimit=2}) {
+  return [...document.querySelectorAll(selector)].filter(el=>el.offsetWidth).map(el=>{
+    let extra=0;
+    // The glass search field grows a transparent tap area around its
+    // baseline. It must never clip the text or create a scroll container.
+    if (el.matches('.glass-search.compact-search')) {
+      const field=el.querySelector('.searchbox');
+      const style=getComputedStyle(field);
+      const scale=Number(getComputedStyle(el).scale);
+      if (getComputedStyle(el).overflowY==='visible' && style.backgroundColor==='rgba(0, 0, 0, 0)' &&
+          field.offsetHeight<=Math.ceil(Math.max(54,24.5/scale))) {
+        extra=Math.max(0,(field.offsetHeight-el.clientHeight)/2);
+      }
+    }
+    return [el.dataset.id||el.className,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight-extra];
+  }).filter(([,x,y])=>x>xLimit||y>yLimit);
+}
+async function openPreview(page,type) {
+  await page.locator('#apps [data-widget-type="'+type+'"]:visible > .preview-open').first().click();
+  await page.locator('#apps [data-widget-type="'+type+'"].fullscreen').first().waitFor();
+}
 async function revealCard(page,tile) {
   const limit=await page.locator('#apps [data-id]').count();
   for (let n=0;n<limit;n++) {
@@ -99,6 +120,10 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
   // Enter hidden panes through their actual controls, just as a user does.
   const click=async selector=>{
     const target=$(selector);
+    if (/^\.(classic-(calendar|ai)-launcher|search-engine-btn)$/.test(selector) &&
+      await target.locator('xpath=ancestor-or-self::*[@data-inert-for-preview]').count()) {
+      await page.locator('.one-button-search-widget:visible .searchbox').first().click();
+    }
     if (await target.isHidden() && await target.count()) {
       if (selector.endsWith(' .single-settings-handle')) return cardSettings($(selector.slice(0,-' .single-settings-handle'.length)),page);
       const parent=await target.evaluate(el=>el.closest('#edit-tools,#dock-actions')?.id||el.dataset.settingsTarget);
@@ -142,6 +167,7 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
 test('failed startup files offer a retry without changing saved content', async t=>{
   const {page,$}=await dashboard(t,390,844,taskCards);
   const editor='.one-button-notes-editor';
+  await openPreview(page,'notes');
   await $(editor).fill('Saved before going offline');
   await $(editor).blur();
   const data=p=>p.evaluate(()=>localStorage.getItem('dashboard_single_widget_settings'));
@@ -329,7 +355,7 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   assert.ok(await $('body.board-layout').count());
 });
 
-test('drag ordering, freeform movement and phone fallback preserve desktop layout',async t=>{
+test('drag ordering and freeform movement keep the same design on narrow displays',async t=>{
   const {page,$,click,saved,reload,resize}=await dashboard(t,1440,900,automatic);
   const drag = async (node,dx,dy) => {
     const r=await node.boundingBox();
@@ -348,7 +374,9 @@ test('drag ordering, freeform movement and phone fallback preserve desktop layou
   assert.ok(next['widget-time'].x>swapped['widget-time'].x+9);
   await click('#single-button-edit-btn');
   await resize(390,844);
-  assert.ok(await $('body[data-board-size="phone"]').count());
+  assert.ok(await $('body[data-board-size="desktop"]').count());
+  assert.deepEqual((await saved('workspace_v1')).views.home.desktop,next);
+  assert.equal(await $('#page-arrows').isVisible(),false);
   await resize(1440,900);
   await reload();
   assert.deepEqual(next,(await saved('workspace_v1')).views.home.desktop);
@@ -474,7 +502,7 @@ test('all widget types fit, have settings and reload on phone and desktop',async
   assert.equal(await page.locator('.one-button-widget').count(),2+types.length-1);
   for(const width of [1440,390,320,1024]){
     await resize(width,800);
-    const clipped = await page.evaluate(()=>[...document.querySelectorAll('.one-button-widget')].filter(el=>el.scrollWidth-el.clientWidth>3||el.scrollHeight-el.clientHeight>4).map(el=>[el.dataset.id,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]));
+    const clipped=await page.evaluate(clippedParts,{selector:'.one-button-widget',xLimit:3,yLimit:4});
     assert.deepEqual(clipped,[],width+'px');
   }
   await click('#single-button-edit-btn');
@@ -571,7 +599,7 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await key('Escape');
   await page.fill('#main-search','');
   await revealCard(page,$('.one-button-notes-widget'));
-  await click('.one-button-notes-actions .expand-widget');
+  await openPreview(page,'notes');
   await page.fill('.one-button-notes-editor','Travel ideas');
   await click('.one-button-notes-history-btn');
   await scan('notes');
@@ -579,8 +607,10 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await scan('rename');
   for (let i=0;i<3;i++) await key('Escape');
   await revealCard(page,$('.one-button-todo-widget'));
+  await openPreview(page,'todo');
   await click('.task-date');
   await scan('task editor');
+  await key('Escape');
   await key('Escape');
   await revealCard(page,$('.one-button-search-widget'));
   await click('.classic-calendar-launcher');
@@ -780,7 +810,7 @@ test('two tabs merge unrelated widget edits and ask before overwriting the same 
 test('expanded notes, formatted text, rename, task undo and reset preserve personal content',async t=>{
   const {page,$,click,key,reload,resize}=await dashboard(t,390,800,taskCards);
   const editor=$('.one-button-notes-editor');
-  await click('.one-button-notes-actions .expand-widget');
+  await openPreview(page,'notes');
   assert.ok(await $('.one-button-notes-widget.fullscreen').isVisible());
   assert.equal(await $('.launcher-header').getAttribute('inert'),'');
   await editor.fill('Travel plans');
@@ -798,7 +828,8 @@ test('expanded notes, formatted text, rename, task undo and reset preserve perso
   await click('#dashboard-notice button');
   assert.equal(await editor.innerText(),'Travel plans');
   await key('Escape');
-  assert.equal(await page.evaluate(()=>document.activeElement.className),'expand-widget');
+  assert.equal(await page.evaluate(()=>document.activeElement.className),'preview-open');
+  await openPreview(page,'todo');
   await $('.one-button-todo-input').fill('Task 1');
   await key('Enter');
   await click('[data-todo-edit-id]');
@@ -811,6 +842,7 @@ test('expanded notes, formatted text, rename, task undo and reset preserve perso
   await click('#dashboard-notice button');
   assert.equal(await page.locator('.one-button-todo-item').count(),2);
   await resize(1440,900);
+  await key('Escape');
   await click('#single-button-edit-btn');
   for (const kind of ['todo','notes']){
     await click('.one-button-'+kind+'-widget .single-settings-handle');
@@ -947,7 +979,13 @@ test('large app shelves avoid per-icon layout work and reuse controls while resi
   assert.ok(count<25,'Expected batched layout work. Recorded '+count+' layouts.');
   assert.equal(await page.locator('.apps-item').count(),160);
   const initial=await page.locator('.apps-item:visible').count();
-  assert.ok(initial>0 && initial<160);
+  assert.equal(initial,160);
+  assert.equal(await $('#page-arrows').isVisible(),false);
+  assert.ok(await page.locator('.apps-item').evaluateAll(links=>links.every(a=>{
+    const r=a.getBoundingClientRect();
+    return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
+      document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('a')===a;
+  })));
   await $('#app-filter').fill('Demo 154');
   assert.equal(await page.locator('.apps-item:visible').count(),1);
   await $('#app-filter').fill('');
@@ -1017,8 +1055,9 @@ test('popular shortcuts, custom names, private addresses and local icon options'
   const edited=$('.apps-item[aria-label="My local link"]');
   assert.equal(await edited.getAttribute('href'),'http://192.168.0.44:1234/');
   assert.equal(await edited.locator('.apps-text-icon').innerText(),'MY');
+  const hint=await $('#main-search').getAttribute('placeholder');
   await resize(320,640);
-  assert.equal(await $('#main-search').getAttribute('placeholder'),'Search');
+  assert.equal(await $('#main-search').getAttribute('placeholder'),hint);
   await resize(1024,768);
   assert.match(await $('#main-search').getAttribute('placeholder'),/Google/);
   await click('#settings-icon');
@@ -1165,8 +1204,10 @@ test('a timer can be stopped without cancelling an open form or losing its draft
   const target='#shortcut-dialog[open] #time-alerts button';
   const input=$('[name=address]');
   for (const method of ['click','escape']) {
+    await openPreview(page,'countdown');
     await click('[data-minutes="1"]');
     await click('.one-button-countdown-start-btn');
+    await click('.fullscreen .preview-close');
     if (method==='escape') await page.clock.fastForward(62000);
     await click('#edit-shortcut');
     await input.fill('https://draft.test/');
@@ -1216,6 +1257,7 @@ test('daily alarm fires once, stops immediately and can be turned off',async t=>
 test('calculator keyboard, keypad, corrections, negatives and errors keep the display in sync',async t=>{
   const {page,click,$,key,add,reload,saved}=await dashboard(t,360,800);
   await add('calculator');
+  await openPreview(page,'calculator');
   const input=$('.one-button-calculator-input');
   const result=$('.one-button-calculator-result');
   for (const [expression,value] of [['2+3*4','14'],['2*-(3 + 4)','-14'],['0.1+0.2','0.3'],['8 ÷ −(2 × 2)','-2'],['1e-5 * 5','0.00005']]) {
@@ -1443,14 +1485,14 @@ test('touch editing keeps the board stationary while grip dragging and tapping s
   const grip=await $('.apps-item .tile-grip').boundingBox();
   const target=await page.locator('.apps-item').nth(1).boundingBox();
   await swipe(grip.x+grip.width/2,grip.y+grip.height/2,grip.x+grip.width/2+target.x-(await $('.apps-item').boundingBox()).x,grip.y+grip.height/2);
-  const map=(await saved('workspace_v1')).views.home.phone;
+  const map=(await saved('workspace_v1')).views.home.desktop;
   assert.ok(map['app-1'].x>map['app-2'].x);
   await $('.apps-item .card-more').tap();
   await page.locator('#card-menu').getByRole('button',{name:'Settings',exact:true}).tap();
   await $('#widget-settings-modal.open').waitFor();
   await key('Escape');
   const app=await $('.apps-item').boundingBox();
-  await swipe(app.x+55,app.y+16,app.x+55,app.y-208);
+  await swipe(app.x+app.width/2,app.y+app.height/2,app.x+app.width/2,app.y-208);
   assert.equal(await page.evaluate(()=>scrollY),0);
   const widget=$('.one-button-time-widget .tile-grip');
   const gripped=await widget.evaluate(el=>{
@@ -1498,7 +1540,7 @@ test('freeform keyboard controls, compact editing and conversion preserve existi
   await click('#single-button-edit-btn');
   await resize(390,800);
   await click('#single-button-edit-btn');
-  await $('body[data-board-size=phone] #edit-tools').waitFor();
+  await $('body[data-board-size=desktop] #edit-tools').waitFor();
   await add('calculator');
   await click('#single-button-edit-btn');
   await resize(1440,900);
@@ -1765,9 +1807,7 @@ test('starter controls and populated widgets fit short screens, small phones and
   if (await $('.one-button-calendar-widget.fullscreen').isVisible()) await page.keyboard.press('Escape');
   for (const [w,h] of [[1366,660],[1024,768],[970,740],[390,844],[320,640],[1440,900]]) {
     await resize(w,h);
-    const problems=await page.evaluate(()=>[...document.querySelectorAll('.one-button-widget,.calendar-grid,.calendar-container,.time-actions,.time-presets,.time-readout,.one-button-countdown-picker,.one-button-calculator-keys,.widget-header,.one-button-todo-form')]
-      .filter(el=>el.offsetWidth && (el.scrollWidth>el.clientWidth+2 || el.scrollHeight>el.clientHeight+2))
-      .map(el=>[el.dataset.id||el.className,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]));
+    const problems=await page.evaluate(clippedParts,{selector:'.one-button-widget,.calendar-grid,.calendar-container,.time-actions,.time-presets,.time-readout,.one-button-countdown-picker,.one-button-calculator-keys,.widget-header,.one-button-todo-form'});
     assert.deepEqual(problems,[],w+'x'+h+' '+JSON.stringify(problems));
   }
 });
@@ -1930,6 +1970,7 @@ test('large note histories only render on demand, search the body and undo delet
     localStorage.dashboard_single_widget_settings=JSON.stringify(data);
   });
   await reload();
+  await openPreview(page,'notes');
   await $('.one-button-notes-editor').pressSequentially('Museum day');
   assert.equal(await page.locator('.history-row').count(),0);
   await click('.one-button-notes-history-btn');
@@ -1946,6 +1987,7 @@ test('large note histories only render on demand, search the body and undo delet
   assert.equal(await page.locator('.history-row').count(),0);
   await reload();
   assert.equal(await $('.one-button-notes-editor').innerText(),'Weekend in Copenhagen');
+  await openPreview(page,'notes');
   await click('.one-button-notes-history-btn');
   await key('Escape');
   await $('.history-row').waitFor({state:'detached'});
@@ -2015,7 +2057,9 @@ test('tiny freeform cards expand to the full tools without moving other tiles',a
     const card='[data-id=widget-'+type+']';
     await revealCard(page,$(card));
     const size=await $(card).boundingBox();
-    assert.ok(size.width>=190 && size.height>=140);
+    const scale=await $(card).evaluate(el=>Number(getComputedStyle(el).scale));
+    assert.ok(scale>0 && scale<=1);
+    assert.ok(size.width/scale>=190-.1 && size.height/scale>=140-.1);
     await click(card+' :is(.mini-widget-open,.expand-widget,.calendar-fullscreen-btn,.one-button-ai-fullscreen-btn):visible');
     assert.ok((await $(card+'.fullscreen').boundingBox()).width>400);
     await key('Escape');
@@ -2040,8 +2084,10 @@ test('recovery salvages partial lists without touching the original until confir
   assert.ok(!await $('#fatal-error-overlay').isVisible());
   assert.equal(await $('.one-button-notes-editor').innerText(),'A readable note');
   assert.equal(await page.locator('.one-button-todo-item').count(),3);
+  await openPreview(page,'todo');
   await $('.one-button-todo-input').fill('A new task');
   await key('Enter');
+  await key('Escape');
   const request=page.waitForEvent('download');
   await click('[data-backup]');
   const snapshot=JSON.parse(await fs.readFile(await (await request).path(),'utf8'));
@@ -2629,7 +2675,8 @@ test('compact tasks align to whole rows and the note title does not repeat its f
     });
     assert.ok(measured[0]>=2 && measured[1],width+'px '+JSON.stringify(measured));
   }
-  await click('.one-button-todo-widget .expand-widget');
+  await $('.one-button-todo-input').blur();
+  await openPreview(page,'todo');
   const full=page.getByText('Meet at the train station for the scenic railway',{exact:true});
   assert.ok(await full.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await key('Escape');
@@ -3133,7 +3180,7 @@ test('compact corner controls, wallpapers and saved layouts work together',async
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/scene-ripples\.webp/);
 });
 
-test('freeform grid drag, resize, lock, undo, duplicate and independent phone placement survive reload',async t=>{
+test('grid drag, resize, lock, undo, duplicate and edits made at phone width survive reload',async t=>{
   const ui=await dashboard(t);
   const {page,$,click,key,saved,resize,reload}=ui;
   const tile=$('.apps-item');
@@ -3192,12 +3239,13 @@ test('freeform grid drag, resize, lock, undo, duplicate and independent phone pl
   await $('.card-more').waitFor();
   await tile.focus();
   await key('Alt+ArrowDown');
-  assert.ok((await view()).phone[id].y>0);
-  assert.deepEqual((await view()).desktop,desktop);
+  const changed=(await view()).desktop;
+  assert.ok(changed[id].y>desktop[id].y);
+  assert.ok(!(await view()).phone);
   await resize(1440,900);
-  assert.deepEqual((await view()).desktop,desktop);
+  assert.deepEqual((await view()).desktop,changed);
   await reload();
-  assert.deepEqual((await view()).desktop,desktop);
+  assert.deepEqual((await view()).desktop,changed);
 });
 
 test('freeform pages support empty and copied pages, moving a card, search and last page startup',async t=>{
@@ -3490,6 +3538,18 @@ test('a first visit can launch shortcuts before the app or stylesheet arrives, w
       assert.equal(early.length,5);
       assert.equal(await page.evaluate(()=>localStorage.length),0,'No work to persist before launch');
       assert.equal(await page.evaluate(()=>!!performance.getEntriesByName('dashboard-interactive').length),false);
+      if (width===1920) {
+        await page.setViewportSize({width:960,height:460});
+        await page.waitForFunction(()=>document.querySelector('.instant-link').getBoundingClientRect().width<110);
+        const compact=await geometry();
+        assert.equal(compact.length,early.length);
+        for (const [i,anchor] of compact.entries()) {
+          for (let j=3;j<7;j++) assert.ok(Math.abs(anchor[j]-early[i][j]/2)<.03);
+        }
+        await page.setViewportSize({width,height});
+        await page.waitForFunction(()=>document.querySelector('.instant-link').getBoundingClientRect().width>110);
+        assert.deepEqual(await geometry(),early);
+      }
       if (width===1920 || width===390) {
         const opened=context.waitForEvent('page',{timeout:5000});
         await page.locator('a[data-id="app-1"]').click();
@@ -3683,7 +3743,7 @@ test('rotating between mobile and landscape uses the new width and keeps the edi
   await $('.card-more').waitFor();
   for (const [width,height] of [[1440,900],[390,750],[670,345],[320,640],[844,390],[412,918]]) {
     await resize(width,height);
-    await page.waitForFunction(size=>document.body.dataset.boardSize===size,width<600?'phone':width<1060?'tablet':'desktop');
+    await page.waitForFunction(w=>Math.abs(document.documentElement.clientWidth-w)<2,width);
     const result=await page.evaluate(()=>{
       const dock=document.querySelector('.launcher-header').getBoundingClientRect();
       const toolbar=document.querySelector('.edit-dock').getBoundingClientRect();
@@ -3692,7 +3752,7 @@ test('rotating between mobile and landscape uses the new width and keeps the edi
     });
     assert.equal(result.width,width);
     assert.ok(Math.abs(result.scale-1)<.02);
-    assert.equal(result.slice,width<600?'phone':width<1060?'tablet':'desktop');
+    assert.equal(result.slice,'desktop');
     assert.ok(result.top>=0 && result.top<result.bottom && result.bottom<=height && result.edge>=0,JSON.stringify(result));
     assert.ok(await $('#single-button-edit-btn').evaluate(el=>{const rect=el.getBoundingClientRect();return document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)?.closest('button')===el;}));
   }
@@ -3749,7 +3809,7 @@ test('precise movement, overlapping layers, keyboard copies and free pixel movem
   const before=await apps.nth(0).boundingBox();
   await apps.nth(0).focus();
   await key('Alt+ArrowRight');
-  assert.equal((await apps.nth(0).boundingBox()).x,before.x+1);
+  assert.ok(Math.abs((await apps.nth(0).boundingBox()).x-before.x-1)<.05,'move by one screen pixel');
   const other=(await map())[b];
   await apps.nth(0).locator('.card-more').click();
   await click('#card-menu .position-options summary');
@@ -3918,8 +3978,11 @@ test('accessibility checks for the page editor, layouts and planning tools',asyn
   await resize(390,844);
   if (await $('#edit-tools').isVisible()) await click('#single-button-edit-btn');
   await revealCard(page,$('[data-widget-type=habit]'));
-  await click('[data-action="Check in today"]');
   await scan('new cards');
+  await openPreview(page,'habit');
+  await click('[data-action="Check in today"]');
+  await scan('full-size habit');
+  await key('Escape');
   await click('#single-button-edit-btn');
   await revealCard(page,$('[data-widget-type=world]'));
   await click('[data-widget-type=world] .single-settings-handle');
@@ -4353,13 +4416,14 @@ for (const touch of [false,true]) test('smallest shortcuts, search, clock and we
         const type=card.dataset.widgetType;
         const [w,h]=({app:[94,82],time:[194,86],weather:[145,60],search:[244,51]})[type]||[92,64];
         const bounds=card.getBoundingClientRect();
-        if (bounds.width<w-1 || bounds.height<h-1) failures.push([type,'size',bounds.width,bounds.height]);
+        const scale=Number(getComputedStyle(card).scale);
+        if (!(scale>0) || bounds.width/scale<w-1 || bounds.height/scale<h-1) failures.push([type,'size',bounds.width,bounds.height]);
         const buttons=[...card.querySelectorAll(':scope > :is(.card-more,.single-resize-handle,.single-settings-handle,.tile-grip)')].filter(b=>b.offsetWidth);
         if(!buttons.some(b=>b.matches('.card-more'))||!buttons.some(b=>b.matches('.single-resize-handle'))) failures.push([type,'missing']);
         const previous=[];
         for (const btn of buttons) {
           const r=btn.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
-          if(r.width<24 || r.height<24 || r.left<bounds.left-1 || r.top<bounds.top-1 || r.right>bounds.right+1 || r.bottom>bounds.bottom+1) failures.push([type,btn.className,'outside']);
+          if(r.width/scale<23.9 || r.height/scale<23.9 || r.left<bounds.left-1 || r.top<bounds.top-1 || r.right>bounds.right+1 || r.bottom>bounds.bottom+1) failures.push([type,btn.className,'outside']);
           if (previous.some(b=>b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top)) failures.push([type,btn.className,'overlap']);
           previous.push(r);
           if (y>1 && y<innerHeight-72 && !btn.contains(document.elementFromPoint(x,y))) failures.push([type,btn.className,'covered']);

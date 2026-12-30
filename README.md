@@ -12,7 +12,7 @@ Open the dashboard and save its address as your browser’s homepage or startup 
 
 Choose **Settings → Shortcuts → Open in a new tab** to keep the dashboard open when you launch a site. Turn it off to replace the current tab. A shortcut’s own settings can override this choice. Middle-click and your browser’s modifier keys still work on links.
 
-The first set of shortcuts uses ordinary links that work while scripts and styles load. On return visits, the browser can use saved positions for the same layout and window size. Search, Settings, sign-in and live services do not have to finish before you can open those links.
+The first set of shortcuts uses ordinary links that work while scripts and styles load. On return visits, the browser scales the saved shortcut positions to the current window, even on a screen you haven’t used before. Search, Settings, sign-in and live services do not have to finish before you can open those links.
 
 ## Build a page
 
@@ -20,12 +20,14 @@ A new dashboard starts with the clock, search and five shortcuts. The top-left p
 
 Choose **Edit** to show the tools at the bottom centre. Pick **Designs** to preview 14 starting points, including **Simple apps**, **Day planner**, **Movie night** and **Deep focus**. You can also copy the current page, start blank or reuse a saved layout. Press **Done** when you finish.
 
-Use the side arrows, swipe across the background or press **Alt Page Up** or **Alt Page Down**. On smaller displays, the arrows take you through any extra rows before moving to the next page. The dashboard itself stays within the window.
+Your whole page scales together when you resize, zoom or move the window between monitors. Your cards keep their places, sizes relative to one another and order. A different screen shape leaves more wallpaper at the sides or above and below. The dashboard does not scroll or split into extra pages.
+
+The side arrows only appear when you have more than one page. To switch, use the arrows, swipe across the background or press **Alt Page Up** or **Alt Page Down**.
 
 | To | Use |
 | --- | --- |
 | Start fresh | Choose **Edit → Designs → Blank page**. Name it and select **Create page**. |
-| Reuse a larger layout | In a phone or tablet window with custom positions, choose **Edit → Grid → Follow desktop layout** (or **Follow tablet layout**). You can undo the change. |
+| Use a previous arrangement | If you saved separate positions on a phone or tablet, **Edit → Grid** lets you choose those positions for the whole page. Undo switches back. |
 | Move or resize | Press **Edit**, drag a card or pull its corner. On touchscreens, use the grip. To undo a resize later, open the card’s three-dot menu and choose **Restore size**. |
 | Place a new card | Double-click empty space in Edit, or choose **Shortcut** or **Widget**. |
 | Select a group | Shift-click several cards, then move, align, duplicate or send them to a different page. |
@@ -37,7 +39,7 @@ Use the side arrows, swipe across the background or press **Alt Page Up** or **A
 
 ![The freeform editor with a selected card, snap grid and resize handles](docs/grid.webp)
 
-When you resize a window, zoom or move between monitors, the grid adapts to the available space. Returning to the original size restores the same arrangement. You can save separate adjustments for phone, tablet and desktop widths. Existing pixel layouts are read by the same grid.
+An edit on a smaller monitor updates the same layout you see on your main display. Shortcuts still open with one click. In very small windows, select a multi-button widget such as the calculator to use its controls at full size. Press **Esc** to return. Settings, the edit bar and expanded widgets always use the space available in the current window.
 
 Removing a page keeps it in **Edit → Pages** for recovery. Its shortcuts, notes and tasks stay with it. Applying a layout to a page reuses matching cards and keeps extra ones.
 
@@ -50,7 +52,7 @@ Removing a page keeps it in **Edit → Pages** for recovery. Its shortcuts, note
 
 For a five-column launcher, choose **Centred** in **Layouts**. Change the number of columns in **Edit → Grid**. You can move each card individually afterward.
 
-[All designs](docs/designs.webp) · [Saved layouts](docs/layouts.webp) · [Phone layout](docs/mobile.webp) · [Shortcut settings](docs/settings.webp) · [Wallpapers](docs/wallpapers.webp)
+[All designs](docs/designs.webp) · [Saved layouts](docs/layouts.webp) · [Smaller window](docs/compact.webp) · [Phone layout](docs/mobile.webp) · [Shortcut settings](docs/settings.webp) · [Wallpapers](docs/wallpapers.webp)
 
 ## Apps, widgets and search
 

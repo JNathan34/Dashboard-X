@@ -1,7 +1,7 @@
 import catalog from './catalog.json' with {type:'json'};
 
-// Each row lists its cards in reading order. Narrow windows wrap the row
-// using the actual minimum width of each widget. Widths are upper bounds.
+// Each row lists its cards in reading order. Widths are upper bounds in
+// the design grid. The finished page scales as a whole on every display.
 const row=(cards,h,w=1240,weights)=>({cards,h,w,...(weights?{weights}:{})});
 const apps=(...names)=>row(names,137,Math.min(1300,names.length*189));
 const header=row(['time'],124,535);

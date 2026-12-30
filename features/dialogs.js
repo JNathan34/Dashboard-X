@@ -72,7 +72,7 @@ export function setupDialogs() {
     toggleExpanded();
   },true);
   document.addEventListener('click', event=>{
-    const button = event.target.closest('.expand-widget,.mini-widget-open');
+    const button = event.target.closest('.expand-widget,.mini-widget-open,.preview-open');
     if (button) toggleExpanded(button.closest('.one-button-widget'),button);
   });
   const panels = [...document.querySelectorAll('#settings-panel,#widget-picker-modal,#widget-settings-modal')];

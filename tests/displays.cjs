@@ -65,6 +65,13 @@ async function inspect(p,label='') {
     }
     const viewport=document.scrollingElement;
     if (viewport.scrollHeight>innerHeight+1||viewport.scrollWidth>innerWidth+1||scrollX||scrollY) problems.push(['scroll',viewport.scrollWidth,viewport.scrollHeight,scrollX,scrollY]);
+    if (!document.body.classList.contains('one-button-edit')) {
+      for (const link of visible('a.apps-item:not(.other-page)')) {
+        const {x,y,w,h}=rect(link);
+        const target=document.elementFromPoint(x+w/2,y+h/2);
+        if (target?.closest('a')!==link) problems.push(['shortcut covered',rect(link),target && rect(target)]);
+      }
+    }
     const hot=visible('#edit-tools')[0];
     if (hot) {
       const {x,w}=rect(hot);
@@ -74,6 +81,23 @@ async function inspect(p,label='') {
   });
   assert.deepEqual(board.problems,[],engine+' '+label+' '+board.width+'x'+board.height+' @'+board.dpr+': '+JSON.stringify(board.problems.slice(0,3)));
   return board;
+}
+// Infer a single affine transform from one anchor and check every remaining
+// position and dimension against it. The same number of cards is not enough.
+function assertScaled(reference,board) {
+  assert.equal(board.tiles.length,reference.tiles.length);
+  const first=reference.tiles[0], anchor=board.tiles.find(t=>t.id===first.id);
+  const scale=anchor.w/first.w;
+  assert.ok(scale>0);
+  const dx=anchor.x-scale*first.x,dy=anchor.y-scale*first.y;
+  for(const item of reference.tiles) {
+    const actual=board.tiles.find(t=>t.id===item.id);
+    assert.ok(actual,item.id+' missing');
+    for(const [name,offset] of [['x',dx],['y',dy],['w',0],['h',0]]) {
+      const delta=actual[name]-item[name]*scale-offset;
+      assert.ok(Math.abs(delta)<.6,item.id+' '+name+' moved '+delta+'px at '+board.width+'x'+board.height);
+    }
+  }
 }
 async function addPage(p,key){
   await edit(p);
@@ -104,10 +128,12 @@ test('high zoom keeps the arrows clear of the profile, settings and wrapped tool
     for (const mode of ['view','edit']) {
       if (mode==='edit') await edit(p);
       const saved=await state(p);
-      for (const size of [[768,320],[600,300],[540,266],[460,218],[384,195],[320,240],[320,180],[273,184],[640,146],desktop]) {
+      const reference=await inspect(p,preset+' reference');
+      for (const size of [[768,320],[600,300],[540,266],[460,218],[384,195],[320,240],[320,180],[273,184],[240,361],[240,480],[640,146],desktop]) {
         await resize(p,size);
         const board=await inspect(p,preset+' '+mode);
-        assert.ok(board.tiles.length);
+        assertScaled(reference,board);
+        assert.equal(await p.locator('#page-next').isVisible(),preset!=='home');
         assert.equal(await state(p),saved);
       }
       if (mode==='edit') await edit(p);
@@ -130,10 +156,9 @@ test('the same tab preserves an edited grid across monitor, zoom and orientation
   for (const size of screens) {
     await resize(p,size);
     const board=await inspect(p,'swapped');
-    if (size[0]>900) {
-      assert.equal(board.tiles.length,7);
-      assert.ok(box(board,'app-1').x>box(board,'app-2').x);
-    }
+    assertScaled(first,board);
+    assert.ok(box(board,'app-1').x>box(board,'app-2').x);
+    assert.equal(await p.locator('#page-next:visible').count(),0);
     assert.equal(await state(p),saved);
   }
   assert.deepEqual((await inspect(p)).tiles,first.tiles);
@@ -145,6 +170,7 @@ test('the same tab preserves an edited grid across monitor, zoom and orientation
       await settled(p);
       const next=await inspect(p,'DPI switch');
       assert.equal(next.dpr,deviceScaleFactor);
+      assertScaled(first,next);
       assert.equal(await state(p),saved);
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -155,7 +181,7 @@ test('the same tab preserves an edited grid across monitor, zoom and orientation
   await p.waitForSelector('body.board-layout:not(.dashboard-layout-pending)');
   assert.deepEqual((await inspect(p,'reloaded')).tiles,first.tiles);
 });
-test('every design keeps all of its cards reachable without page scrolling',async t=>{
+test('every design fits on its original page, using one scale for every card',async t=>{
   const p=await context(t);
   const {pageDesigns}=await import('../features/designs.js');
   const designs=pageDesigns();
@@ -168,23 +194,11 @@ test('every design keeps all of its cards reachable without page scrolling',asyn
     assert.equal(start.tiles.length,design.slots.length,name);
     for (const size of [[1366,650],[820,675],[390,844],[320,568],[844,390]]) {
       await resize(p,size);
-      const seen=new Set();
-      const url=p.url();
-      for (;;) {
-        const {tiles}=await inspect(p,name);
-        assert.ok(tiles.length,name+' empty display');
-        for (const {id} of tiles) {
-          assert.ok(!seen.has(id),name+' repeats '+id);
-          seen.add(id);
-        }
-        if (seen.size>=design.slots.length) break;
-        await click(p,'#page-next');
-        await settled(p);
-        assert.equal(p.url(),url,name+' skipped a widget');
-      }
-      assert.equal(seen.size,design.slots.length,name);
+      const board=await inspect(p,name);
+      assertScaled(start,board);
+      assert.equal(board.tiles.length,design.slots.length,name+' split across screens');
       assert.equal(await state(p),saved);
-      // Returning to the monitor must select the single, complete display.
+      // The original sizes and positions must return exactly.
       await resize(p,desktop);
       assert.deepEqual((await inspect(p,name)).tiles,start.tiles);
     }
@@ -230,41 +244,51 @@ test('moving a window in the middle of a drag cancels its preview without saving
   }
 });
 
-test('quick launch retains the matching shortcut positions when opening tabs on different monitors',async t=>{
+test('early shortcuts fit unseen window sizes before the main script loads and stay put on handoff',async t=>{
   const p=await context(t);
   await swap(p);
   const established=await state(p);
-  const expected=new Map();
   const key='dashboard_launch_geometry_v1';
-  for (const size of [desktop,[1366,676],[1536,764]]) {
-    await resize(p,size);
-    await p.waitForFunction(key=>{
-      const layout=JSON.parse(localStorage.getItem(key)||'{}');
-      return layout.width===innerWidth && layout.height===innerHeight && layout.tiles?.length===5;
-    },key);
-    const {tiles}=await inspect(p);
-    expected.set(size[0],{size,tiles:tiles.filter(e=>e.id.startsWith('app-'))});
-  }
-  for (const {size:[width,height],tiles} of expected.values()) {
-    const next=await p.context().newPage();
-    await next.setViewportSize({width,height});
-    let release;
-    const gate=new Promise(resolve=>{release=resolve;});
-    await next.route('**/script.min.js?*',async route=>{await gate;await route.continue().catch(()=>{});});
-    try {
-      await next.goto(origin,{waitUntil:'commit'});
-      await next.waitForSelector('.instant-link',{timeout:4000});
+  await p.waitForFunction(key=>{
+    const layout=JSON.parse(localStorage.getItem(key)||'{}');
+    const left=id=>layout.tiles.find(link=>link[0]===id)?.[1];
+    return layout.board && layout.tiles?.length===5 && left('app-1')>left('app-2');
+  },key);
+  const hint=()=>p.evaluate(key=>localStorage.getItem(key),key);
+  const original=await hint();
+  const next=await p.context().newPage();
+  const sizes=[[912,540],desktop,[960,460],[363,713],[1366,676],[1536,764]];
+  await next.setViewportSize({width:sizes[0][0],height:sizes[0][1]});
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await next.route('**/script.min.js?*',async route=>{await gate;await route.continue().catch(()=>{});});
+  const expected=new Map();
+  try {
+    await next.goto(origin,{waitUntil:'commit'});
+    await next.waitForSelector('.instant-link',{timeout:4000});
+    for (const size of sizes) {
+      await resize(next,size);
       const links=await next.locator('a.instant-link').evaluateAll(anchors=>anchors.map(a=>{
         const {x,y,width:w,height:h}=a.getBoundingClientRect();
         const id=document.elementFromPoint(x+w/2,y+h/2)?.closest('a')?.dataset.id;
         return {x,y,w,h,id};
       }));
-      assert.deepEqual(links,tiles);
-      assert.equal(await state(p),established);
-    } finally { release(); }
-    await next.waitForSelector('body:not(.dashboard-layout-pending) .apps-item');
-    await next.close();
+      assert.equal(links.length,5);
+      assert.ok(links.every(link=>link.id),'each early link is clickable at '+size);
+      expected.set(size,links);
+    }
+    assert.equal(await state(p),established);
+  } finally {release();}
+  await next.waitForSelector('body:not(.dashboard-layout-pending) .apps-item');
+  for (const size of [...sizes].reverse()) {
+    await resize(next,size);
+    const {tiles}=await inspect(next);
+    assert.deepEqual(tiles.filter(e=>e.id.startsWith('app-')),expected.get(size),'startup position at '+size);
   }
+  await next.waitForTimeout(180);
+  assert.equal(await hint(),original,'resizing never rewrites the saved design geometry');
+  assert.equal(await state(next),established);
+  await next.close();
 });
 
 test('expanded notes stay editable through rotation, then return to a visible card',async t=>{
@@ -285,51 +309,63 @@ test('expanded notes stay editable through rotation, then return to a visible ca
   await p.keyboard.press('Escape');
   await settled(p);
   await inspect(p,'after rotation');
-  await p.locator('.one-button-notes-widget:visible .expand-widget').click({trial:true});
+  await click(p,'.one-button-notes-widget:visible .preview-open');
+  assert.equal(await note.innerText(),'Keep the insertion point');
 });
 
-test('a small window can follow the desktop layout again, with confirmation and Undo',async t=>{
+test('editing on a small display updates one grid and Undo works on a larger display',async t=>{
   const p=await context(t);
   await swap(p);
-  const desktopLayout=JSON.parse(await state(p)).views.home.desktop;
+  const original=JSON.parse(await state(p)).views.home;
   await resize(p,[390,844]);
   await edit(p);
-  const grid=()=>click(p,'#grid-options');
-  await grid();
-  assert.equal(await p.locator('[data-follow]').count(),0);
+  await click(p,'#grid-options');
   await p.locator('#board-options [name=columns]').fill('2');
   await click(p,'#board-options .primary');
   await settled(p);
-  const local=JSON.parse(await state(p)).views.home;
-  assert.equal(local.phoneColumns,2);
-  const apps=(await inspect(p,'edited phone columns')).tiles.filter(el=>el.id.startsWith('app-'));
+  const changed=JSON.parse(await state(p)).views.home;
+  assert.equal(changed.columns,2);
+  assert.ok(!changed.phone && !changed.tablet);
+  assert.notDeepEqual(original.desktop,changed.desktop);
+  const small=await inspect(p,'edited at 390 pixels');
+  const apps=small.tiles.filter(el=>el.id.startsWith('app-'));
   assert.equal(apps.filter(el=>el.y===apps[0].y).length,2);
-  assert.deepEqual(local.desktop,desktopLayout);
-  await grid();
-  assert.equal(await p.locator('#board-options [name=columns]').inputValue(),'2');
-  await click(p,'[data-follow=desktop]');
-  await p.keyboard.press('Escape');
-  await p.locator('.confirm-action[open]').waitFor({state:'hidden'});
-  assert.deepEqual(JSON.parse(await state(p)).views.home,local);
-  await click(p,'[data-follow=desktop]');
-  await click(p,'.confirm-action .primary');
-  await p.locator('#board-options').waitFor({state:'hidden'});
-  const restored=JSON.parse(await state(p)).views.home;
-  assert.deepEqual(restored.desktop,desktopLayout);
-  assert.ok(!restored.phone && !restored.phoneColumns);
-  const links=(await inspect(p,'following desktop')).tiles.filter(el=>el.id.startsWith('app-'));
-  assert.ok(links.find(el=>el.id==='app-1').x>links.find(el=>el.id==='app-2').x);
-  await click(p,'#grid-undo');
-  assert.deepEqual(JSON.parse(await state(p)).views.home,local);
-  await click(p,'#grid-redo');
-  assert.deepEqual(JSON.parse(await state(p)).views.home,restored);
-  await edit(p);
   await resize(p,desktop);
-  await inspect(p,'desktop after phone reset');
-  assert.deepEqual(JSON.parse(await state(p)).views.home.desktop,desktopLayout);
+  assertScaled(small,await inspect(p,'shared desktop'));
+  await click(p,'#grid-undo');
+  assert.deepEqual(JSON.parse(await state(p)).views.home,original);
+  await click(p,'#grid-redo');
+  assert.deepEqual(JSON.parse(await state(p)).views.home,changed);
 });
 
-test('resizing across a grid boundary retires stale numeric fields without changing cards',async t=>{
+test('older alternate arrangements stay available without automatically changing the active grid',async t=>{
+  const p=await context(t);
+  await swap(p);
+  const original=JSON.parse(await state(p)).views.home.desktop;
+  await p.evaluate(()=>{
+    const state=JSON.parse(localStorage.dashboard_workspace_v1);
+    state.views.home.phone={'app-1':{x:0,y:0,w:5,h:6},'app-2':{x:6,y:0,w:5,h:6}};
+    localStorage.dashboard_workspace_v1=JSON.stringify(state);
+  });
+  await p.reload();
+  await p.waitForSelector('body.board-layout:not(.dashboard-layout-pending) a.apps-item');
+  await resize(p,[390,844]);
+  const pos=async id=>(await p.locator('a[data-id="app-'+id+'"]').boundingBox()).x;
+  assert.ok(await pos(1)>await pos(2));
+  await edit(p);
+  await click(p,'#grid-options');
+  await click(p,'#board-options button:has-text("Use phone positions")');
+  await settled(p);
+  assert.ok(await pos(1)<await pos(2));
+  const phone=await inspect(p,'old phone map');
+  await resize(p,desktop);
+  assertScaled(phone,await inspect(p,'chosen phone positions on large display'));
+  await click(p,'#grid-undo');
+  assert.deepEqual(JSON.parse(await state(p)).views.home.desktop,original);
+  assert.ok(await pos(1)>await pos(2));
+});
+
+test('resizing keeps open numeric fields in a single coordinate system without applying drafts',async t=>{
   const p=await context(t);
   await swap(p);
   const before=await state(p);
@@ -338,12 +374,14 @@ test('resizing across a grid boundary retires stale numeric fields without chang
   await click(p,'#card-menu summary');
   await p.locator('#card-menu [name=w]').fill('50');
   await resize(p,[920,710]);
-  await p.locator('#card-menu').waitFor({state:'hidden'});
+  assert.equal(await p.locator('#card-menu [name=w]').inputValue(),'50');
+  await p.keyboard.press('Escape');
   assert.equal(await state(p),before);
   await click(p,'#grid-options');
   await p.locator('#board-options [name=columns]').fill('8');
   await resize(p,[390,844]);
-  await p.locator('#board-options').waitFor({state:'hidden'});
+  assert.equal(await p.locator('#board-options [name=columns]').inputValue(),'8');
+  await p.keyboard.press('Escape');
   assert.equal(await state(p),before);
   await edit(p);
   await resize(p,desktop);
@@ -386,4 +424,148 @@ test('Restore size returns a resized shortcut to its original bounds after visit
   await resize(p,[900,690]);
   await resize(p,desktop);
   assert.deepEqual(await bounds(),original);
+});
+
+test('a half-size window halves the clock, icons, labels and search field with their cards',async t=>{
+  const p=await context(t);
+  // Wait for the actual resize animation frames. Clock digits use tabular numerals.
+  const content=()=>p.evaluate(()=>{
+    const selectors=['#time-widget .one-button-time-value','#time-widget .one-button-time-date',
+      '#search .search-engine-btn','#main-search','.apps-item .app-mark','.apps-item .app-mark :is(svg,img)','.apps-item .apps-text'];
+    const tiles=[];
+    for(const selector of selectors) {
+      [...document.querySelectorAll(selector)].forEach((el,i)=>{
+        let {x,y,width:w,height:h}=el.getBoundingClientRect();
+        // The invisible tap area grows at phone sizes. Compare the text line.
+        if(selector==='#main-search') {
+          const font=parseFloat(getComputedStyle(el).fontSize)*Number(getComputedStyle(el.closest('[data-id]')).scale);
+          y+=(h-font)/2;h=font;
+        }
+        if(w && h) tiles.push({x,y,w,h,id:selector+' '+i});
+      });
+    }
+    return {width:innerWidth,height:innerHeight,tiles};
+  });
+  await settled(p);
+  const reference=await content();
+  assert.ok(reference.tiles.length>=14);
+  for(const size of [[960,460],[700,530],[390,844],[1536,720],[2560,1230],desktop]){
+    await resize(p,size);
+    const board=await content();
+    assertScaled(reference,board);
+    if(size[0]===960) {
+      for (const [i,tile] of board.tiles.entries()) {
+        for(const key of ['x','y','w','h']) assert.ok(Math.abs(tile[key]-reference.tiles[i][key]/2)<.6,tile.id+' '+key+' '+tile[key]+' vs '+reference.tiles[i][key]/2);
+      }
+    }
+    assert.equal(await p.locator('#page-next').isVisible(),false);
+  }
+});
+
+test('tiny search stays put until used and keeps direct launchers, text and Escape',async t=>{
+  const p=await context(t);
+  await p.evaluate(()=>{
+    const pref=JSON.parse(localStorage.dashboard_settings_widgets||'{}');
+    localStorage.dashboard_settings_widgets=JSON.stringify({...pref,showCalendarSearchLauncher:true,showAiSearchLauncher:true});
+  });
+  await p.reload();
+  await p.waitForSelector('body.board-layout:not(.dashboard-layout-pending) a.apps-item');
+  const home=await inspect(p);
+  await resize(p,[390,844]);
+  const tiny=await inspect(p);
+  assertScaled(home,tiny);
+  const tap=async s=>{
+    const r=await p.locator(s).first().boundingBox();
+    assert.ok(r,s+' missing');
+    await p.mouse.click(r.x+r.width/2,r.y+r.height/2);
+    await settled(p);
+  };
+  for (const [selector,opened] of [
+    ['.classic-calendar-launcher','.one-button-calendar-widget.fullscreen'],
+    ['.classic-ai-launcher','.one-button-ai-widget.fullscreen'],
+    ['#search .search-engine-btn','#search .engine-menu-open']
+  ]) {
+    await tap(selector);
+    await p.locator(opened).waitFor();
+    await p.keyboard.press('Escape');
+    await p.locator(opened).waitFor({state:'hidden'});
+    await settled(p);
+    assert.deepEqual((await inspect(p,selector)).tiles,tiny.tiles);
+  }
+  await tap('#main-search');
+  await p.keyboard.type('example');
+  assert.ok((await p.locator('#search').boundingBox()).height>=44);
+  assert.equal(await p.locator('#main-search').inputValue(),'example');
+  await p.keyboard.press('Escape');
+  await settled(p);
+  assertScaled(home,await inspect(p));
+  await resize(p,desktop);
+  assert.deepEqual((await inspect(p)).tiles,home.tiles);
+});
+
+test('moving a live note between screens preserves the caret without opening a dialog',async t=>{
+  const p=await context(t);
+  await addPage(p,'plan');
+  const editor=p.locator('.one-button-notes-editor:visible').first();
+  await editor.fill('In progress');
+  await editor.press('End');
+  const before=await inspect(p);
+  await resize(p,[410,812]);
+  assertScaled(before,await inspect(p));
+  assert.ok(await editor.evaluate(el=>el.contains(document.activeElement)),'lost focus in the note');
+  await p.keyboard.type(' still');
+  assert.equal(await editor.innerText(),'In progress still');
+  await editor.blur();
+  const open=p.locator('.one-button-notes-widget:visible .preview-open');
+  await open.click();
+  assert.equal(await p.locator('.fullscreen .one-button-notes-editor').innerText(),'In progress still');
+  await p.keyboard.press('Escape');
+  await settled(p);
+  assert.ok(await open.evaluate(el=>el===document.activeElement));
+  await resize(p,desktop);
+  assert.deepEqual((await inspect(p)).tiles,before.tiles);
+  assert.equal(await editor.innerText(),'In progress still');
+});
+
+test('pointer deltas, unsnapped keyboard steps and double-click placement follow the scaled grid',async t=>{
+  const p=await context(t,1.25);
+  await resize(p,[960,540]);
+  await edit(p);
+  await click(p,'#grid-options');
+  await p.locator('#board-options select[name=snap]').selectOption('0');
+  await click(p,'#board-options .primary');
+  await settled(p);
+  const app=p.locator('.apps-item:visible').last();
+  const start=await app.boundingBox();
+  const x=start.x+start.width/2,y=start.y+start.height/2;
+  await p.mouse.move(x,y);
+  await p.mouse.down();
+  await p.mouse.move(x+54,y+44,{steps:8});
+  await p.mouse.up();
+  await settled(p);
+  const moved=await app.boundingBox();
+  assert.ok(Math.abs(moved.x-start.x-54)<1.1 && Math.abs(moved.y-start.y-44)<1.1,'drag must track pointer');
+  await app.focus();
+  await p.keyboard.press('Alt+ArrowRight');
+  await p.keyboard.press('Alt+Shift+ArrowDown');
+  await settled(p);
+  const key=await app.boundingBox();
+  assert.ok(Math.abs(key.x-moved.x-1)<.05 && Math.abs(key.height-moved.height-1)<.05);
+  const board=await inspect(p);
+  await resize(p,desktop);
+  assertScaled(board,await inspect(p));
+  await resize(p,[960,540]);
+  const {left,top,dx,dy}=await p.evaluate(()=>{
+    const get=n=>parseFloat(getComputedStyle(document.body).getPropertyValue('--'+n));
+    return {left:get('grid-left'),top:get('board-edge'),dx:get('pitch-x'),dy:get('pitch-y')};
+  });
+  await p.mouse.dblclick(left+dx*1.4,top+dy*2.4);
+  await click(p,'.widget-picker-item[data-widget-type=analog]');
+  await p.locator('.one-button-widget[data-widget-type=analog]').waitFor();
+  await settled(p);
+  const clock=await p.locator('[data-id][data-widget-type=analog]').boundingBox();
+  assert.ok(Math.abs(clock.x-(left+dx))<.2 && Math.abs(clock.y-(top+2*dy))<.2,JSON.stringify(clock));
+  const after=await inspect(p);
+  await resize(p,desktop);
+  assertScaled(after,await inspect(p));
 });

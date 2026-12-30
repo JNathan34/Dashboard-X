@@ -16,7 +16,7 @@ body.dashboard-layout-pending:has(.instant-link) #container,
 body.dashboard-layout-pending:has(.instant-link) #apps,
 body.dashboard-layout-pending:has(.instant-link) #apps-loop {display:contents!important;opacity:1!important;visibility:visible!important}
 body.dashboard-layout-pending #apps-loop .instant-link {
-  pointer-events:auto;position:absolute;display:block;box-sizing:border-box;container-type:size;
+  pointer-events:auto;position:fixed;display:block;box-sizing:border-box;container-type:size;
   z-index:2;visibility:visible;overflow:hidden;border-radius:16px;
   border:1px solid #ffffff36;background:linear-gradient(160deg,#28374e77,#090f1f99);
   backdrop-filter:blur(16px) saturate(130%);text-align:center;text-decoration:none;color:#fff;

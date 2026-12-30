@@ -1,5 +1,9 @@
-/* Dashboard pages and the freeform grid. The canvas origin never changes
-   when the tools open, which keeps the pointer over its starting cell. */
+/* A page keeps one design coordinate system. Screen controls and expanded
+   widgets stay independent of the scaled cards. */
+body.one-button-mode.board-layout #apps :is(.apps-item,.one-button-widget)[data-id]:not(.fullscreen) {
+  scale:var(--tile-scale,1);
+  transform-origin:0 0;
+}
 body.one-button-mode [hidden],body #apps .other-page:not(.fullscreen,.page-leaving),body #apps .server-locked,
 body #apps .card-more,body:not(.board-layout) :is(#grid-options,#grid-caption,#selection-options,#grid-undo,#grid-redo),
 body:not(.board-layout) #board-add {display:none!important}
@@ -65,7 +69,7 @@ body.board-layout #apps-loop .apps-text span {font-size:inherit}
 body.board-layout.one-button-edit #container {
   background-image:radial-gradient(circle at 1px 1px,#ffffff75 1px,transparent 1.6px),
     linear-gradient(to right,#ffffff0f 1px,transparent 1px),linear-gradient(to bottom,#ffffff0f 1px,transparent 1px);
-  background-size:var(--pitch-x) var(--pitch-y);background-position:var(--board-left) var(--board-edge);
+  background-size:var(--pitch-x) var(--pitch-y);background-position:var(--grid-left) var(--board-edge);
 }
 body.board-layout.one-button-edit #apps :is(.apps-item,.one-button-widget):not(.fullscreen) {
   cursor:grab;outline:1px dashed #ffffff8c;outline-offset:1px;user-select:none;touch-action:pan-y;transition:none;
@@ -276,4 +280,42 @@ body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps
 @media(max-width:449px) {
   #board-options .preference-list label:has(select),#page-appearance label {display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
   #board-options .preference-list label select,#page-appearance label select {width:100%}
+}
+
+/* The scaled card is a live preview on a very small screen. Use the
+   full-size dialog for multi-button tools without changing their grid. */
+body.one-button-mode.board-layout #apps .one-button-widget:not(.fullscreen) > .preview-open {
+  position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;
+  background:transparent;cursor:zoom-in;z-index:80;border-radius:inherit;
+}
+body.one-button-mode.board-layout #apps .one-button-widget:not(.fullscreen) > .preview-open:focus-visible {
+  outline:4px solid white;outline-offset:-5px
+}
+body.one-button-mode.board-layout #apps .one-button-widget:not(.fullscreen) > .preview-close,
+body.one-button-mode.board-layout.one-button-edit #apps .preview-open {display:none!important}
+body.one-button-mode.board-layout #apps .one-button-widget.fullscreen > .preview-close {
+  position:absolute;right:10px;top:9px;width:34px;height:34px;border-radius:50%;z-index:2;
+}
+body.one-button-mode.board-layout #apps :is(.time-tool,.one-button-calculator-widget).fullscreen {
+  inset:max(8px,(100dvh - 480px)/2) max(8px,(100vw - 410px)/2)!important;
+  padding:48px 16px 16px;overflow-y:auto;
+}
+body.one-button-mode.board-layout #apps .time-tool.fullscreen {
+  inset:max(8px,(100dvh - 340px)/2) max(8px,(100vw - 410px)/2)!important;
+}
+body.one-button-mode.board-layout #apps .one-button-calculator-widget.fullscreen .one-button-calculator-keys {min-height:214px}
+body.one-button-mode.board-layout:not(.one-button-edit) #apps :is(#search,.one-button-search-widget).compact-search.reading-search {
+  position:fixed!important;top:clamp(12px,14dvh,108px)!important;left:50%!important;
+  width:min(94vw,680px)!important;height:56px!important;
+  scale:1!important;translate:-50% 0;z-index:150!important;
+  box-shadow:0 12px 32px #080e2155,0 0 0 100vmax #040b1b84;
+}
+
+/* Extend the clear hit area around the text, leaving the glass, baseline
+   and type size exactly where the layout placed them. */
+body.one-button-mode.board-layout:not(.one-button-edit) #apps .compact-search.glass-search:not(.reading-search) .searchbox {
+  flex-shrink:0;height:max(54px,calc(24.5px / var(--tile-scale)))!important;
+}
+body.one-button-mode.board-layout:not(.one-button-edit) #apps .compact-search.glass-search:not(.reading-search) .search-wrapper {
+  height:54px;justify-content:center;
 }

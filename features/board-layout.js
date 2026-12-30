@@ -1,6 +1,5 @@
-// Grid coordinates, not screen pixels, are the source of truth. Each page can
-// have independent arrangements at three widths. Changing window size alone
-// must never rewrite one of them.
+// Existing storage supports three grid widths. Each page uses one of
+// them as its design size on every display.
 export const slices=['phone','tablet','desktop'];
 export const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 export const round=n=>Math.round(n*1000)/1000;
@@ -35,8 +34,9 @@ export function gridFor(width,view={},multiple=false,gutter=0) {
   return {width,cols,edge,left,gap,dx,dy,slice};
 }
 export function pixels(box,{dx,dy,gap,edge,left:origin=edge}) {
-  const left=Math.round(box.x*dx),top=Math.round(box.y*dy);
-  return {x:left+origin,y:top+edge,w:Math.round((box.x+box.w)*dx)-left-gap,h:Math.round((box.y+box.h)*dy)-top-gap};
+  // Preserve fractional boundaries until paint. Integer rounding before a
+  // scale would make adjacent gaps and one-pixel keyboard moves uneven.
+  return {x:origin+box.x*dx,y:edge+box.y*dy,w:box.w*dx-gap,h:box.h*dy-gap};
 }
 function units(px,pitch,gap) { return Math.ceil((px+gap)/pitch-.001); }
 export function minimum(type,{cols,dx,dy,gap}) {
@@ -138,8 +138,11 @@ export function displace(base,changes,policy='push') {
 
 // Shared by the inline, first-visit links and the full editor. It is
 // important that a link under the pointer never moves during startup.
-export function startInset(free,available,keepClear=0) {
-  return Math.round(clamp(free*.34,0,Math.min(195,available*.26,free-keepClear)));
+export function startInset({height,edge,dy,gap},bottom) {
+  const available=height-edge-84;
+  const free=available-bottom*dy+gap;
+  const offset=Math.round(clamp(free*.34,0,Math.min(195,available*.26,free-41)));
+  return Math.ceil(offset/dy*1000)/1000;
 }
 export function launcherRows(g,columns=5,focus=true) {
   const {cols,dx,dy,gap,slice}=g;
@@ -158,7 +161,7 @@ export function launcherRows(g,columns=5,focus=true) {
   return {timeHeight,searchHeight,offset:phone ? .5 : .75,count,start,w,h};
 }
 
-// Starter compositions are generated once per width class until a card is
+// Starter compositions are generated in the page's design grid until a card is
 // moved. Every item, including the clock and search, becomes an ordinary tile.
 export function starter(items,g,preset='focus',columns=5) {
   const boxes=Object.create(null), remaining=new Map(items.map(item=>[item.id,item]));
@@ -279,7 +282,7 @@ export function starter(items,g,preset='focus',columns=5) {
   return boxes;
 }
 
-// A design is a set of flexible rows until the user edits a given width.
+// A design uses its prescribed rows until the user edits a card.
 // Split at real widget minimums and share any remaining space by weight.
 function compose(items,g,view) {
   const pending=new Map(items.map(item=>[item.id,item]));

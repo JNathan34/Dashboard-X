@@ -130,14 +130,14 @@ test('the previous dashboard can upgrade in place and transfer its JSON to a fre
   }
 });
 
-// Exercise the immediately preceding public release as well as the original
+// Exercise earlier public grid releases as well as the original
 // launcher above. The older service worker should update an already open page
 // without dropping per-page data, saved placements or the local layout library.
 const previousGrid='afbabb456511a6d2afaac525a65e7818264aef88';
-function readPreviousGrid() {
+function readPreviousGrid(commit=previousGrid) {
   const {unzipSync}=require('fflate');
-  const snapshot=execFileSync('git',['archive','--format=zip',previousGrid,
-    'index.html','script.min.js','style.min.css','sw.js','manifest.webmanifest','fav.png','chunks','privacy','terms','assets'],
+  const snapshot=execFileSync('git',['archive','--format=zip',commit,
+    'index.html','script.min.js','style.min.css','sw.js','manifest.webmanifest','fav.png','chunks','privacy','terms','assets','*.svg'],
     {cwd:root,windowsHide:true,maxBuffer:24*1024*1024});
   return Object.fromEntries(Object.entries(unzipSync(snapshot))
     .filter(([name])=>!name.endsWith('/')).map(([name,bytes])=>[name,Buffer.from(bytes)]));
@@ -222,4 +222,72 @@ test('the deployed grid upgrades an open tab with a custom page, edits and saved
   assert.equal(await p.locator('.saved-layout strong').innerText(),'Saved before update');
   assert.deepEqual(errors,[]);
   await ctx.close();
+});
+
+test('an open v61 overflow screen upgrades to its one saved page, including offline',{timeout:100000},async t=>{
+  let serve=serveSite(readPreviousGrid('0b15fc5f4e5440b81217f18e4e3d8a7228255423'));
+  const server=http.createServer((req,res)=>serve(req,res));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const browser=await chromium.launch({channel:'chrome'});
+  t.after(()=>browser.close());
+  const ctx=await browser.newContext({viewport:{width:1920,height:920},reducedMotion:'reduce'});
+  await ctx.route(url=>url.origin!==origin,route=>route.abort());
+  const page=await ctx.newPage();
+  page.setDefaultTimeout(12000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.locator(ready).waitFor();
+  assert.match(await page.locator('meta[name=dashboard-version]').getAttribute('content'),/dashboard-x-v61-/);
+  // Use the old editor itself to persist a custom position, then shrink the
+  // same live tab until v61 would require navigating to another screen.
+  await page.evaluate(()=>{
+    const apps=JSON.parse(localStorage.dashboard_apps_widgets);
+    for(let i=5;i<15;i++) apps.push({id:'extra-'+i,name:'Example '+i,url:'https://site'+i+'.invalid/',icon:'uil-globe'});
+    localStorage.dashboard_apps_widgets=JSON.stringify(apps);
+  });
+  await page.reload();
+  await page.locator(ready).waitFor();
+  assert.equal(await page.locator('a.apps-item:visible').count(),15);
+  await page.locator(edit).click();
+  await page.locator('.card-more').first().waitFor();
+  await page.locator('.apps-item').first().focus();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.locator(edit).click();
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.dashboard_workspace_v1));
+  const old=await saved();
+  assert.equal(old.pages.length,1);
+  assert.ok(Object.keys(old.views.home.desktop).length>=17);
+  await page.setViewportSize({width:390,height:320});
+  await page.locator('#page-next').waitFor();
+  assert.ok(await page.locator('a.apps-item:visible').count()<15);
+  await page.locator('#page-next').click();
+  await page.locator('.changing-page').waitFor({state:'detached'});
+  assert.deepEqual(await saved(),old);
+  serve=serveSite(current);
+  await page.evaluate(async()=>await (await navigator.serviceWorker.ready).update());
+  await page.locator('meta[name=dashboard-version][content="'+expected+'"]').waitFor({state:'attached',timeout:30000});
+  const check=async()=>{
+    await page.locator(ready).waitFor();
+    await page.locator('a.apps-item:visible').first().waitFor();
+    assert.equal(await page.locator('#page-next').isVisible(),false);
+    assert.deepEqual(await saved(),old);
+    const rows=await page.locator('a.apps-item:visible').evaluateAll(links=>{
+      const ys=links.map(a=>a.getBoundingClientRect().top);
+      return [...new Set(ys)].map(y=>ys.filter(top=>top===y).length);
+    });
+    assert.deepEqual(rows,[5,5,5]);
+    assert.equal(await page.evaluate(()=>document.scrollingElement.scrollHeight>innerHeight),false);
+  };
+  await check();
+  await ctx.setOffline(true);
+  await page.reload();
+  await check();
+  await page.setViewportSize({width:1920,height:920});
+  await page.waitForFunction(()=>document.querySelector('.apps-item').getBoundingClientRect().width>140);
+  await check();
+  assert.deepEqual(errors,[]);
 });
