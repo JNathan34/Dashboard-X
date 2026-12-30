@@ -2,8 +2,8 @@
 // localStorage. User-authored dashboard data continues to use its existing keys.
 let database;
 const openDatabase = () => database ||= new Promise(resolve => {
-  if (!globalThis.indexedDB) return resolve(null);
   try {
+    if (!globalThis.indexedDB) return resolve(null);
     const request = indexedDB.open('dashboard-cache', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('responses');
     request.onsuccess = () => {
@@ -37,8 +37,12 @@ export async function readWeatherCache(now = Date.now()) {
   return cached;
 }
 
-export async function writeWeatherCache(data) {
+export async function writeWeatherCache(data, source) {
   // A single bounded entry, never dashboard notes, tokens or chat histories.
   if (JSON.stringify(data).length > 350000) return;
-  return transaction('readwrite', store => store.put({ savedAt: Date.now(), data }, 'weather'));
+  return transaction('readwrite', store => store.put({ savedAt: Date.now(), data, source }, 'weather'));
+}
+
+export async function clearWeatherCache() {
+  return transaction('readwrite', store => store.delete('weather'));
 }

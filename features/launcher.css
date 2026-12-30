@@ -1,0 +1,625 @@
+@font-face {
+  font-family: "DM Sans";
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("./assets/dm-sans.woff2") format("woff2");
+}
+.uil { display:inline-flex; vertical-align:middle; justify-content:center; align-items:center; font-style:normal }
+.uil::before {
+  content:""; display:inline-block; width:1em; height:1em; background:currentColor;
+  mask:var(--symbol) center / contain no-repeat;
+}
+:root {
+  --edge: max(6vw, (100vw - 1580px)/2);
+  --glass:rgba(22,28,43,.74);
+  --line:1px solid #ffffff26;
+  --gap:clamp(12px,1.35vw,24px);
+  --panel:#171d2b;
+}
+body.one-button-mode { background-color:#0a101e; isolation:isolate; transition:none; }
+body.one-button-mode::before {
+  background:
+    linear-gradient(to bottom, #050b1c40,transparent 29%,#060b1514 45%,#060b16df 82%,#080c16 100%),
+    linear-gradient(to right,#050b1f66, transparent 70%),
+    rgba(0,0,0,var(--bg-dim,.1));
+}
+body.one-button-mode :focus-visible:not(.searchbox) {outline: 2px solid #fff; outline-offset:3px}
+body.one-button-mode button { -webkit-tap-highlight-color:transparent; }
+body.one-button-mode button:disabled { cursor:default; opacity:.5 }
+.launcher-header,.launcher-header nav,.launcher-actions,.shelf-heading,.dialog-heading,.dialog-actions,.edit-dock {
+  display:flex; align-items:center;
+}
+.launcher-header {
+  padding:clamp(22px,4.3vh,52px) var(--edge) 20px;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  position:relative;
+  gap:16px;
+}
+.launcher-header nav { gap:6px }
+.dashboard-mark { margin-right:22px }
+.launcher-actions { gap:12px }
+.launcher-header button,.shelf-heading button,.dashboard-dialog button,.edit-dock select,#dashboard-notice button {
+  display:inline-flex; justify-content:center; align-items:center; gap:8px;
+  border:0; border-radius:999px; background:transparent; color:#fff;
+  font:inherit; font-weight:550; cursor:pointer; padding:0 20px; height:44px;
+  transition:background .17s,color .17s,transform .17s;
+}
+.launcher-header nav button { font-size:1.06rem; letter-spacing:-.02em; text-shadow:0 1px 5px #0006 }
+.launcher-header button:hover,.shelf-heading button:hover,.dashboard-dialog button:hover { background:#ffffff20 }
+.launcher-header nav button[aria-current],.dashboard-dialog .primary,body.one-button-edit .launcher-actions #single-button-edit-btn {
+  background:#f9fbff; color:#131724; text-shadow:none;
+}
+body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic),
+body.one-button-edit .edit-dock :is(#single-button-add-btn,#single-button-delete-btn,#undo-delete),.edit-dock select {
+  position:static; z-index:auto; background:#0d152c70; border:var(--line); backdrop-filter:blur(16px);
+  border-radius:999px; font-size:15px; height:44px; padding:0 17px; gap:8px; transform:none;
+}
+body.one-button-mode .launcher-actions :is(#settings-icon,#user-profile-pic),body.one-button-edit .edit-dock #undo-delete {
+  padding:0; width:44px; overflow:hidden; font-size:21px
+}
+#user-profile-pic img { width:100%; height:100%; object-fit:cover }
+body.one-button-mode .launcher-actions #single-button-edit-btn::before {
+  content:""; width:16px; height:16px; background:currentColor;
+  mask:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M17 3a3 3 0 0 1 4 4L8 20l-6 2 2-6zM15 5l4 4'/%3E%3C/svg%3E") center / contain;
+}
+body.one-button-mode .launcher-actions :is(#settings-icon,#user-profile-pic,#single-button-edit-btn):hover,
+body.one-button-edit .edit-dock :is(#single-button-add-btn,#single-button-delete-btn,#undo-delete):not(:disabled):hover {
+  background:#ffffff36; color:white
+}
+body.one-button-mode.one-button-edit .launcher-actions #single-button-edit-btn { background:white;color:#121622; display:flex!important }
+body.one-button-mode.one-button-edit .launcher-actions #single-button-edit-btn::before {display:none}
+body.one-button-mode.one-button-edit .edit-dock #single-button-delete-btn.active { background:#ac3447; color:white }
+.edit-dock {display:none}
+.one-button-edit .edit-dock { display:flex; gap:8px; justify-content:center; width:100% }
+.edit-dock option {background:var(--panel)}
+body.one-button-mode:not(.one-button-edit) .edit-dock,body.flow-layout.one-button-edit::after { display:none }
+
+/* The freeform canvas sits below navigation and retains its own coordinate space. */
+.shelf-heading,.add-shortcut,#app-filter {display:none}
+body.flow-layout #container,body.flow-layout #apps,body.flow-layout #apps-loop {
+  min-height:0; overflow:visible; width:100%;
+}
+body.flow-layout #container {padding:0 var(--edge) 64px}
+body.flow-layout #apps {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap);
+  align-items:start;
+}
+body.flow-layout #info-section { position:relative; inset:auto; transform:none; padding:16px; width:100% }
+body.flow-layout #apps .one-button-widget:not(.fullscreen) {
+  position:relative; inset:auto!important; width:100%!important; min-width:0;
+  height:var(--card-height,218px)!important; min-height:0; margin:0; border-radius:21px;
+  transition:border-color .18s,box-shadow .18s; touch-action:pan-y;
+}
+body.flow-layout #apps .one-button-widget.wide-widget:not(.fullscreen) {grid-column:span 2}
+body.flow-layout #apps :is(#time-widget,#search) {grid-column:1/-1; justify-self:start}
+body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {
+  padding-top:clamp(38px,10vh,160px);
+}
+body.flow-layout #apps #time-widget:not(.fullscreen) {
+  height:auto!important; width:fit-content!important; max-width:100%; overflow:visible; padding:0;
+  justify-content:start; order:-5; align-items:start; text-shadow:0 3px 22px #06091538;
+}
+body.flow-layout #time-widget .one-button-time-stack { align-items:flex-start; gap:6px; text-align:left }
+body.flow-layout #time-widget .one-button-time-value {
+  font-size:min(25vw,var(--clock-size,clamp(4.3rem,min(8.6vw,13vh),9rem)))!important; line-height:1; font-weight:500;
+  letter-spacing:-.06em; font-variant-numeric:tabular-nums;
+}
+body.flow-layout #time-widget .one-button-time-value span {font-size:.32em;letter-spacing:-.025em;font-weight:550}
+body.flow-layout #time-widget .one-button-time-date {
+  font-size:clamp(1.05rem,1.6vw,1.65rem); line-height:1.35; letter-spacing:-.025em;
+  margin:0 0 0 4px; font-weight:480; opacity:.96; color:white;
+}
+body.flow-layout #apps #search:not(.fullscreen) {
+  order:-4; height:60px!important; width:min(100%,640px)!important; margin-top:12px; padding:0 9px;
+  border-radius:40px; box-shadow:0 6px 32px #0002; z-index:15;
+}
+body.one-button-mode #apps :is(#search,.one-button-search-widget).glass-search {
+  border:1px solid #ffffff54!important;
+  background:linear-gradient(110deg,#ffffff26,#ffffff0d),#0b142965!important;
+  backdrop-filter:blur(26px) saturate(1.2)!important;
+}
+body.flow-layout #apps #search:focus-within {border-color:#ffffff88!important}
+body.one-button-mode :is(#search,.one-button-search-widget).glass-search .searchbox,body.flow-layout #search .searchbox {
+  background:transparent; border:0; height:54px; outline:none; box-shadow:none;
+  padding-right:4px; backdrop-filter:none;
+}
+:is(#search,.one-button-search-widget) .searchbox::placeholder {color:#ffffffca}
+:is(#search,.one-button-search-widget) .search-engine-btn {border-radius:30px}
+:is(#search,.one-button-search-widget) .search-wrapper.has-engine-selector::before {display:none}
+body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers {order:1; margin:0; transform:none; gap:2px}
+body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers .view-toggle-btn {
+  width:42px; height:42px; font-size:21px; color:white; background:transparent; border:none; border-radius:100%
+}
+body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers .view-toggle-btn:hover {background:#ffffff26}
+body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers [hidden],body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers[hidden] {display:none}
+body.one-button-mode #apps .one-button-search-widget:focus-within,body.one-button-mode #apps .one-button-search-widget:has(.engine-menu-open){z-index:60}
+#autocomplete-results,.search-engine-menu {
+  background:#151d2ef7; margin-top:10px; padding:6px; border:var(--line); border-radius:20px; max-height:min(42vh,340px);overflow:auto;z-index:60
+}
+.autocomplete-item {font-size:1rem; border-radius:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+#autocomplete-results .autocomplete-item {
+  display:flex;align-items:center;gap:12px;min-height:46px;padding:9px 14px
+}
+#autocomplete-results .autocomplete-item i {font-size:1.1rem;flex:none;color:#c4d9fc}
+#autocomplete-results .autocomplete-item span {overflow:hidden;text-overflow:ellipsis}
+#autocomplete-results .autocomplete-item[data-detail]::after {
+  content:attr(data-detail);margin-left:auto;min-width:0;flex:none;max-width:43%;
+  color:#c5d4ec;font-size:.84em;overflow:hidden;text-overflow:ellipsis
+}
+#autocomplete-results .local-result.same-label {
+  display:grid;grid-template-columns:20px minmax(0,1fr);gap:1px 10px;
+}
+#autocomplete-results .same-label i {grid-row:1/3}
+#autocomplete-results .local-result.same-label::after {max-width:100%;margin:0;grid-column:2;font-size:.8em;font-weight:400}
+#autocomplete-results.using-keyboard .autocomplete-item:hover:not(.active) {background:none}
+#autocomplete-results .autocomplete-item.active {background:#f5f8ff;color:#131c2c}
+#autocomplete-results .autocomplete-item.active :is(span,i),
+#autocomplete-results .autocomplete-item.active::after {color:inherit}
+@media(max-width:420px){
+  #autocomplete-results .autocomplete-item {gap:8px;padding-inline:10px}
+}
+.flow-layout .shelf-heading {
+  display:flex; justify-content:space-between; grid-column:1/-1; min-height:34px;
+  margin-bottom:calc(10px - var(--gap));
+}
+.flow-layout .shelf-heading h2 {font-size:clamp(1.16rem,1.5vw,1.5rem); font-weight:560;letter-spacing:-.03em}
+.flow-layout .shelf-heading button {font-size:.95rem; padding:0 12px; height:36px;color:#e6edff; margin-right:-10px}
+.flow-layout .shelf-heading button i {font-size:1.25rem}
+.flow-layout .apps-heading {order:-3; margin-top:clamp(20px,5vh,72px)}
+.flow-layout .widgets-heading {order:-1; margin-top:16px}
+.flow-layout:not([data-view="home"]) .shelf-heading {margin-top:36px; margin-bottom:8px}
+.flow-layout:not([data-view="home"]) .shelf-heading h2 {font-size:clamp(1.6rem,3vw,2.8rem)}
+body.flow-layout[data-view="apps"] #apps > .one-button-widget:not(.fullscreen),
+body.flow-layout[data-view="apps"] .widgets-heading,
+body.flow-layout[data-view="widgets"] #apps-loop,body.flow-layout[data-view="widgets"] .apps-heading,
+body.flow-layout:not([data-view="home"]) #apps :is(#time-widget,#search),
+body.flow-layout[data-view="apps"] #shelf-actions {display:none!important}
+body[data-view="apps"] #app-filter {
+  display:block; border-radius:30px; padding:0 16px; height:44px; width:min(46vw,360px); font-size:1rem; background:var(--glass); color:white; border:var(--line)
+}
+#app-filter::placeholder {color:#fffc}
+#shelf-actions {display:flex; align-items:center; gap:4px}
+#shelf-actions button {margin:0; padding-inline:9px}
+#shelf-actions #wallpaper-btn {margin-right:-8px}
+#shelf-actions [hidden], body.one-button-edit #shelf-actions,
+body.flow-layout[data-view="home"]:not(.one-button-edit) #apps-loop .outside-shelf {display:none!important}
+@media (max-width:380px) {
+  #shelf-actions button {font-size:.85rem; padding-inline:7px}
+}
+body.flow-layout #apps-loop {
+  display:grid; order:-2; grid-column:1/-1; gap:var(--gap);
+  grid-template-columns:repeat(6,minmax(0,1fr))!important;
+}
+body.flow-layout[data-view="apps"] #apps-loop {grid-template-columns:repeat(4,minmax(0,1fr))!important}
+body.flow-layout #apps-loop .apps-item,body.flow-layout #apps-loop .add-shortcut {
+  position:relative; inset:auto!important; display:flex; flex-direction:column;
+  justify-content:center; align-items:center; padding:0; width:100%!important; height:auto!important;
+  aspect-ratio:1.78; border-radius:clamp(12px,1.15vw,21px); gap:6px;
+  color:#fff; cursor:pointer; touch-action:pan-y;
+  transition:transform .18s,box-shadow .18s,background .18s;
+}
+body.flow-layout #apps-loop .apps-item[hidden] {display:none}
+#apps-loop.no-matches::before {content:"No matching apps";align-self:center}
+body.flow-layout #apps-loop .apps-item .apps-text {
+  position:static; transform:none; margin:0; max-width:90%; line-height:1.2;
+}
+body.flow-layout #apps-loop .apps-item .apps-icon {transform:none; margin:0}
+body.flow-layout #apps-loop .add-shortcut {
+  background:#ffffff12; border:1.5px dashed #ffffff61; font-size:.96rem; font-weight:500; backdrop-filter:blur(18px)
+}
+.add-shortcut i {font-size:1.75rem}
+body.one-button-mode.flow-layout #apps-loop .apps-item {will-change:auto}
+.app-mark {display:none}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item[data-brand] {
+  border:0; backdrop-filter:none!important; background:#fcfcfc!important
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item[data-brand] :is(.apps-icon,.apps-text) {display:none!important}
+body.one-button-mode .app-mark { display:flex; align-items:center; justify-content:center; pointer-events:none; letter-spacing:-.045em; width:76%;color:#1b2234 }
+.app-mark img {width:100%}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="facebook"].apps-item {background:linear-gradient(140deg,#2385ff,#0754cf)!important}
+[data-brand="facebook"] .app-mark {color:white; font-size:calc(var(--tile-size,100cqw) * .15); letter-spacing:-.06em}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="amazon"].apps-item {background:linear-gradient(140deg,#27394f,#0e1928)!important}
+[data-brand="amazon"] .app-mark {flex-direction:column; color:white; font-size:calc(var(--tile-size,100cqw) * .17); line-height:.92; letter-spacing:-.055em}
+[data-brand="amazon"] svg {width:59%; margin-left:-10%}
+[data-brand="ebay"] .app-mark b {font:500 calc(var(--tile-size,100cqw) * .24)/1 Arial,sans-serif; letter-spacing:-.1em; margin-right:.1em}
+[data-brand="ebay"] .app-mark span:nth-child(1) {color:#e53238}
+[data-brand="ebay"] .app-mark span:nth-child(2) {color:#0064d2}
+[data-brand="ebay"] .app-mark span:nth-child(3) {color:#f5af02}
+[data-brand="ebay"] .app-mark span:nth-child(4) {color:#86b817}
+[data-brand="gmail"] .app-mark {gap:5%; font-size:calc(var(--tile-size,100cqw) * .15);color:#535861}
+[data-brand="gmail"] .app-mark b {font-weight:550}
+[data-brand="gmail"] img {width:31%}
+body.flow-layout:not(.one-button-edit) #apps-loop :is(.apps-item,.add-shortcut):is(:hover,:focus-visible) {
+  transform:scale(1.035); box-shadow:0 0 0 3px #121728,0 0 0 6px white,0 12px 32px #0004;outline:none;z-index:4;
+}
+body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item) {touch-action:none}
+body.flow-layout #apps :is(.apps-item,#time-widget,#search) .single-resize-handle {display:none!important}
+body.flow-layout #apps .moving-tile {z-index:90!important; pointer-events:none;opacity:.8;transition:none}
+body.flow-layout #apps .drop-here {outline:3px solid var(--brand-color); outline-offset:3px}
+body.one-button-edit #apps :is(.apps-item,.one-button-widget) :is(.single-settings-handle,.single-resize-handle) {
+  width:32px; height:32px; border-radius:50%; bottom:7px; background:#121725eb; color:white; font-size:17px;
+}
+body.one-button-edit #apps .single-settings-handle {right:44px}
+body.one-button-edit.flow-layout #apps :is(.apps-item,#time-widget,#search) .single-settings-handle { right:8px }
+@media(max-width:1100px){
+  :root {--edge:4.5vw}
+  body.flow-layout #apps-loop {grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body.flow-layout #apps {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:961px) and (max-width:1100px) {
+  body.flow-layout[data-view=home] #apps-loop {grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  body.flow-layout #apps-loop .add-shortcut {font-size:.85rem;gap:3px}
+}
+@media(max-width:760px){
+  :root {--edge:20px}
+  .launcher-header {gap:8px; padding-top:20px}
+  .launcher-actions,.launcher-header nav {gap:3px}
+  .dashboard-mark {margin-right:8px; width:25px}
+  .launcher-header nav button {padding:0 12px;height:39px;font-size:.94rem}
+  body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic) {font-size:19px;width:38px;min-width:38px;height:38px;padding:0}
+  body.one-button-mode .launcher-actions #single-button-edit-btn {font-size:0;gap:0}
+  body.one-button-edit .launcher-actions #single-button-edit-btn {font-size:13px;width:54px}
+  body.flow-layout #apps-loop,body.flow-layout[data-view="apps"] #apps-loop {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body.flow-layout #apps {grid-template-columns:minmax(0,1fr)}
+  body.flow-layout #apps .one-button-widget.wide-widget:not(.fullscreen) {grid-column:span 1}
+  body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {padding-top:6svh}
+  body.flow-layout #apps #search:not(.fullscreen) {height:54px!important;padding:0 6px}
+  body.flow-layout #time-widget.with-seconds .one-button-time-value {font-size:min(16vw,var(--clock-size,4.5rem))!important}
+  .flow-layout .apps-heading {margin-top:20px}
+  .flow-layout .widgets-heading {margin-top:10px}
+  body.one-button-mode :is(#search,.one-button-search-widget) .classic-search-launchers .view-toggle-btn {width:36px;height:36px;font-size:19px}
+  .search-wrapper.has-engine-selector .searchbox {padding-left:57px}
+  .search-engine-btn {width:50px;gap:3px}
+}
+@media(max-width:500px){
+  :root {--edge:16px}
+  .dashboard-mark {display:none}
+  .launcher-header nav button {padding:0 10px;font-size:.9rem}
+  body.one-button-edit .edit-dock :is(#single-button-add-btn,#single-button-delete-btn,#undo-delete),.edit-dock select {min-width:0;height:38px;padding:0 12px;font-size:14px}
+}
+@media(max-width:380px){
+  :root {--edge:12px}
+  .launcher-header nav button {padding:0 7px;font-size:.83rem}
+  body.one-button-mode .launcher-actions :is(#settings-icon,#single-button-edit-btn,#user-profile-pic) {height:34px;min-width:34px;width:34px}
+  body.one-button-edit .launcher-actions #single-button-edit-btn {width:44px}
+}
+
+/* Widget shelf */
+body.flow-layout #apps #time-widget:not(.fullscreen) { container-type:normal; min-width:min(100%,300px) }
+body.flow-layout #apps #time-widget .one-button-time-date { font-size:clamp(1rem,1.55vw,1.6rem)!important; text-align:left }
+body.flow-layout #apps #time-widget .one-button-time-stack { gap:6px }
+body.flow-layout #time-widget .one-button-time-value span {margin-left:.15em}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) :is([data-brand="facebook"],[data-brand="amazon"]) .app-mark {color:white}
+body.one-button-mode #apps .one-button-widget:not(.fullscreen,#search,#time-widget,.one-button-image-widget,.one-button-text-widget,.one-button-date-widget,.one-button-analog-clock-widget) {
+  background-image:linear-gradient(135deg,#ffffff10,#ffffff06)!important;
+}
+body.one-button-mode #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget) {padding:18px 20px; gap:12px}
+body.one-button-mode #apps :is(.one-button-notes-header,.one-button-todo-header) {min-height:32px}
+body.one-button-mode #apps :is(.one-button-notes-title,.one-button-todo-title) {
+  font-size:1.1rem; font-weight:570; letter-spacing:-.02em;
+}
+body.one-button-mode #apps :is(.one-button-notes-title,.one-button-todo-title)::before {
+  content:""; display:inline-block; width:9px; height:9px; border-radius:50%; background:#ffd3a5; margin:0 10px 2px 0;
+}
+body.one-button-mode #apps .one-button-todo-title::before {background:#c3b8ff}
+body.one-button-mode #apps :is(.one-button-notes-actions,.one-button-todo-actions) {gap:3px}
+body.one-button-mode #apps :is(.one-button-notes-actions,.one-button-todo-actions) button {
+  background:transparent; border:none; font-size:17px; width:30px; height:30px; color:#e3eafa
+}
+body.one-button-mode #apps :is(.one-button-notes-actions,.one-button-todo-actions) button:hover {background:#ffffff1c}
+body.one-button-mode #apps .one-button-notes-editor {
+  font-size:calc(.96rem * var(--notes-font-scale)); padding:4px 0; background:transparent; border:0; box-shadow:none; outline:none; line-height:1.5;
+}
+body.one-button-mode #apps .one-button-notes-toolbar {position:absolute; bottom:6px; left:14px; gap:0; display:none}
+body.one-button-mode #apps .one-button-notes-widget:focus-within .one-button-notes-toolbar {display:flex}
+body.one-button-mode #apps .one-button-notes-widget:focus-within .one-button-notes-editor {margin-bottom:23px}
+body.one-button-mode #apps .one-button-todo-empty {font-size:.96rem;padding:4px 0;color:#ffffffac}
+body.one-button-mode #apps .one-button-todo-form :is(button,input) {height:42px;font-size:1rem;border-radius:14px}
+body.one-button-mode #apps .one-button-weather-widget {
+  flex-direction:column; align-items:stretch; justify-content:center;
+  background-image:radial-gradient(ellipse at 90% 10%,#629edf33,transparent 90%),linear-gradient(130deg,#5678bb36,#ffffff0a)!important;
+}
+.weather-setup {display:flex;flex-direction:column;align-items:center;gap:9px;width:100%}
+.weather-setup > i {color:#ffdbab; font-size:2.75rem}
+.weather-setup strong {font-size:1.12rem; font-weight:560}
+.weather-setup span,#change-location {
+  display:inline-flex;align-items:center;gap:6px; padding:9px 16px; border-radius:24px; border:var(--line);
+  background:#ffffff14; color:white; font-size:.9rem; cursor:pointer
+}
+.weather-setup span:hover,#change-location:hover {background:#ffffff24}
+body.flow-layout #apps .one-button-weather-widget .weather-error {font-size:.83rem;text-align:center; color:#dce9ff; max-width:none}
+body.flow-layout #apps .one-button-weather-widget .weather-error:empty {display:none}
+body:not(.flow-layout) #apps .weather-short .weather-setup > :is(i,strong) {display:none}
+body:not(.flow-layout) #apps .weather-short .weather-setup span {font-size:.8rem;border:none;background:none;padding:0}
+body:not(.flow-layout) #apps .one-button-weather-widget {min-height:55px}
+/* Reserve space for the app row, then use the remaining height for the
+   clock and cards. Short laptop displays still have room for the task field. */
+@media (min-width:961px) and (max-height:1120px) {
+  body.flow-layout[data-view="home"] {
+    --gap:clamp(12px,min(1.35vw,1.9vh),24px);
+    --hero-room:calc(100svh - min(8vw,144px));
+    --card-height:clamp(184px,calc(var(--hero-room) * .24 + 36px),218px);
+  }
+  body.flow-layout[data-view="home"]:not(.one-button-edit) .launcher-header {
+    padding-top:clamp(15px,calc(var(--hero-room) * .078 - 32px),46px);
+    padding-bottom:clamp(9px,calc(var(--hero-room) * .04 - 15px),20px)
+  }
+  body.flow-layout[data-view="home"] #apps:has(#time-widget,#search) {padding-top:clamp(8px,calc(var(--hero-room) * .265 - 163px),115px)}
+  body.flow-layout[data-view="home"] #apps #search:not(.fullscreen) {margin-top:clamp(0px,calc(var(--hero-room) * .09 - 60px),12px)}
+  body.flow-layout[data-view="home"] .apps-heading {margin-top:clamp(4px,calc(var(--hero-room) * .12 - 73px),54px)}
+  body.flow-layout[data-view="home"] .widgets-heading {margin-top:clamp(4px,calc(var(--hero-room) * .065 - 39px),16px)}
+  body.flow-layout[data-view="home"] #container {padding-bottom:clamp(14px,1.8vh,22px)}
+}
+@media (min-width:961px) and (max-height:840px) {
+  body.flow-layout[data-view="home"] #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget):not(.fullscreen) {padding:13px 16px;gap:8px}
+  body.flow-layout #time-widget .one-button-time-value {font-size:min(25vw,var(--clock-size,clamp(4.2rem,min(8.6vw,12vh),9rem)))!important}
+}
+@media (min-width:961px) and (max-width:1100px) {
+  body.flow-layout #apps {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:961px) and (max-height:710px) {
+  body.flow-layout[data-view="home"]:not(.one-button-edit) .launcher-header {padding-block:10px 4px}
+  body.flow-layout[data-view="home"] #apps #search:not(.fullscreen) {height:52px!important}
+  body.flow-layout #time-widget .one-button-time-value {font-size:min(25vw,var(--clock-size,clamp(3.5rem,min(8.6vw,10.5vh),9rem)))!important}
+  .flow-layout .shelf-heading {min-height:32px; margin-bottom:calc(6px - var(--gap))}
+  .flow-layout .shelf-heading button {height:32px}
+}
+body.flow-layout #apps .one-button-todo-form {flex-direction:row;align-items:center;gap:8px}
+body.flow-layout #apps .one-button-todo-form .one-button-todo-add-btn {width:42px}
+@media(min-width:761px) and (max-width:1100px) {
+  body.flow-layout #apps-loop {grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body.flow-layout #apps-loop .apps-item,body.flow-layout #apps-loop .add-shortcut {aspect-ratio:2.15}
+}
+@media(max-width:760px) {
+  body.flow-layout #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget) {padding:14px 16px}
+}
+
+
+/* Taller tools occupy two rows. Adjacent small widgets can stack. */
+body.flow-layout #apps .one-button-widget:is(.one-button-ai-widget,.one-button-calendar-widget,.one-button-calculator-widget,.wide-widget):not(.fullscreen) {
+  grid-row:span 2; height:calc(2 * var(--card-height,218px) + var(--gap))!important;
+}
+body.flow-layout #apps .one-button-widget:is(.one-button-countdown-widget,.one-button-alarm-widget,.one-button-timer-widget,.one-button-calculator-widget,.one-button-calendar-widget,.one-button-ai-widget):not(.fullscreen) {
+  padding:16px;gap:12px
+}
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-keys {
+  align-content:stretch; grid-auto-rows:minmax(0,1fr); gap:8px; overflow:visible; padding:0
+}
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-key {height:100%; min-height:0; font-size:1.12rem}
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-display {flex:none}
+body.flow-layout #apps .one-button-countdown-widget {justify-content:space-between}
+body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-title {display:none}
+body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-toolbar {width:100%; max-width:none;gap:4px}
+body.one-button-mode #apps .one-button-ai-widget:not(.fullscreen) .one-button-ai-model-select {flex:1; min-width:0; max-width:none}
+body.flow-layout #apps .one-button-analog-clock-widget {padding:0}
+body.flow-layout #apps .one-button-analog-clock-widget .one-button-analog-face {scale:.94}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day-events {display:none}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day.has-events:after {content:"";width:5px;height:5px;background:var(--brand-color);border-radius:50%}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-header {gap:6px;flex-wrap:wrap}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-view-title strong {font-size:1.05rem}
+body #apps .event-edit {float:right;background:#ffffff1a;color:white;border:none;border-radius:18px;cursor:pointer;padding:6px 14px}
+.event-times {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.event-times .settings-input {min-width:0}
+body #apps .one-button-widget.fullscreen {
+  max-height:94dvh!important;max-width:96vw!important; border:var(--line)!important;
+  background:linear-gradient(145deg,#1e293dfc,#0f1422fa)!important; box-shadow:0 0 0 100vmax #050918ad;
+}
+#settings-panel .preference-list input[type=range] {width:min(46%,250px)}
+body.one-button-edit #apps :is(#search,.one-button-search-widget) .classic-search-launchers {visibility:hidden}
+body.flow-layout.one-button-edit #apps .one-button-widget:not(#time-widget,#search) :is(.single-settings-handle,.single-resize-handle) {top:5px;bottom:auto;z-index:16}
+body.flow-layout.one-button-edit #apps .one-button-widget:not(#search) > :not(.single-settings-handle,.single-resize-handle,.tile-grip) {pointer-events:none}
+@media(max-width:480px) {
+  body.flow-layout #apps .one-button-widget:is(.one-button-countdown-widget,.one-button-alarm-widget,.one-button-timer-widget,.one-button-calculator-widget,.one-button-calendar-widget,.one-button-ai-widget):not(.fullscreen) {padding:12px}
+}
+
+
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .app-mark {
+  transform:scale(clamp(.56,calc(var(--brand-scale,1) * var(--widget-icon-scale,1)),1.16));
+}
+
+#settings-apps-section small {display:block;font-weight:400;color:#bdcbe3}
+#target-error:not(:empty) {margin:6px 0 0;color:#ffc3bf;font-size:.9rem}
+
+body.one-button-mode .one-button-image-widget .one-button-image-empty {
+  gap:8px;border:none;background:transparent;cursor:pointer;font:inherit;font-size:.97rem;color:#e1eaff
+}
+body.one-button-mode .one-button-image-widget .one-button-image-empty:hover {background:#ffffff0b}
+body.one-button-mode .tile-grip {display:none}
+body.flow-layout.one-button-edit .launcher-header {
+  position:sticky;top:0;z-index:110;padding-block:12px;gap:8px;
+  background:linear-gradient(#0a1122d9,#11192ab8);backdrop-filter:blur(24px);
+  box-shadow:0 1px 0 #ffffff17;
+}
+body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item,button) {scroll-margin-top:145px}
+body.flow-layout.one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
+body.flow-layout.one-button-edit #apps .one-button-widget .single-resize-handle {cursor:pointer}
+@media (any-pointer:coarse) {
+  body.flow-layout.one-button-edit #apps :is(.apps-item,.one-button-widget) {touch-action:pan-y}
+  body.flow-layout.one-button-edit:not(.one-button-delete) #apps .tile-grip {
+    display:inline-flex;position:absolute;bottom:7px;left:7px;z-index:18;width:36px;height:36px;
+    background:#121725eb;color:white;border:var(--line);font-size:20px;
+    border-radius:50%;touch-action:none;pointer-events:auto;user-select:none;
+  }
+}
+@media(max-height:480px){
+  body.flow-layout.one-button-edit .launcher-header {padding-block:6px;gap:6px}
+  body.flow-layout.one-button-edit #apps :is(.one-button-widget,.apps-item,button) {scroll-margin-top:110px}
+}
+
+
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-display {
+  gap:3px;padding:6px 13px;flex-direction:column-reverse;min-width:0;text-align:right;
+}
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-input {
+  font-size:clamp(1.1rem,calc(1.6rem * var(--calculator-font-scale)),2rem);font-weight:500;text-align:right;
+  height:40px;background:none;border:0;box-shadow:none;padding:0;
+}
+.one-button-calculator-display:focus-within {outline:2px solid #afd3fb;outline-offset:2px}
+body.one-button-mode #apps .one-button-calculator-widget .one-button-calculator-result {
+  font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d0ddf1;opacity:1;
+}
+body.one-button-mode #apps .one-button-calculator-key.is-op {background:#fed5a522;color:#ffe2bc}
+body.one-button-mode #apps .one-button-calculator-key[data-calc-key="="] {background:#f9fbff;color:#122037}
+body.one-button-mode #apps .one-button-calculator-key:hover {background:#cbe2ff;color:#122037}
+
+
+#compact-hint {display:none}
+body.compact-layout.one-button-edit #compact-hint {
+  display:block; flex-basis:100%; text-align:center; font-size:.85rem; color:#e1ecff;
+}
+body.one-button-mode:not(.flow-layout) #apps :is(#search,.one-button-search-widget).glass-search {padding:0 9px;border-radius:48px}
+body.one-button-mode:not(.flow-layout) #apps .one-button-widget:not(#search,#time-widget,.fullscreen) {border-radius:21px}
+body.one-button-mode:not(.flow-layout) #time-widget .one-button-time-value {font-weight:500;letter-spacing:-.05em}
+body.one-button-mode:not(.flow-layout) .one-button-time-widget .one-button-time-value span {font-size:.36em;margin-left:.14em;letter-spacing:0}
+body.one-button-mode:not(.flow-layout).one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
+body.one-button-mode:not(.flow-layout).one-button-edit #apps .one-button-widget:not(#search) .single-settings-handle {
+  top:7px;right:7px;bottom:auto;left:auto
+}
+
+#app-groups {display:none}
+body.flow-layout[data-view="apps"] #app-groups:not([hidden]) {
+  grid-column:1/-1;order:-3;display:flex;gap:7px;min-width:0;
+  overflow-x:auto;scrollbar-width:thin;padding:5px 4px 10px;margin:-5px -4px 0;
+  overscroll-behavior-inline:contain;
+}
+#app-groups button {
+  background:#111c3180; border:var(--line); border-radius:36px;
+  color:white;font:inherit;font-size:.96rem; font-weight:550;flex:none;
+  padding:10px 21px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  max-width:min(70vw,320px);backdrop-filter:blur(18px)
+}
+#app-groups button:hover {background:#ffffff26}
+#app-groups button[aria-pressed=true] {background:white;color:#141b29}
+@media(max-width:600px) {
+  body.flow-layout[data-view=apps] #app-groups:not([hidden]) {padding-bottom:5px;margin-bottom:2px;scrollbar-width:none}
+  #app-groups button {padding:9px 17px;font-size:.9rem}
+}
+
+
+/* The freeform canvas uses the same controls as the responsive shelves. */
+body.one-button-mode:not(.flow-layout) #apps :is(.one-button-notes-widget,.one-button-todo-widget,.one-button-weather-widget):not(.fullscreen) {
+  padding:12px 15px;gap:8px; container-type:size;
+}
+body.one-button-mode:not(.flow-layout) #apps .one-button-todo-widget:not(.fullscreen) {--todo-scale:1!important}
+body.one-button-mode:not(.flow-layout) #apps .one-button-time-widget {
+  container:clock / size;padding:2px;overflow:hidden
+}
+body.one-button-mode:not(.flow-layout) #apps .one-button-time-stack {gap:min(5cqh,6px)}
+body.one-button-mode:not(.flow-layout) #apps .one-button-time-value {
+  font-size:min(27cqw,62cqh,var(--clock-size,5rem))!important;font-weight:500;
+  line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums
+}
+body.one-button-mode:not(.flow-layout) #apps .with-seconds .one-button-time-value {
+  font-size:min(19.8cqw,62cqh,var(--clock-size,5rem))!important
+}
+body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {
+  font-size:min(5.83cqw,20cqh,1.4rem);line-height:1.18;font-weight:500;letter-spacing:-.022em;
+}
+@container clock (max-width:208px) {
+  body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {font-size:0}
+  .one-button-time-date::after {content:attr(data-short);font-size:min(.98rem,17cqw,20cqh)}
+}
+body.flow-layout.one-button-edit #apps #time-widget .single-settings-handle {top:0; bottom:auto; left:auto; right:-38px}
+@media(max-width:520px){
+  body.flow-layout.one-button-edit #apps #time-widget .single-settings-handle {right:2px}
+  body.flow-layout.one-button-edit #apps #time-widget.with-seconds .one-button-time-value {font-size:min(16vw,4.5rem)!important}
+}
+body.one-button-mode:not(.flow-layout) #apps :is(.one-button-ai-widget,.one-button-calendar-widget,.one-button-calculator-widget):not(.fullscreen) {
+  gap:10px;padding:13px;
+}
+body.one-button-mode:not(.flow-layout) #apps .one-button-calendar-widget:not(.fullscreen) > .widget-header {padding:0 0 6px;margin-bottom:0}
+body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget {container:search / inline-size}
+@container search (max-width:250px){
+  body.one-button-mode:not(.flow-layout) #apps :is(#search,.one-button-search-widget) .classic-search-launchers {display:none}
+}
+@container search (max-width:148px) {
+  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .searchbox {background:none;border:none;box-shadow:none;backdrop-filter:none;padding:0;font-size:.86rem!important;text-overflow:ellipsis}
+  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .search-wrapper::before,
+  body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget .search-engine-btn {display:none}
+}
+@container (max-width:240px) {
+  body.one-button-mode #apps .one-button-notes-widget:not(.fullscreen) .one-button-notes-actions button,
+  body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .one-button-todo-actions button {width:26px}
+  body.one-button-mode #apps .one-button-notes-widget:not(.fullscreen) .one-button-notes-clear-btn {display:none}
+}
+/* Tiny saved cards open the full tool instead of clipping interactive fields. */
+body.one-button-mode #apps .mini-widget-open {display:none}
+body.one-button-mode:not(.flow-layout) #apps .one-button-widget.mini-widget:not(.fullscreen) {
+  padding:0;container-type:size
+}
+body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen)>:not(.mini-widget-open,.single-settings-handle,.single-resize-handle,.tile-grip,.card-more) {
+  display:none!important
+}
+body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen) .mini-widget-open {
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;
+  width:100%;height:100%;color:white;background:transparent;border:0;cursor:pointer;
+  font:inherit;font-size:clamp(.78rem,9cqw,1.05rem);font-weight:560;letter-spacing:-.02em
+}
+.mini-widget-open i {font-size:clamp(20px,min(28cqw,42cqh),38px);color:var(--brand-color)}
+body.one-button-mode:not(.flow-layout) #apps .mini-widget:not(.fullscreen) .mini-widget-open:hover {background:#ffffff0f}
+body.one-button-mode #apps .one-button-ai-widget.fullscreen .one-button-ai-clear-btn {display:inline-flex}
+
+
+body.one-button-mode:not(.flow-layout) #apps .one-button-search-widget.small-search:focus-within:has(input:not(:placeholder-shown)) {
+  left:clamp(4px,var(--saved-x),100% - min(510px,90vw) - 5px)!important;
+  width:min(510px,90vw)!important;
+  z-index:100;box-shadow:0 12px 34px #070c1a80;
+}
+body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget {container:date / size;padding:4px}
+body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget .one-button-date-value {
+  max-width:100%;overflow-wrap:anywhere;line-height:1.22;letter-spacing:-.02em;opacity:1;font-weight:550;
+}
+@container date (max-width:128px) or ((max-height:112px) and (max-width:180px)) {
+  body.one-button-mode:not(.flow-layout) #apps .one-button-date-widget .one-button-date-value {font-size:0!important}
+  .one-button-date-value::after {content:attr(data-short);font-size:min(22cqw,34cqh,1.65rem)}
+}
+body.one-button-mode #apps .one-button-image-widget:not(.fullscreen) {container:photo / size}
+@container photo (max-width:149px) or (max-height:103px) {
+  body.one-button-mode #apps .one-button-image-empty {flex-direction:column;font-size:0;gap:0;padding:0}
+  .one-button-image-empty i {font-size:1.55rem}
+  .one-button-image-frame .picture-controls {display:none}
+}
+body.one-button-mode #apps .one-button-text-widget {container:text / size}
+body.one-button-mode #apps .one-button-text-content {overflow:auto;align-items:safe center;justify-content:safe center;overflow-wrap:anywhere}
+@container text (max-width:112px) {
+  body.one-button-mode #apps .one-button-text-content {font-size:min(23cqw,var(--text-size,1rem))!important}
+}
+
+
+/* Centre all non-artwork tiles as an icon/label pair. The size limits also
+   leave room for the largest label and its optional background. */
+body.one-button-mode:not(.flow-layout) #apps-loop .apps-item {
+  container-type:size;--tile-size:min(100cqw,178cqh); --shelf-icon:var(--single-icon-size);
+  justify-content:center;flex-direction:column;gap:4px;padding:0
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-icon {
+  display:flex;align-items:center;justify-content:center;line-height:1;
+  --drawn-icon:min(calc(var(--tile-size,180px)*.245),calc(var(--shelf-icon,2.6rem)*var(--widget-icon-scale,1)));
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-icon :is(i,.apps-favicon,.apps-text-icon) {
+  width:var(--drawn-icon);height:var(--drawn-icon);font-size:var(--drawn-icon)
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-icon .apps-text-icon {
+  font-size:calc(var(--drawn-icon)*.42);border-radius:30%
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-icon .apps-text-icon.long {
+  font-size:calc(var(--drawn-icon)*.23)
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-text {
+  position:static;max-width:90%;line-height:1.2;text-align:center;margin:0;
+  font-size:min(var(--icon-label-font-size,.9rem),calc(var(--tile-size,180px)*.102))
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item .apps-text span {
+  display:block;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:inherit
+}
+body.one-button-mode:not(.icon-label-no-bubble) :is(#apps-loop,#shortcut-preview) .apps-item:not(.icon-label-no-bubble) .apps-text,
+body.one-button-mode.icon-label-no-bubble :is(#apps-loop,#shortcut-preview) .apps-item.icon-label-force-bubble .apps-text {
+  padding:3px 8px!important
+}
+
+@media (hover:none) {
+  /* A touch user has no way to reveal hover-only labels before opening a link. */
+  body.one-button-mode.icon-label-visibility-hover :is(#apps-loop,#shortcut-preview) .apps-item .apps-text,
+  body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item.icon-label-visibility-hover .apps-text {opacity:1}
+}

@@ -1,0 +1,54 @@
+/* Keep early links visible during the first layout pass. Scope these to
+   the pending state, including when the main stylesheet arrives first. */
+@font-face {
+  font-family:"DM Sans";font-weight:100 1000;font-display:swap;src:url("./assets/dm-sans.woff2") format("woff2")
+}
+body.dashboard-layout-pending {margin:0;background:#0a101e center/cover fixed;min-height:100vh}
+body.one-button-mode.dashboard-layout-pending::after {display:none!important}
+body.one-button-mode.dashboard-layout-pending::before {
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background:linear-gradient(to bottom,#02071945,transparent 45%,#02071922 68%,#02081791),rgba(0,0,0,var(--bg-dim,.1))
+}
+body.dashboard-layout-pending>:not(#container,dialog,#fatal-error-overlay,noscript),
+body.dashboard-layout-pending #container>:not(#apps),
+body.dashboard-layout-pending #apps>:not(#apps-loop) {visibility:hidden!important}
+body.dashboard-layout-pending:has(.instant-link) #container,
+body.dashboard-layout-pending:has(.instant-link) #apps,
+body.dashboard-layout-pending:has(.instant-link) #apps-loop {display:contents!important;opacity:1!important;visibility:visible!important}
+body.dashboard-layout-pending #apps-loop .instant-link {
+  pointer-events:auto;position:absolute;display:block;box-sizing:border-box;container-type:size;
+  z-index:2;visibility:visible;overflow:hidden;border-radius:16px;
+  border:1px solid #ffffff36;background:linear-gradient(160deg,#28374e77,#090f1f99);
+  backdrop-filter:blur(16px) saturate(130%);text-align:center;text-decoration:none;color:#fff;
+  font:620 1rem "DM Sans",sans-serif
+}
+.instant-link:is(:hover,:focus-visible){outline:3px solid #f5fcff}
+.instant-link>* {pointer-events:none;position:absolute}
+.instant-link span {
+  width:94%;left:3%;bottom:11%;font-size:min(13cqw,15.2cqh,1.04rem);line-height:1.25;letter-spacing:-.015em;
+  text-shadow:0 2px 8px #02081785;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.instant-link b {
+  top:40%;left:50%;transform:translate(-50%,-50%) scale(var(--scale,.82));display:grid;place-items:center;
+  font-size:min(13cqw,17cqh);letter-spacing:-.05em;width:min(34cqw,39cqh,72px);height:min(34cqw,39cqh,72px);border-radius:22%
+}
+.instant-link :is(img,.local-art) {width:100%;height:100%;object-fit:contain}
+.instant-link [data-logo=amazon] {background:#ff7200}
+.instant-link [data-logo=amazon] svg {width:79%}
+.instant-link [data-logo=plex] {background:#10121a}
+.instant-link [data-logo=ebay]::before {
+  content:"";position:absolute;top:3%;width:34%;height:45%;border:3px solid #fff;border-bottom:none;border-radius:99px 99px 0 0;box-sizing:border-box
+}
+.instant-link [data-logo=ebay]::after {
+  content:"";position:absolute;bottom:4%;width:87%;height:66%;border-radius:2px 2px 5px 5px;
+  background:linear-gradient(90deg,#f1373b 0 25%,#1583ed 25% 50%,#ffc12c 50% 75%,#95cb35 75%)
+}
+.instant-link :is([data-logo=openai-icon],[data-logo=github-icon],[data-logo=tiktok-icon],[data-logo=twitch],[data-logo=steam],[data-logo=instagram-icon]) {background:#fff;padding:2%;box-sizing:border-box}
+
+.instant-link.no-caption b {top:50%}
+.instant-link.no-caption span {display:none}
+
+body[data-board-scene=alpine] {background-image:url("./assets/alpine.webp")!important}
+body[data-board-scene=aurora] {background-image:url("./assets/aurora.webp")!important}
+body[data-board-scene=dunes] {background-image:url("./assets/dunes.webp")!important}
+body[data-board-scene=midnight] {background-image:radial-gradient(ellipse at 50% 0,#182747,#070b17 70%)!important}

@@ -1,24 +1,25 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <title>Dashboard</title>
+  <title>Dashboard X</title>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="A personal dashboard with quick links to favorite apps and websites.">
-  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Your favourite apps, search, weather, tasks, notes and calendar in one place.">
+  <meta name="theme-color" content="#0a101e">
+  <meta name="dashboard-version" content="dashboard-x-v58-28624363e69f">
   <meta name="color-scheme" content="dark">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://unicons.iconscout.com" crossorigin>
-  <link rel="modulepreload" href="script.min.js?v=58">
-  
-  <link rel="shortcut icon" href="fav.png"/>
-  <!-- Modern Font -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/app-180.png">
+  <script src="script.min.js?v=58-a872b28ce89a" type="module" fetchpriority="high"></script>
+  <link rel="icon" href="assets/dashboard.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Styles -->
-  <link rel="stylesheet" href="style.min.css?v=58"/>
+  <!-- BEGIN INSTANT STYLES --><style>@font-face{font-family:DM Sans;font-weight:100 1000;font-display:swap;src:url(./assets/dm-sans.woff2) format("woff2")}body.dashboard-layout-pending{margin:0;background:#0a101e center/cover fixed;min-height:100vh}body.one-button-mode.dashboard-layout-pending:after{display:none!important}body.one-button-mode.dashboard-layout-pending:before{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(to bottom,#02071945,transparent 45%,#02071922 68%,#02081791),rgba(0,0,0,var(--bg-dim,.1))}body.dashboard-layout-pending>:not(#container,dialog,#fatal-error-overlay,noscript),body.dashboard-layout-pending #container>:not(#apps),body.dashboard-layout-pending #apps>:not(#apps-loop){visibility:hidden!important}body.dashboard-layout-pending:has(.instant-link) #container,body.dashboard-layout-pending:has(.instant-link) #apps,body.dashboard-layout-pending:has(.instant-link) #apps-loop{display:contents!important;opacity:1!important;visibility:visible!important}body.dashboard-layout-pending #apps-loop .instant-link{pointer-events:auto;position:absolute;display:block;box-sizing:border-box;container-type:size;z-index:2;visibility:visible;overflow:hidden;border-radius:16px;border:1px solid #ffffff36;background:linear-gradient(160deg,#28374e77,#090f1f99);backdrop-filter:blur(16px) saturate(130%);text-align:center;text-decoration:none;color:#fff;font:620 1rem DM Sans,sans-serif}.instant-link:is(:hover,:focus-visible){outline:3px solid #f5fcff}.instant-link>*{pointer-events:none;position:absolute}.instant-link span{width:94%;left:3%;bottom:11%;font-size:min(13cqw,15.2cqh,1.04rem);line-height:1.25;letter-spacing:-.015em;text-shadow:0 2px 8px #02081785;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.instant-link b{top:40%;left:50%;transform:translate(-50%,-50%) scale(var(--scale,.82));display:grid;place-items:center;font-size:min(13cqw,17cqh);letter-spacing:-.05em;width:min(34cqw,39cqh,72px);height:min(34cqw,39cqh,72px);border-radius:22%}.instant-link :is(img,.local-art){width:100%;height:100%;object-fit:contain}.instant-link [data-logo=amazon]{background:#ff7200}.instant-link [data-logo=amazon] svg{width:79%}.instant-link [data-logo=plex]{background:#10121a}.instant-link [data-logo=ebay]:before{content:"";position:absolute;top:3%;width:34%;height:45%;border:3px solid #fff;border-bottom:none;border-radius:99px 99px 0 0;box-sizing:border-box}.instant-link [data-logo=ebay]:after{content:"";position:absolute;bottom:4%;width:87%;height:66%;border-radius:2px 2px 5px 5px;background:linear-gradient(90deg,#f1373b 0 25%,#1583ed 25% 50%,#ffc12c 50% 75%,#95cb35 75%)}.instant-link :is([data-logo=openai-icon],[data-logo=github-icon],[data-logo=tiktok-icon],[data-logo=twitch],[data-logo=steam],[data-logo=instagram-icon]){background:#fff;padding:2%;box-sizing:border-box}.instant-link.no-caption b{top:50%}.instant-link.no-caption span{display:none}body[data-board-scene=alpine]{background-image:url(./assets/alpine.webp)!important}body[data-board-scene=aurora]{background-image:url(./assets/aurora.webp)!important}body[data-board-scene=dunes]{background-image:url(./assets/dunes.webp)!important}body[data-board-scene=midnight]{background-image:radial-gradient(ellipse at 50% 0,#182747,#070b17 70%)!important}</style><!-- END INSTANT STYLES -->
+  <!-- BEGIN EAGER MODULES -->
+  <script type="module" src="chunks/chunk-SSKWX63B.js"></script>
+  <script type="module" src="chunks/chunk-T6QGWFH3.js"></script>
+  <!-- END EAGER MODULES -->
 
 </head>
 
@@ -29,7 +30,9 @@
         document.body.classList.add('one-button-mode', 'dashboard-layout-pending');
         const globalSettings = JSON.parse(localStorage.getItem('dashboard_settings_global') || '{}');
         const widgetSettings = JSON.parse(localStorage.getItem('dashboard_settings_widgets') || '{}');
-        const savedBackground = globalSettings.background || widgetSettings.background;
+        const dim=globalSettings.bgDim??widgetSettings.bgDim;
+        if (Number.isFinite(dim)) document.documentElement.style.setProperty('--bg-dim',String(dim));
+        const savedBackground = globalSettings.background || widgetSettings.background || './assets/alpine.webp';
         if (savedBackground && savedBackground !== 'shuffle') {
           document.body.style.backgroundImage = `url("${String(savedBackground).replace(/"/g, '\\"')}")`;
         }
@@ -38,13 +41,45 @@
       }
     })();
   </script>
+  <header class="launcher-header">
+    <button type="button" id="dock-toggle" aria-label="Show dashboard controls" title="Show dashboard controls"
+      aria-controls="dock-nav board-add dock-actions" aria-expanded="false">
+      <img src="assets/dashboard.svg" alt="" width="27" height="27">
+      <i class="uil uil-chevron-down" aria-hidden="true"></i>
+    </button>
+    <nav id="dock-nav" aria-label="Dashboard">
+      <img class="dashboard-mark" src="assets/dashboard.svg" alt="Dashboard X" width="34" height="34">
+      <button data-view="home" aria-current="page">Home</button>
+      <span id="page-tabs" hidden></span>
+      <button id="page-new" aria-label="New page" title="New page"><i class="uil uil-file-plus-2"></i></button>
+      <button id="manage-pages" aria-label="Pages and layouts" title="Pages and layouts"><i class="uil uil-layers"></i></button>
+      <button data-view="apps" aria-label="Apps" title="Apps"><i class="uil uil-layout-grid" aria-hidden="true"></i><span>Apps</span></button>
+      <button data-view="widgets" aria-label="Widgets" title="Widgets"><i class="uil uil-panels-top-left" aria-hidden="true"></i><span>Widgets</span></button>
+    </nav>
+    <div id="board-add"></div>
+    <div class="launcher-actions" id="dock-actions">
+      <button id="single-button-edit-btn" type="button" aria-pressed="false">Edit</button>
+      <button id="settings-icon" type="button" aria-label="Open settings" title="Settings"><i class="uil uil-cog" aria-hidden="true"></i></button>
+      <button id="user-profile-pic" type="button" aria-label="Google account and backup" title="Account and backup"><i class="uil uil-user"></i></button>
+    </div>
+    <div class="edit-dock" aria-label="Edit dashboard">
+      <select id="layout-mode" aria-label="Layout mode"><option value="grid">Freeform grid</option><option value="auto">Automatic</option><option value="free">Original pixels</option></select>
+      <button id="single-button-add-btn" type="button">Add</button>
+      <button id="grid-options" title="Grid options"><i class="uil uil-sliders-horizontal"></i><span>Grid</span></button>
+      <button id="layout-save" title="Save layout"><i class="uil uil-save"></i><span>Save layout</span></button>
+      <button id="selection-options" hidden>Card</button>
+      <button id="grid-undo" aria-label="Undo layout change" title="Undo layout change" disabled><i class="uil uil-undo-2"></i></button>
+      <button id="grid-redo" aria-label="Redo layout change" title="Redo layout change" disabled><i class="uil uil-redo-2"></i></button>
+      <span id="grid-caption"></span>
+      <button id="single-button-delete-btn" type="button" aria-pressed="false">Delete</button>
+      <button id="undo-delete" type="button" disabled aria-label="Undo removal" title="Undo removal"><i class="uil uil-undo-2"></i></button>
+    </div>
+    <small id="compact-hint" role="status">Using automatic spacing here. Your larger freeform layout is saved.</small>
+  </header>
+  <output id="grid-position" hidden></output>
   <!-- HEADER -->
   <header id="header">
     <div class="header-top">
-      <div class="header-datetime">
-        <p id="header-time">00:00</p>
-        <p id="header-date">Date</p>
-      </div>
       <!-- Weather Widget Placeholder -->
       <div id="weather-widget" style="display: none;">
         <div id="weather-info"></div>
@@ -54,76 +89,96 @@
 
     <div id="search" class="searchbar">
       <label for="main-search" class="visually-hidden">Search Google</label>
-      <input type="text" class="searchbox" placeholder="Search Google..." id="main-search" autocomplete="off" autofocus/>
-      <div id="autocomplete-results"></div>
+      <input type="text" class="searchbox" placeholder="Search Google..." id="main-search" autocomplete="off" enterkeyhint="search" role="combobox" aria-controls="autocomplete-results" aria-expanded="false" aria-autocomplete="list"/>
+      <div id="autocomplete-results" role="listbox"></div>
     </div>
   </header>
 
   <main id="container">
 
+    <div id="empty-board" hidden>
+      <i class="uil uil-layout-grid"></i>
+      <h2 data-page-name>New page</h2>
+      <p>Add a widget here or start with a saved layout.</p>
+      <div><button id="empty-add"><i class="uil uil-plus"></i> Add widget</button><button id="empty-layouts">Layouts</button></div>
+    </div>
     <!-- APPS -->
     <section id="apps">
+      <div class="shelf-heading apps-heading">
+        <h2>Your apps</h2>
+        <input type="search" id="app-filter" placeholder="Find an app" aria-label="Find an app" autocomplete="off">
+        <div id="shelf-actions">
+          <button id="shelf-more" type="button" hidden></button>
+          <button id="shelf-add" type="button" aria-label="Add shortcut" title="Add shortcut" hidden><i class="uil uil-plus"></i></button>
+          <button id="wallpaper-btn" title="Change wallpaper" aria-label="Change wallpaper"><i class="uil uil-image"></i></button>
+        </div>
+      </div>
+      <div id="app-groups" role="group" aria-label="Filter by group" hidden></div>
       <div id="apps-loop">
         <!-- App items will be injected here by script.js -->
       </div>
-    </section>
-
-    <!-- WEBSITES YOU’VE MADE -->
-  <section id="sites">
-      <div class="section-title-row">
-        <h2 class="section-title"><span>Websites I've Made</span></h2>
-      </div>
-      <div id="sites-list">
-        <!-- Site items will be injected here by script.js -->
+      <!-- BEGIN INSTANT LINKS --><script>(()=>{function O(t){let n=typeof t=="string"&&/^(mark|art)-[a-z0-9-]{1,48}$/.test(t)?t:"art-star",e=n.slice(n.indexOf("-")+1),a='data-artwork="'+n+'" class="apps-favicon local-art" aria-hidden="true"';return n.startsWith("mark-")?"<img "+a+' src="./assets/'+e+'.svg" alt="">':"<svg "+a+' viewBox="0 0 24 24"><use href="./assets/shortcut-art.svg#'+e+'" width="24" height="24"/></svg>'}var N=[{id:"app-1",name:"YouTube",url:"https://www.youtube.com/",icon:"uil-youtube"},{id:"app-2",name:"Facebook",url:"https://www.facebook.com/",icon:"uil-facebook-f"},{id:"app-3",name:"Amazon",url:"https://www.amazon.co.uk/",icon:"uil-amazon"},{id:"app-5",name:"eBay",url:"https://www.ebay.co.uk/",icon:"uil-shopping-bag"},{id:"app-7",name:"Gmail",url:"https://mail.google.com/",icon:"uil-envelope"}];var k=(t,n,e)=>Math.max(n,Math.min(e,t));var q={phone:12,tablet:30,desktop:60};function z(t,n={}){let e=t<600?"phone":t<1060?"tablet":"desktop",a=q[e],h=e==="phone"?14:Math.round(k(t*.017,16,46)),i=k(Number.isFinite(n.gap)?n.gap:Math.round(t*.009),6,e==="phone"?16:28),r=(t-h*2+i)/a,s=k(Math.round(r),24,34);return{width:t,cols:a,edge:h,gap:i,dx:r,dy:s,slice:e}}function F(t,{dx:n,dy:e,gap:a,edge:h}){let i=Math.round(t.x*n),r=Math.round(t.y*e);return{x:i+h,y:r+h,w:Math.round((t.x+t.w)*n)-i-a,h:Math.round((t.y+t.h)*e)-r-a}}function v(t,n,e){return Math.ceil((t+e)/n-.001)}function S(t,n=5,e=!0){let{cols:a,dx:h,dy:i,gap:r,slice:s}=t,o=s==="phone",d=v(!o&&h>=28?107:100,i,r),u=e&&!o?Math.ceil((51+r)/i*4)/4:v(51,i,r),w=o?3:k(n,2,10),c=Math.min(w,Math.max(1,Math.floor(a/v(o?89:98,h,r)))),M=t.width>1680?184:174,x=o||!e?a/c:Math.min(Math.floor(a/c),Math.max(1,Math.round((M+r)/h*2)/2)),y=k((x*h-r)*.73,83,143),p=e&&!o?Math.ceil((y+r)/i*2)/2:v(y,i,r),f=e?(a-x*c)/2:0;return{timeHeight:d,searchHeight:u,offset:o?.5:.75,count:c,start:f,w:x,h:p}}function E(){let t=new URLSearchParams(location.search);if((t.get("view")||"home")!=="home")return;let n=s=>localStorage.getItem("dashboard_"+s),e,a;if(!localStorage.length&&!t.get("page")){let s=z(innerWidth),{timeHeight:o,searchHeight:d,offset:u,count:w,start:c,w:M,h:x}=S(s),y=["youtube-icon","facebook","amazon","ebay","google-gmail"];e=N.map(({id:p},f)=>{let l=o+d+u+Math.floor(f/w)*x,g=F({x:c+f%w*M,y:l,w:M,h:x},s);return[p,g.x,g.y,g.w,g.h,y[f]]}),a=N}else{let s=n("launch_geometry_v1");if(!s||s.length>24e3)return;let o=JSON.parse(s),d=t.get("page")||(o.start==="last"?n("last_page")||"home":o.start);if(o.width!==innerWidth||o.stamp!==n("local_last_modified")||o.build!==document.querySelector('meta[name="dashboard-version"]').content)return;let u=o.page===d?o:o.other?.page===d?o.other:null;if(u?.scene&&(document.body.dataset.boardScene=u.scene),e=u?.tiles,!e?.length)return;a=JSON.parse(n("apps_widgets"))}let h=new Map(a.map(s=>[s.id,s])),i=document.getElementById("apps-loop"),r=document.createDocumentFragment();for(let[s,o,d,u,w,c,M,x,y]of e){let p=h.get(s);if(!p||![o,d,u,w].every(b=>Number.isFinite(b)&&b>=0)||o+u>innerWidth+1)return;if(!/^https?:\/\//i.test(p.url))continue;let f=new URL(p.url);if(f.username||f.password)continue;let l=document.createElement("a");l.dataset.id=s,l.className=x?"instant-link no-caption":"instant-link",l.setAttribute("aria-label",p.name),l.href=f.href,l.rel="noopener",l.draggable=!1,l.target=M?"_self":"_blank",l.title=f.href,l.style.cssText="left:"+o+"px;top:"+d+"px;width:"+u+"px;height:"+w+"px";let g=document.createElement("span");g.textContent=p.name;let m=document.createElement("b");if(m.setAttribute("aria-hidden","true"),Number.isFinite(y)&&m.style.setProperty("--scale",Math.min(1.4,Math.max(.5,y))),/^[a-z0-9-]+$/.test(c)){if(m.dataset.logo=c,c.startsWith("art-")||c.startsWith("mark-"))m.innerHTML=O(c);else if(c==="amazon")m.innerHTML='<svg viewBox="0 0 110 18"><path fill="#fff" stroke="#fff" stroke-width="2" d="M2 0 Q47 19 94 2 Q99 0 97 4 Q57 30 2 3 Q-1 1 2 0 M86 1 Q100 -3 106 1 Q106 10 99 15 L101 4Z"/></svg>';else if(c==="plex")m.textContent="plex";else if(c!=="ebay"){let b=document.createElement("img");b.src="./assets/"+c+".svg",b.alt="",m.append(b)}}else m.textContent=String(p.name).slice(0,2).toUpperCase();l.append(m,g),r.append(l)}r.childElementCount&&(i.replaceChildren(r),performance.mark("dashboard-shortcuts"))}try{E()}catch{}})();</script><!-- END INSTANT LINKS -->
+      <link rel="stylesheet" href="style.min.css?v=58-97d8dccebfbc"/>
+      <div class="shelf-heading widgets-heading">
+        <h2>Your widgets</h2>
+        <button id="add-widget" aria-label="Add widget" title="Add widget"><i class="uil uil-plus"></i> Add widget</button>
       </div>
     </section>
 
   </main>
 
-  <section id="info-section" style="max-width:800px;margin:60px auto 40px;text-align:center;">
-    <h1 style="font-size:32px;margin-bottom:12px;">
-      Dashboard X
-    </h1>
-
-    <p style="font-size:16px;opacity:0.85;line-height:1.6;">
-      Dashboard X is a personal web dashboard that lets users sign in with
-      Google and securely sync their dashboard settings across devices using
-      Google Drive. The app only accesses files it creates in the user’s Google
-      Drive.
-    </p>
-
-    <p style="font-size:14px;opacity:0.75;line-height:1.6; margin-top:10px;">
-      Created by Jacob Nathan.
-    </p>
-
-    <div style="margin-top:20px; font-size:14px; opacity:0.8;">
-      <a href="/privacy" style="color:inherit; text-decoration:underline;">
-        Privacy Policy
-      </a>
-      ·
-      <a href="/terms" style="color:inherit; text-decoration:underline;">
-        Terms of Service
-      </a>
-    </div>
-  </section>
+  <footer id="info-section">
+    <span>Dashboard X by Jacob Nathan</span>
+    <a href="./privacy/">Privacy</a>
+    <a href="./terms/">Terms</a>
+  </footer>
 
   <!-- SETTINGS -->
-  <button id="settings-icon" type="button" aria-label="Open settings" title="Open settings">
-    <i class="uil uil-cog" aria-hidden="true"></i>
-  </button>
-  <button id="single-button-add-btn" type="button">Add</button>
-  <button id="single-button-delete-btn" type="button" aria-pressed="false">Delete</button>
-  <button id="single-button-edit-btn" type="button" aria-pressed="false">Edit</button>
-
+  <datalist id="group-options"></datalist>
+  <dialog id="shortcut-dialog" class="dashboard-dialog" aria-labelledby="shortcut-title">
+    <form id="shortcut-form">
+      <div class="dialog-heading"><h2 id="shortcut-title">Add shortcut</h2>
+        <button type="button" aria-label="Close" data-dismiss><i class="uil uil-times"></i></button>
+      </div>
+      <label>Website<input class="settings-input" name="address" aria-describedby="shortcut-error" placeholder="example.com" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" required autofocus></label>
+      <div class="shortcut-fields">
+        <label>Name <small>Optional</small><input class="settings-input" name="label" autocomplete="off" maxlength="100" placeholder="Automatic"></label>
+        <label>Group <small>Optional</small><input class="settings-input" name="group" list="group-options" autocomplete="off" maxlength="50" placeholder="Work, music…"></label>
+      </div>
+      <p id="shortcut-error" class="form-error" role="alert"></p>
+      <div class="quick-apps">
+        <div><strong>Popular apps</strong><button type="button" id="browse-apps" aria-controls="app-suggestions" aria-expanded="false">Browse all</button></div>
+        <input type="search" id="filter-popular" class="settings-input" placeholder="Find an app" aria-label="Find a popular app" autocomplete="off" spellcheck="false" hidden>
+        <p id="popular-empty" role="status" hidden>No matching apps. Try a different name or enter the website.</p>
+        <div id="app-suggestions"></div>
+      </div>
+      <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Add shortcut</button></div>
+    </form>
+  </dialog>
+  <aside id="save-status" hidden role="status">
+    <span></span>
+    <button type="button" data-backup>Download copy</button>
+    <button type="button" data-reload>Reload</button>
+    <button type="button" data-save>Retry</button>
+  </aside>
+  <div id="update-ready" role="status" hidden>
+    <span>Update ready</span><button type="button">Reload</button>
+  </div>
+  <aside id="time-alerts" aria-label="Time alerts" aria-live="assertive"></aside>
+  <div id="dashboard-notice" role="status" hidden></div>
   <div id="widget-picker-modal" aria-hidden="true">
     <div class="widget-picker-panel" role="dialog" aria-modal="true" aria-labelledby="widget-picker-title">
       <div class="widget-picker-header">
-        <h3 id="widget-picker-title">Add Widget</h3>
+        <h3 id="widget-picker-title">Add widget</h3>
         <button id="widget-picker-close-btn" type="button" aria-label="Close widget picker">
           <i class="uil uil-times"></i>
         </button>
       </div>
-      <input type="text" id="widget-picker-search" class="settings-input widget-picker-search-input" placeholder="Search widgets..." autocomplete="off">
+      <div class="picker-controls">
+        <input type="text" aria-label="Search widgets" id="widget-picker-search" aria-controls="widget-picker-grid" class="settings-input widget-picker-search-input" placeholder="Search widgets…" autocomplete="off" enterkeyhint="go">
+        <select id="widget-category" class="settings-input" aria-label="Widget category" aria-controls="widget-picker-grid"></select>
+      </div>
+      <div id="picker-status" class="visually-hidden" role="status"></div>
       <div id="widget-picker-grid" class="widget-picker-grid"></div>
     </div>
   </div>
@@ -131,7 +186,7 @@
   <div id="widget-settings-modal" aria-hidden="true">
     <div class="widget-settings-panel" role="dialog" aria-modal="true" aria-labelledby="widget-settings-title">
       <div class="widget-settings-header">
-        <h3 id="widget-settings-title">Widget Settings</h3>
+        <h3 id="widget-settings-title">Widget settings</h3>
         <button id="widget-settings-close-btn" type="button" aria-label="Close widget settings">
           <i class="uil uil-times"></i>
         </button>
@@ -140,17 +195,17 @@
     </div>
   </div>
 
-      <div id="settings-panel" aria-hidden="true">
+      <div id="settings-panel" role="dialog" aria-label="Settings" aria-modal="true" aria-hidden="true">
     <div class="settings-panel-content">
       <div class="settings-panel-header">
         <div class="settings-panel-header-left">
           <h2 class="settings-panel-title">Settings</h2>
-          <p class="settings-panel-subtitle">Customize your dashboard.</p>
+          <p class="settings-panel-subtitle">Dashboard X</p>
         </div>
         <div class="settings-panel-header-search">
           <div class="settings-search">
             <i class="uil uil-search settings-search-icon" aria-hidden="true"></i>
-            <input id="settings-search-input" type="text" class="settings-input settings-search-input" placeholder="Search settings..." autocomplete="off">
+            <input aria-label="Search settings" id="settings-search-input" type="text" class="settings-input settings-search-input" placeholder="Search settings..." autocomplete="off">
             <button id="settings-search-clear" class="settings-search-clear" type="button" aria-label="Clear search">
               <i class="uil uil-times"></i>
             </button>
@@ -165,6 +220,7 @@
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Settings sections">
           <button class="settings-nav-item" type="button" data-settings-target="settings-designs-section"><i class="uil uil-layers" aria-hidden="true"></i><span>Designs</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-pages-section"><i class="uil uil-layout-dashboard" aria-hidden="true"></i><span>Pages &amp; layouts</span></button>
           <button class="settings-nav-item" type="button" data-settings-target="settings-accent-section"><i class="uil uil-palette" aria-hidden="true"></i><span>Accent</span></button>
           <button class="settings-nav-item" type="button" data-settings-target="settings-background-section"><i class="uil uil-image" aria-hidden="true"></i><span>Background</span></button>
           <button class="settings-nav-item" type="button" data-settings-target="settings-background-playlist-section"><i class="uil uil-images" aria-hidden="true"></i><span>Playlist</span></button>
@@ -172,19 +228,67 @@
           <button class="settings-nav-item" type="button" data-settings-target="settings-search-section"><i class="uil uil-search" aria-hidden="true"></i><span>Search</span></button>
           <button class="settings-nav-item" type="button" data-settings-target="settings-apps-section"><i class="uil uil-apps" aria-hidden="true"></i><span>Shortcuts</span></button>
           <button class="settings-nav-item" type="button" data-settings-target="settings-ai-section"><i class="uil uil-robot" aria-hidden="true"></i><span>AI</span></button>
-          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section"><i class="uil uil-cloud-download" aria-hidden="true"></i><span>Backup</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-server-section"><i class="uil uil-server" aria-hidden="true"></i><span>Server</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-backup-section"><i class="uil uil-cloud-download" aria-hidden="true"></i><span>Account & backup</span></button>
+          <button class="settings-nav-item" type="button" data-settings-target="settings-help-section"><i class="uil uil-circle-help" aria-hidden="true"></i><span>Help &amp; about</span></button>
         </nav>
 
         <div class="settings-sections">
+          <div class="settings-section" id="settings-server-section">
+            <h3>Private server</h3>
+            <p class="settings-subtitle">Connect to a dashboard server to unlock live system and media widgets.</p>
+            <div id="server-settings"></div>
+          </div>
+          <div class="settings-section" id="settings-help-section">
+            <h3>Using Dashboard X</h3>
+            <div class="dashboard-guide">
+              <p>Open <strong>Apps</strong> to filter your shortcuts. Give shortcuts a group when adding or editing them to get a filter for each group. Home search accepts web addresses and finds apps, widget names and settings. Choose a suggestion with the arrow keys and Enter. Press Enter without a selection to search the web.</p>
+              <p>Add a due date with the calendar button in To-do. View and complete dated tasks in Calendar, or expand To-do to search, sort and filter your list. Calendar’s agenda lists all entries for the month.</p>
+              <p>Choose <strong>Edit</strong> and drag a card or its bottom corner to move or resize it. Use the grip on touchscreens. Select <strong>Grid</strong> to change spacing, snapping, overlap and shortcut style. Hold Alt while dragging to ignore snapping. Double-click empty grid space to add a card there.</p>
+              <p>Shift-click several cards to move or line them up together. Open the three-dot menu to lock a card, set exact coordinates, duplicate it or move it to another page. Use <strong>Save layout</strong> to keep a reusable arrangement.</p>
+              <p>Choose <strong>New page</strong> in the dock for an empty page, a copy or a saved layout. In <strong>Pages and layouts</strong>, choose where to start, rename pages and export layouts. Your phone, tablet and desktop can each have a different arrangement.</p>
+              <p>Sign in with Google for Calendar or Drive. For private widgets, open <strong>Settings → Server</strong> and unlock with your dashboard admin code.</p>
+              <p>Choose <strong>Delete</strong> in Edit mode to remove items. Undo restores the most recent removal. Select <strong>Done</strong> when you finish.</p>
+              <h4>Keyboard shortcuts</h4>
+              <dl>
+                <div><dt>Jump to search</dt><dd><kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd></dd></div>
+                <div><dt>Open this guide</dt><dd><kbd>?</kbd></dd></div>
+                <div><dt>Change calendar month</dt><dd><kbd>PgUp</kbd> or <kbd>PgDn</kbd></dd></div>
+                <div><dt>Move between apps</dt><dd>Arrow keys</dd></div>
+                <div><dt>Switch pages</dt><dd><kbd>Alt</kbd> + <kbd>PgUp</kbd> or <kbd>PgDn</kbd></dd></div>
+                <div><dt>Enter Edit outside a text field</dt><dd><kbd>E</kbd></dd></div>
+                <div><dt>Select a focused card or open its menu</dt><dd><kbd>Space</kbd> or <kbd>Enter</kbd></dd></div>
+                <div><dt>Duplicate selected cards</dt><dd><kbd>Ctrl</kbd> + <kbd>D</kbd></dd></div>
+                <div><dt>Undo or redo a grid change</dt><dd><kbd>Ctrl</kbd> + <kbd>Z</kbd> or <kbd>Y</kbd></dd></div>
+                <div><dt>Move a tile in Edit</dt><dd><kbd>Alt</kbd> + arrow</dd></div>
+                <div><dt>Resize in Freeform</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + arrow</dd></div>
+                <div><dt>Remove a focused tile in Edit</dt><dd><kbd>Delete</kbd></dd></div>
+                <div><dt>Close a view or cancel editing</dt><dd><kbd>Esc</kbd></dd></div>
+              </dl>
+              <h4>Storage &amp; offline use</h4>
+              <p>Your dashboard saves in this browser. Export a backup before clearing site data or changing devices. After the first successful load you can use your saved dashboard offline. Open the dashboard in a tab for timers and alarms to run.</p>
+              <button type="button" class="settings-btn" id="install-app" hidden>Install Dashboard X</button>
+              <div class="legal-links"><a href="./privacy/">Privacy</a><a href="./terms/">Terms</a><a href="./assets/third-party.txt">Licences</a></div>
+              <small>Dashboard X by Jacob Nathan</small>
+            </div>
+          </div>
           <div class="settings-section" id="settings-designs-section">
-            <h3>Dashboard Designs</h3>
+            <h3>Choose a look</h3>
+            <div id="built-in-themes"></div>
+            <p class="settings-subtitle">Change the wallpaper and accent together. Your apps and widgets stay in place.</p>
+            <div id="add-starter" hidden>
+              <h3 class="saved-heading">Starter widgets</h3>
+              <p class="settings-subtitle">Add missing widgets to Home. Your current apps and widgets stay in place.</p>
+              <div class="button-group"></div>
+            </div>
+            <h3 class="saved-heading">Your designs</h3>
             <div class="settings-designs-row">
-              <input id="design-name-input" type="text" class="settings-input" placeholder="Design name (e.g., Work, Night)">
+              <input aria-label="Design name" id="design-name-input" type="text" class="settings-input" placeholder="Design name (e.g., Work, Night)">
               <button id="design-save-btn" class="settings-btn" type="button"><i class="uil uil-save"></i> Save</button>
             </div>
             <div class="button-group" style="margin-top: 12px;">
               <button id="export-designs-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export Designs</button>
-              <label for="import-designs-input" class="settings-btn" style="margin:0;"><i class="uil uil-import"></i> Import Designs</label>
+              <button id="import-designs-btn" type="button" class="settings-btn" style="margin:0;"><i class="uil uil-import"></i> Import Designs</button>
               <input type="file" id="import-designs-input" accept=".json" style="display: none;">
             </div>
             <div class="settings-designs-toggles">
@@ -198,23 +302,44 @@
               </label>
             </div>
             <div id="designs-list" class="settings-designs-list"></div>
-            <p class="settings-subtitle">Designs are saved locally in your browser. Use Export/Import Designs to move them between devices.</p>
+            <p class="settings-subtitle">Designs can include wallpapers, icons and shortcuts. Use a full backup for personal content.</p>
           </div>
 
+          <div class="settings-section" id="settings-pages-section">
+            <h3>Pages &amp; layouts</h3>
+            <p class="settings-subtitle">Keep different sets of apps and widgets on each page. Switch pages from the dock or press Alt + Page Up or Page Down.</p>
+            <div class="preference-list">
+              <label><span>Pages<small>Choose your start page, rename or reorder pages.</small></span><button id="open-pages-settings" class="settings-btn">Manage pages</button></label>
+              <label><span>Layout library<small>Reuse arrangements without copying personal content.</small></span><button id="open-layouts-settings" class="settings-btn">View layouts</button></label>
+            </div>
+            <p class="settings-subtitle">Choose Edit to move and resize cards. Hold Shift for multiple cards. Open a card’s menu to lock, duplicate, position it precisely or send it to another page.</p>
+            <p class="settings-subtitle">Each page has a separate grid on your phone, tablet and desktop. You can adjust snapping under Interface.</p>
+          </div>
           <div class="settings-section" id="settings-accent-section">
-            <h3>Accent Color</h3>
+            <h3>Accent colour</h3>
             <div id="color-options" class="options-grid">
               <!-- Color swatches will be injected here -->
             </div>
-            <p class="settings-subtitle">Controls highlight colors across the dashboard (toggles, buttons, outlines, icons).</p>
+            <p class="settings-subtitle">Applies to buttons, switches and icons. Dark colours appear lighter on glass so they stay visible.</p>
           </div>
 
           <div class="settings-section" id="settings-background-section">
             <h3>Background Image</h3>
+            <div id="page-appearance" class="preference-list" hidden>
+              <label><span>Page wallpaper<small id="page-scene-name"></small></span>
+                <select id="page-scene" class="settings-input">
+                  <option value="">Shared background</option>
+                  <option value="alpine">Alpine lake</option>
+                  <option value="aurora">Northern lights</option>
+                  <option value="dunes">Desert dunes</option>
+                  <option value="midnight">Midnight</option>
+                </select>
+              </label>
+            </div>
             <div id="background-options" class="options-grid background-grid">
               <!-- Background thumbnails will be injected here -->
             </div>
-            <p class="settings-subtitle">Pick a background or use Shuffle/Cycle from the playlist section.</p>
+            <p class="settings-subtitle">Pick the shared background here or use Shuffle. Add your own pictures in Playlist.</p>
           </div>
 
           <div class="settings-section" id="settings-background-playlist-section">
@@ -232,104 +357,112 @@
             <input type="file" id="bg-file-input" multiple accept="image/*" style="display:none;">
             <details class="background-url-details">
               <summary>Add a picture from a web address</summary>
-              <div class="background-url-row"><input type="url" id="new-bg-url" placeholder="https://example.com/picture.jpg" class="settings-input"><button id="add-bg-url-btn" type="button" class="settings-btn">Add picture</button></div>
+              <div class="background-url-row"><input type="url" aria-label="Picture URL" id="new-bg-url" placeholder="https://example.com/picture.jpg" class="settings-input"><button id="add-bg-url-btn" type="button" class="settings-btn">Add picture</button></div>
             </details>
             <div id="custom-bg-status" class="background-list-status" aria-live="polite"></div>
             <div id="custom-bg-list" class="options-grid background-grid custom-background-grid"><!-- Custom items injected here --></div>
           </div>
 
           <div class="settings-section" id="settings-interface-section">
-             <h3>Background Dimness</h3>
-             <input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05">
-             <p class="settings-subtitle">Darkens the background image to make text and widgets easier to read.</p>
-             <div style="height:16px"></div>
-
-             <!-- This section is replaced by JS with the Interface Controls (Icon Size, Grid, Time, etc.) -->
-             <h3>App Icon Size</h3>
-             <input type="range" id="icon-size-slider" min="2" max="5" step="0.1">
-             <p class="settings-subtitle">Changes the icon size on dashboard shortcuts.</p>
+            <h3>Interface</h3>
+            <div class="preference-list">
+              <div><span>Time format</span><div class="time-switch"><button id="tf-12">12 hour</button><button id="tf-24">24 hour</button></div></div>
+              <label>Use accent for the clock<input type="checkbox" id="clock-color-toggle"></label>
+              <label>Wallpaper dimming<input type="range" id="bg-dim-slider" min="0" max="0.8" step="0.05"></label>
+              <label>Freeform grid step<select id="grid-size-select" class="settings-input">
+                <option value="1">Full</option><option value="0.5">Half</option><option value="0.2">Fifth</option>
+                <option value="0.1">Tenth</option><option value="0">No snapping</option>
+              </select></label>
+              <label><span>Compact dock<small>Fold the controls into one button on grid pages. Edit always shows the full dock.</small></span><input type="checkbox" id="compact-dock"></label>
+              <label>Hide the footer<input type="checkbox" id="hide-footer-toggle"></label>
+              <label>Reduce motion<input type="checkbox" id="reduce-motion"></label>
+            </div>
           </div>
 
           <div class="settings-section" id="settings-search-section">
-            <h3>Search Bar</h3>
-            <div style="display:grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 16px; align-items: start;">
-              <div>
-                <label for="search-engine-select" style="display:block; margin-bottom:8px; font-size:0.9rem;">Default Search Engine</label>
-                <select id="search-engine-select" class="settings-input">
-                  <option value="google">Google</option>
-                  <option value="bing">Bing</option>
-                  <option value="duckduckgo">DuckDuckGo</option>
-                </select>
-                <p class="settings-subtitle" style="margin-top:8px;">Used when you type a normal search query.</p>
-              </div>
-              <div>
-                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Engine Selector</label>
-                <label class="settings-inline-toggle">
-                  <input type="checkbox" id="search-engine-selector-toggle" checked>
-                  Show selector in the search bar
-                </label>
-                <p class="settings-subtitle" style="margin-top:8px;">Shows an icon on the left side of the search bar to switch engines.</p>
-              </div>
+            <h3>Search</h3>
+            <div class="preference-list">
+              <label>Default search engine<select id="search-engine-select" class="settings-input">
+                <option value="google">Google</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option>
+              </select></label>
+              <label>Show engine selector<input type="checkbox" id="search-engine-selector-toggle"></label>
+              <label>Show calendar button<input type="checkbox" id="search-calendar-launcher-toggle"></label>
+              <label>Show AI button<input type="checkbox" id="search-ai-launcher-toggle"></label>
+              <label>Google search suggestions<input type="checkbox" id="web-suggestions"></label>
             </div>
-            <div class="settings-search-launcher-options">
-              <div>
-                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Calendar Button</label>
-                <label class="settings-inline-toggle">
-                  <input type="checkbox" id="search-calendar-launcher-toggle" checked>
-                  Show beside the search bar
-                </label>
-              </div>
-              <div>
-                <label style="display:block; margin-bottom:8px; font-size:0.9rem;">AI Button</label>
-                <label class="settings-inline-toggle">
-                  <input type="checkbox" id="search-ai-launcher-toggle" checked>
-                  Show beside the search bar
-                </label>
-              </div>
-            </div>
-            <p class="settings-subtitle" style="margin-top:10px;">When both buttons are hidden, the search bar automatically uses the full centered width.</p>
+            <p class="settings-subtitle">App matches work offline. Google suggestions send what you type to Google, even if you use a different search engine.</p>
+            <p class="settings-subtitle">Press Ctrl + K or / to search. Use the arrow keys to choose a result and Enter to open it.</p>
           </div>
 
           <div class="settings-section" id="settings-apps-section">
-            <h3>Shortcut Icons</h3>
-            <label class="settings-inline-toggle">
-              <input type="checkbox" id="website-icon-toggle">
-              Prefer website icons
-            </label>
-            <p class="settings-subtitle">Uses each website&apos;s icon when available. Individual shortcuts can still use a custom icon.</p>
+            <h3>Shortcuts</h3>
+            <div class="preference-list">
+              <label><span>Open in a new tab<small id="open-target-copy">Shortcuts and searches open in a new tab. Turn off to use the current tab.</small></span><input type="checkbox" id="open-new-tab"></label>
+              <label>App rows in Automatic layout<select class="settings-input" id="home-app-rows">
+                <option value="0">All rows</option><option value="1">1 row</option>
+                <option value="2">2 rows</option><option value="3">3 rows</option>
+              </select></label>
+              <label>Use branded app tiles<input type="checkbox" id="brand-tiles"></label>
+              <label><span>Prefer website icons<small>Loads icons for public sites from Google</small></span><input type="checkbox" id="website-icon-toggle"></label>
+              <label>Icon size<input type="range" id="icon-size-slider" min="2" max="5" step="0.1"></label>
+              <label>Show labels<select class="settings-input" id="icon-label-visibility-select">
+                <option value="always">Always</option><option value="hover">On hover</option><option value="hidden">Never</option>
+              </select></label>
+              <label>Label background<input type="checkbox" id="icon-label-bubble-toggle"></label>
+              <label>Label colour<input type="color" id="icon-label-color-input"></label>
+              <label>Label size<input type="range" id="icon-label-size-slider" min="0.55" max="1.1" step="0.01"></label>
+            </div>
+            <p class="settings-subtitle">Each shortcut can override the tab preference in its own settings. Choose Edit → Grid to switch between glass and full logo tiles. In Automatic layout, move your favourites to the front to keep them on Home.</p>
+            <h3 class="saved-heading">Browser bookmarks</h3>
+            <p class="settings-subtitle">Import an HTML file from your browser or export web shortcuts with their groups. You can review links before importing.</p>
+            <div class="button-group bookmark-actions">
+              <button id="import-bookmarks" type="button" class="settings-btn"><i class="uil uil-import"></i> Import bookmarks</button>
+              <button id="export-bookmarks" type="button" class="settings-btn"><i class="uil uil-export"></i> Export bookmarks</button>
+              <input type="file" id="bookmark-input" accept=".html,.htm,text/html" hidden>
+            </div>
             <div class="settings-dashboard-edit-controls">
               <button id="settings-edit-mode-btn" class="settings-btn" type="button"><i class="uil uil-edit"></i> Enter Edit Mode</button>
               <label class="settings-inline-toggle">
                 <input type="checkbox" id="hide-floating-edit-toggle">
-                Hide the floating Edit button
+                Hide the Edit button
               </label>
             </div>
-            <p class="settings-subtitle" style="margin-top:12px;">Edit mode reveals the Add and Delete controls and lets you move, resize, or configure widgets.</p>
+            <p class="settings-subtitle" style="margin-top:12px;">Drag to reorder apps and widgets in Automatic. Switch to Freeform to move and resize each item independently.</p>
           </div>
 
           <div class="settings-section" id="settings-ai-section">
             <h3>Google Gemini API Key</h3>
             <div class="settings-password">
-              <input type="password" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false">
+              <input type="password" aria-label="Gemini API key" id="openai-api-key" class="settings-input settings-password-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false">
               <button id="gemini-key-visibility-btn" class="settings-password-toggle" type="button" aria-label="Show API key" title="Show/Hide">
                 <i class="uil uil-eye" aria-hidden="true"></i>
               </button>
             </div>
-            <p class="settings-subtitle">Your key is stored locally in your browser and is only sent to Google. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
+            <p class="settings-subtitle">Your key stays in this browser and is sent to Google when you use Gemini. Backups and designs exclude it. <a href="https://aistudio.google.com/app/api-keys" target="_blank" style="color: var(--brand-color);">Get API Key</a></p>
+            <div class="preference-list">
+              <label>Default Gemini model<select id="default-ai-model" class="settings-input"></select></label>
+            </div>
+            <button class="settings-btn" id="refresh-ai-models" type="button"><i class="uil uil-refresh"></i> Check available models</button>
+            <p class="settings-subtitle" id="ai-model-status" role="status">Check the models available to your key. Each AI widget can also use its own model.</p>
           </div>
 
           <div class="settings-section" id="settings-backup-section">
-            <h3>Backup & Restore</h3>
+            <h3>Account and backup</h3>
             <div class="button-group">
-              <button id="export-settings-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export All Data</button>
-              <label for="import-settings-input" class="settings-btn"><i class="uil uil-import"></i> Import All Data</label>
+              <button id="export-settings-btn" class="settings-btn" type="button"><i class="uil uil-export"></i> Export backup</button>
+              <button id="import-settings-btn" type="button" class="settings-btn"><i class="uil uil-import"></i> Import backup</button>
               <input type="file" id="import-settings-input" accept=".json" style="display: none;">
             </div>
-            <p class="settings-subtitle">Exports or imports your shortcuts, widgets, layout, designs, settings, and local chat history.</p>
+            <p class="settings-subtitle">Backups include personal content and settings. Your Gemini key, account and weather location stay on this device.</p>
+            <details id="backup-inventory">
+              <summary>Backup contents and file size</summary>
+              <dl></dl>
+              <p>Keep this file private. Uploaded pictures are included. Linked images still need their original websites.</p>
+            </details>
             <div class="settings-danger-zone">
               <div>
                 <div class="settings-danger-title">Reset Dashboard</div>
-                <p>Restore the default shortcuts, widgets, appearance, designs, and local chat history.</p>
+                <p>Remove saved dashboard data from this browser and start again.</p>
               </div>
               <button id="reset-dashboard-btn" class="settings-btn danger-btn" type="button">
                 <i class="uil uil-redo" aria-hidden="true"></i> Reset Dashboard
@@ -343,24 +476,54 @@
   </div>
 
 
-  <!-- Unicons (can be here or in head) -->
-  <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/line.css" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/brands.css" media="print" onload="this.media='all'">
-
-  <!-- Script must be at the end of the body -->
-  <script src="script.min.js?v=58" type="module"></script>
+  <noscript>
+    <p style="position:fixed;inset:0;z-index:99999;padding:10%;margin:0;background:#0a101e;color:white;font:18px/1.5 system-ui">Turn on JavaScript and reload to open Dashboard X.</p>
+  </noscript>
+  <!-- Recovery must work even if the main script or stylesheet is unavailable. -->
+  <dialog id="startup-error" aria-labelledby="startup-error-title"
+    style="margin:auto;box-sizing:border-box;max-width:min(420px,94vw);padding:28px;border:1px solid #414957;border-radius:22px;background:#111b2b;color:#f7f9ff;text-align:left;font:16px/1.5 system-ui">
+    <h1 id="startup-error-title" style="font-size:22px;margin:0">Dashboard X couldn’t start</h1>
+    <p style="margin:14px 0">Some files couldn’t load. Check your connection and try again. Your saved dashboard hasn’t been reset.</p>
+    <button type="button" style="border:0;border-radius:12px;background:#b8d8ff;color:#08162a;padding:12px 18px;font:inherit;cursor:pointer">Try again</button>
+  </dialog>
   <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // Let the deferred module finish its own DOMContentLoaded handler first.
+      setTimeout(() => {
+        if (!document.body.classList.contains('dashboard-layout-pending') || document.getElementById('fatal-error-overlay')) return;
+        const dialog = document.getElementById('startup-error');
+        if (location.protocol === 'file:') {
+          dialog.querySelector('p').textContent = 'Open Dashboard X through a web server. In the source folder, run npm run preview and open the address it prints. Your saved dashboard hasn’t been reset.';
+        }
+        dialog.querySelector('button').onclick = () => location.reload();
+        dialog.addEventListener('cancel', event => event.preventDefault());
+        dialog.showModal();
+      }, 0);
+    }, { once: true });
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      const upgradingExistingWorker = !!navigator.serviceWorker.controller;
       window.addEventListener('load', () => {
         let refreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          // First installation already displays this release; avoid loading it twice.
-          if (!upgradingExistingWorker || refreshing) return;
+        const service = navigator.serviceWorker;
+        const release = document.querySelector('meta[name="dashboard-version"]').content;
+        // Chrome can replace the controller while reloading the same release.
+        // Confirm that a new build is ready before interrupting this page.
+        service.addEventListener('message', event => {
+          if (refreshing || event.source !== service.controller || event.data?.type !== 'dashboard-version'
+            || !event.data.version || event.data.version === release) return;
           refreshing = true;
-          location.reload();
+          // Keep an active editor, running request or unfinished form alive.
+          const editing = document.querySelector('dialog[open],.one-button-edit,.one-button-widget.fullscreen,.panel-open,.ai-widget-loading,#save-status.unsaved')
+            || document.activeElement?.isContentEditable
+            || [...document.querySelectorAll('.searchbox,.one-button-ai-input,.one-button-todo-input,.calendar-search-input,.task-filter-row input,#app-filter')].some(el => el.value);
+          if (!editing) return location.reload();
+          const prompt = document.getElementById('update-ready');
+          prompt.hidden = false;
+          prompt.querySelector('button').onclick = () => location.reload();
         });
-        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
+        service.addEventListener('controllerchange', () => {
+          service.controller?.postMessage({type:'dashboard-version'});
+        });
+        service.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
           // Caching is an enhancement; the dashboard still works without it.
         });
       }, { once: true });

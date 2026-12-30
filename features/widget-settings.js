@@ -1,3 +1,7 @@
+import {iconLibrary} from './icon-library.js';
+import {definition, confirmAction} from './shared.js';
+import {settingsForCard} from './card-settings.js';
+import {pictureLibrary,bindPictureLibrary} from './picture-settings.js';
 export function createFeature(runtime) {
 const methods = {
     openWidgetSettingsPanel(widgetEl) {
@@ -14,12 +18,36 @@ const methods = {
       runtime.widgetSettingsModal.classList.add('open');
       runtime.widgetSettingsModal.setAttribute('aria-hidden', 'false');
     },
+    updateShortcutPreview(tile) {
+      const body=runtime.widgetSettingsBody;
+      const preview=document.getElementById('shortcut-preview');
+      if (!tile || !preview) return;
+      const sample=document.createElement('div');
+      sample.className='apps-item';
+      for (const name of tile.classList) {
+        if (name.startsWith('icon-label-') || name==='dark-logo-tile') sample.classList.add(name);
+      }
+      if (tile.dataset.brand) sample.dataset.brand=tile.dataset.brand;
+      for (const key of ['background','border','border-color','--icon-label-font-size','--icon-label-color','--widget-icon-scale']) {
+        sample.style.setProperty(key,tile.style.getPropertyValue(key));
+      }
+      const shelf=getComputedStyle(tile).getPropertyValue('--shelf-icon') || tile.style.getPropertyValue('--single-icon-size');
+      if (shelf) sample.style.setProperty('--shelf-icon',shelf);
+      for (const item of tile.querySelectorAll('.apps-icon,.apps-text,.app-mark')) sample.append(item.cloneNode(true));
+      preview.replaceChildren(sample);
+      const brand=!!sample.dataset.brand;
+      body.querySelector('.brand-hint').hidden=!brand;
+      for (const item of body.querySelectorAll('.standard-tile-settings')) item.hidden=brand;
+      preview.dataset.kind=brand?'Branded tile':'Icon and label';
+    },
     renderWidgetSettingsPanel(widgetId, widgetType) {
       if (!runtime.widgetSettingsBody || !runtime.widgetSettingsTitle) return;
+      document.getElementById('shortcut-preview')?.remove();
+      runtime.widgetSettingsBody.dataset.type=widgetType;
       const label = this.getWidgetLabel(widgetId, widgetType);
       const settings = this.getWidgetSettings(widgetId, widgetType);
       const aiModelOptions = Object.entries(runtime.CONFIG.AI_MODELS)
-        .map(([value, name]) => `<option value="${value}">${name}</option>`)
+        .map(([value, name]) => `<option value="${value}">${runtime.escapeHtml(name)}</option>`)
         .join('');
       const globalAiModelName = runtime.CONFIG.AI_MODELS[runtime.currentSettings.aiModel] || runtime.currentSettings.aiModel || 'Default';
       runtime.widgetSettingsTitle.textContent = `${label} Settings`;
@@ -27,30 +55,60 @@ const methods = {
       if (widgetType === 'app') {
         const app = runtime.APPS.find((item) => String(item?.id || '').trim() === widgetId)
           || (widgetId === runtime.ONE_BUTTON_DEFAULT_APP.id ? runtime.ONE_BUTTON_DEFAULT_APP : null);
+        const preview=document.createElement('div');
+        preview.id='shortcut-preview';
+        preview.setAttribute('aria-hidden','true');
+        runtime.widgetSettingsTitle.before(preview);
         runtime.widgetSettingsBody.innerHTML = `
-          <div class="widget-settings-grid">
+          <div class="widget-settings-grid link-preferences">
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
               <label>Name</label>
               <input type="text" class="settings-input" data-app-setting="name" placeholder="e.g. YouTube">
             </div>
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
               <label>URL</label>
-              <input type="text" class="settings-input" data-app-setting="url" placeholder="https://youtube.com">
-              <p class="widget-settings-note">Tip: you can type youtube.com</p>
+              <input type="text" class="settings-input" data-app-setting="url" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="target-error" placeholder="https://youtube.com">
+              <p class="form-error" id="target-error" role="alert"></p>
+            </div>
+            <div class="widget-settings-group" style="grid-column:1/-1">
+              <label>Open shortcut in</label>
+              <select class="settings-input" data-setting="openTarget">
+                <option value="default">Use dashboard setting</option>
+                <option value="current">Current tab</option>
+                <option value="new">New tab</option>
+              </select>
+            </div>
+            <div class="widget-settings-group" style="grid-column:1/-1">
+              <label>Group</label>
+              <input type="text" class="settings-input" data-app-setting="group" list="group-options" autocomplete="off" maxlength="50" placeholder="None">
+              <p class="widget-settings-note">Filter by group in Apps. Clear the name to ungroup.</p>
             </div>
           </div>
           <div class="widget-settings-divider"></div>
           <div class="widget-settings-group">
-            <label>Icon Source</label>
+            <label>Tile style</label>
             <select class="settings-input" data-setting="iconSource">
-              <option value="default">Default</option>
-              <option value="website">Website Icon</option>
+              <option value="default">Automatic</option>
+              <option value="standard">Icon and label</option>
+              <option value="library">Built-in icon library</option>
+              <option value="website">Website icon from Google</option>
               <option value="text">Text</option>
-              <option value="custom">Custom Icon</option>
+              <option value="custom">Custom icon</option>
             </select>
           </div>
+          <p class="brand-hint widget-settings-note" hidden>Using built-in artwork. Select Icon and label to change the label or background.</p>
+          <div class="widget-settings-group icon-library" data-icon-source="library">
+            <label for="art-search">Choose an icon <output></output></label>
+            <input type="search" class="settings-input" autocomplete="off" id="art-search" placeholder="Find a logo or symbol">
+            <div class="local-art-grid" role="group" aria-label="Local artwork"></div>
+            <p class="widget-settings-note">These icons work offline. Your shortcut address stays on this device when the icon loads.</p>
+          </div>
           <div class="widget-settings-group" data-icon-source="custom">
-            <label>Icon Class / Image URL</label>
+            <label>Icon name or image link</label>
+            <div class="icon-preview" hidden>
+              <img alt="Uploaded icon" width="44" height="44"><span>Uploaded icon</span>
+              <button type="button" class="settings-btn">Remove</button>
+            </div>
             <input type="text" class="settings-input" data-setting="customIcon" placeholder="uil-youtube or https://.../icon.png">
             <div class="widget-settings-inline">
               <button type="button" class="settings-btn" id="widget-settings-icon-upload-btn">Upload Icon</button>
@@ -59,23 +117,23 @@ const methods = {
             <p class="widget-settings-note widget-settings-app-target">Target: ${this.escapeAiHtml(app?.name || 'App shortcut')}</p>
           </div>
           <div class="widget-settings-group" data-icon-source="text">
-            <label>Icon Text</label>
+            <label>Icon text</label>
             <input type="text" class="settings-input" data-setting="iconText" placeholder="YT">
             <p class="widget-settings-note">Use letters, numbers, or emoji. Leave blank to auto-generate.</p>
           </div>
           <div class="widget-settings-group">
-            <label>Icon Scale</label>
-            <input type="range" min="0.6" max="1.8" step="0.05" data-setting="iconScale">
+            <label>Icon size</label>
+            <input type="range" min="0.6" max="1.8" step="0.01" data-setting="iconScale">
           </div>
-          <div class="widget-settings-divider"></div>
-          <div class="widget-settings-grid">
+          <div class="widget-settings-divider standard-tile-settings"></div>
+          <div class="widget-settings-grid standard-tile-settings">
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Label Text</label>
+              <label>Label text</label>
               <input type="text" class="settings-input" data-setting="labelText" placeholder="(use app name)">
               <p class="widget-settings-note">Leave blank to use the app name.</p>
             </div>
             <div class="widget-settings-group">
-              <label>Label Visibility</label>
+              <label>Show label</label>
               <select class="settings-input" data-setting="labelVisibility">
                 <option value="global">Use Global</option>
                 <option value="always">Always</option>
@@ -84,7 +142,7 @@ const methods = {
               </select>
             </div>
             <div class="widget-settings-group">
-              <label>Label Bubble</label>
+              <label>Label background</label>
               <select class="settings-input" data-setting="labelBubble">
                 <option value="global">Use Global</option>
                 <option value="on">On</option>
@@ -92,7 +150,7 @@ const methods = {
               </select>
             </div>
             <div class="widget-settings-group">
-              <label>Label Size</label>
+              <label>Label size</label>
               <select class="settings-input" data-setting="labelSizeMode">
                 <option value="global">Use Global</option>
                 <option value="custom">Custom</option>
@@ -100,7 +158,7 @@ const methods = {
               <input type="range" min="0.55" max="1.1" step="0.01" data-setting="labelSize">
             </div>
             <div class="widget-settings-group">
-              <label>Label Color</label>
+              <label>Label colour</label>
               <select class="settings-input" data-setting="labelColorMode">
                 <option value="global">Use Global</option>
                 <option value="custom">Custom</option>
@@ -235,12 +293,12 @@ const methods = {
             <div class="widget-settings-group">
               <label>Model</label>
               <select class="settings-input" data-setting="model">
-                <option value="">Use Global (${globalAiModelName})</option>
+                <option value="">Use Global (${runtime.escapeHtml(globalAiModelName)})</option>
                 ${aiModelOptions}
               </select>
             </div>
             <div class="widget-settings-group">
-              <label>Typing Speed (ms)</label>
+              <label>Response refresh interval</label>
               <input type="range" min="8" max="60" step="2" data-setting="typingSpeed">
             </div>
             <div class="widget-settings-group">
@@ -252,36 +310,24 @@ const methods = {
       } else if (widgetType === 'image') {
         runtime.widgetSettingsBody.innerHTML = `
           <div class="widget-settings-grid">
-            <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>Image URL or Data URL</label>
-              <input type="text" class="settings-input" data-setting="imageUrl" placeholder="https://.../image.png">
-              <div class="widget-settings-inline">
-                <button type="button" class="settings-btn" id="widget-settings-image-upload-btn">Upload Image</button>
-                <input type="file" id="widget-settings-image-file" accept="image/*,.svg" multiple style="display:none;">
-              </div>
-            </div>
+            ${pictureLibrary}
             <div class="widget-settings-group">
-              <label>Carousel</label>
+              <label>Slideshow</label>
               <label class="widget-settings-check">
                 <input type="checkbox" data-setting="carouselEnabled">
-                <span>Enabled</span>
+                <span>Play automatically</span>
               </label>
-              <p class="widget-settings-note">Cycles through a list of images automatically.</p>
             </div>
-            <div class="widget-settings-group">
-              <label>Carousel Interval (sec)</label>
+            <div class="widget-settings-group" data-image-carousel>
+              <label>Time per photo</label>
               <input type="range" min="2" max="60" step="1" data-setting="carouselIntervalSec">
             </div>
-            <div class="widget-settings-group">
+            <div class="widget-settings-group" data-image-carousel>
               <label>Shuffle</label>
               <label class="widget-settings-check">
                 <input type="checkbox" data-setting="carouselShuffle">
                 <span>Enabled</span>
               </label>
-            </div>
-            <div class="widget-settings-group" style="grid-column: 1 / -1;" data-image-carousel>
-              <label>Carousel Images (one per line)</label>
-              <textarea class="settings-input" data-setting="imageUrls" rows="5" placeholder="https://.../1.jpg&#10;https://.../2.jpg"></textarea>
             </div>
             <div class="widget-settings-group">
               <label>Fit Mode</label>
@@ -534,21 +580,62 @@ const methods = {
             `}
           </div>
         `;
+      } else if (definition(widgetType)) {
+        settingsForCard(runtime.widgetSettingsBody,widgetType,this,settings);
       } else {
         runtime.widgetSettingsBody.innerHTML = '<p class="widget-settings-note">No custom settings available for this widget.</p>';
       }
 
-      runtime.widgetSettingsBody.insertAdjacentHTML('beforeend', this.buildCommonAppearanceSettingsMarkup());
+      const shared=this.buildCommonAppearanceSettingsMarkup();
+      runtime.widgetSettingsBody.insertAdjacentHTML('beforeend',widgetType==='app'
+        ? '<div class="standard-tile-settings">'+shared+'</div>' : shared);
       runtime.widgetSettingsBody.insertAdjacentHTML('beforeend', `
         <div class="widget-settings-actions">
-          <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset Widget Settings</button>
+          <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset settings</button>
           ${this.canDeleteWidget(widgetId, widgetType)
-            ? `<button type="button" class="settings-btn danger-btn widget-settings-delete-btn" id="widget-settings-delete-btn">Delete Widget</button>`
+            ? `<button type="button" class="settings-btn danger-btn widget-settings-delete-btn" id="widget-settings-delete-btn">${widgetType==='app'?'Remove shortcut':'Remove widget'}</button>`
             : ''}
         </div>
       `);
 
       this.bindWidgetSettingsFormEvents(widgetId, widgetType, settings);
+      const body = runtime.widgetSettingsBody;
+      if (widgetType==='app') this.updateShortcutPreview(this.getWidgetById(widgetId));
+      body.scrollTop=0;
+      body.parentElement.scrollTop=0;
+      // Editor templates share the same label, help and value conventions.
+      for (const group of body.querySelectorAll('.widget-settings-group')) {
+        const label = group.querySelector('label:not(.widget-settings-check)');
+        if (!label) continue;
+        const fields = group.querySelectorAll('input:not([type=file]),textarea,select');
+        fields.forEach((field,index)=>{
+          const name = field.dataset.setting || field.dataset.appSetting;
+          if (!name) return;
+          field.id ||= 'preference-' + name;
+          if (index === 0) label.htmlFor = field.id;
+          else field.setAttribute('aria-label','Custom ' + label.textContent.trim().toLowerCase());
+          const note = group.querySelector('.widget-settings-note');
+          if (note && !field.hasAttribute('aria-describedby')) {
+            note.id ||= field.id+'-help';
+            field.setAttribute('aria-describedby',note.id);
+          }
+          if (field.type !== 'range') return;
+          const readout = document.createElement('span');
+          readout.className = 'setting-readout';
+          readout.setAttribute('aria-hidden','true');
+          const update = () => {
+            const value = Number(field.value);
+            readout.textContent = name === 'typingSpeed' ? value+' ms'
+              : name === 'carouselIntervalSec' ? value+' s'
+              : ['fontSize','labelSize'].includes(name) ? value+' rem'
+              : Math.round(value*100)+'%';
+            field.setAttribute('aria-valuetext',readout.textContent);
+          };
+          label.append(readout);
+          field.addEventListener('input', update);
+          update();
+        });
+      }
     },
     bindWidgetSettingsFormEvents(widgetId, widgetType, settings) {
       if (!runtime.widgetSettingsBody) return;
@@ -594,10 +681,16 @@ const methods = {
       if (widgetType === 'app') {
         const iconSourceInput = runtime.widgetSettingsBody.querySelector('[data-setting="iconSource"]');
         const iconSourceGroups = Array.from(runtime.widgetSettingsBody.querySelectorAll('[data-icon-source]'));
+        let prepared=false;
         const syncIconSourceUi = () => {
           const selected = iconSourceInput instanceof HTMLSelectElement
             ? String(iconSourceInput.value || '').trim().toLowerCase()
             : '';
+          if (selected==='library' && !prepared) {
+            iconLibrary(runtime.widgetSettingsBody.querySelector('.icon-library'),settings.libraryIcon,
+              libraryIcon=>this.setWidgetSettings(widgetId,{libraryIcon},widgetType));
+            prepared=true;
+          }
           iconSourceGroups.forEach((group) => {
             const key = String(group.getAttribute('data-icon-source') || '').trim().toLowerCase();
             const show = key && key === selected;
@@ -620,7 +713,7 @@ const methods = {
           const syncUi = () => {
             const currentApp = runtime.APPS[appIndex];
             const nextName = String(currentApp?.name || '').trim() || 'App shortcut';
-            if (runtime.widgetSettingsTitle) runtime.widgetSettingsTitle.textContent = `${nextName} Settings`;
+            if (runtime.widgetSettingsTitle) runtime.widgetSettingsTitle.textContent=nextName;
             if (targetNote instanceof HTMLElement) targetNote.textContent = `Target: ${nextName}`;
           };
 
@@ -639,17 +732,28 @@ const methods = {
             });
           }
 
+          const groupInput=runtime.widgetSettingsBody.querySelector('[data-app-setting="group"]');
+          groupInput.value=runtime.APPS[appIndex].group || '';
+          groupInput.onchange=()=>{
+            groupInput.value=runtime.groupName(groupInput.value);
+            applyAppPatch({group:groupInput.value || undefined});
+          };
           if (urlInput instanceof HTMLInputElement) {
             urlInput.value = String(runtime.APPS[appIndex]?.url || '');
+            const targetError = runtime.widgetSettingsBody.querySelector('#target-error');
+            urlInput.addEventListener('input', () => {
+              targetError.textContent = '';
+              urlInput.removeAttribute('aria-invalid');
+            });
             urlInput.addEventListener('change', () => {
-              const normalized = runtime.normalizeDashboardUrl(urlInput.value);
-              if (!normalized) {
-                alert('Please enter a valid URL.');
-                urlInput.value = String(runtime.APPS[appIndex]?.url || '');
+              const {url,error} = this.launcher.validateShortcut(urlInput.value,widgetId);
+              if (error) {
+                targetError.textContent = error + ' The original link is unchanged.';
+                urlInput.setAttribute('aria-invalid','true');
                 return;
               }
-              urlInput.value = normalized;
-              applyAppPatch({ url: normalized });
+              urlInput.value = url.href;
+              applyAppPatch({ url:url.href });
             });
           }
 
@@ -689,99 +793,56 @@ const methods = {
       const uploadBtn = document.getElementById('widget-settings-icon-upload-btn');
       const uploadInput = document.getElementById('widget-settings-icon-file');
       if (uploadBtn && uploadInput && widgetType === 'app') {
+        const iconInput = runtime.widgetSettingsBody.querySelector('[data-setting="customIcon"]');
+        const preview = runtime.widgetSettingsBody.querySelector('.icon-preview');
+        const iconError=document.createElement('p');
+        iconError.className='form-error';
+        iconError.setAttribute('role','alert');
+        uploadBtn.after(iconError);
+        const showPreview = data => {
+          preview.hidden=!data;
+          if (data) preview.querySelector('img').src=data;
+          else preview.querySelector('img').removeAttribute('src');
+          iconInput.value='';
+          iconInput.hidden=!!data;
+          uploadBtn.textContent=data?'Replace icon':'Upload icon';
+        };
+        if (iconInput.value.startsWith('data:image/')) showPreview(iconInput.value);
+        preview.querySelector('button').onclick=()=>{
+          this.setWidgetSettings(widgetId,{customIcon:''},widgetType);
+          showPreview('');
+          iconInput.focus();
+        };
         uploadBtn.addEventListener('click', () => uploadInput.click());
         uploadInput.addEventListener('change', async (event) => {
           const file = event.target?.files?.[0];
           if (!file) return;
           try {
-            const dataUrl = await runtime.readIconFileAsDataUrl(file);
-            const iconInput = runtime.widgetSettingsBody.querySelector('[data-setting="customIcon"]');
-            const iconSourceInput = runtime.widgetSettingsBody.querySelector('[data-setting="iconSource"]');
-            if (iconInput instanceof HTMLInputElement) {
-              iconInput.value = dataUrl;
-            }
-            if (iconSourceInput instanceof HTMLSelectElement) {
-              iconSourceInput.value = 'custom';
-            }
+            iconError.textContent='';
+            uploadBtn.disabled=true;
+            const dataUrl = await runtime.prepareBackgroundUpload(file,'icon');
+            if (!uploadBtn.isConnected) return;
+            showPreview(dataUrl);
             this.setWidgetSettings(widgetId, { iconSource: 'custom', customIcon: dataUrl }, widgetType);
           } catch (error) {
-            alert(error.message || 'Unable to use this icon file.');
+            iconError.textContent='Could not open that image.';
           } finally {
+            uploadBtn.disabled=false;
             uploadInput.value = '';
           }
         });
       }
 
       if (widgetType === 'image') {
-        const carouselToggle = runtime.widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
-        const carouselGroup = runtime.widgetSettingsBody.querySelector('[data-image-carousel]');
-        const syncCarouselUi = () => {
-          const enabled = carouselToggle instanceof HTMLInputElement ? carouselToggle.checked === true : false;
-          if (carouselGroup instanceof HTMLElement) {
-            carouselGroup.style.display = enabled ? '' : 'none';
-          }
-        };
-        if (carouselToggle instanceof HTMLInputElement) {
-          carouselToggle.addEventListener('change', syncCarouselUi);
-        }
-        syncCarouselUi();
-      }
-
-      const imageUploadBtn = document.getElementById('widget-settings-image-upload-btn');
-      const imageUploadInput = document.getElementById('widget-settings-image-file');
-      if (imageUploadBtn && imageUploadInput && widgetType === 'image') {
-        imageUploadBtn.addEventListener('click', () => imageUploadInput.click());
-        imageUploadInput.addEventListener('change', async (event) => {
-          const fileList = event.target?.files;
-          const files = Array.from(fileList || []).filter(Boolean);
-          if (files.length === 0) return;
-          try {
-            const uploaded = [];
-            for (const file of files) {
-              // eslint-disable-next-line no-await-in-loop
-              const dataUrl = await runtime.readIconFileAsDataUrl(file);
-              if (dataUrl) uploaded.push(dataUrl);
-            }
-            if (uploaded.length === 0) return;
-
-            const firstUrl = uploaded[0];
-            const imageUrlInput = runtime.widgetSettingsBody.querySelector('[data-setting="imageUrl"]');
-            if (imageUrlInput instanceof HTMLInputElement) {
-              imageUrlInput.value = firstUrl;
-            }
-            const current = this.getWidgetSettings(widgetId, widgetType);
-            const willEnableCarousel = current.carouselEnabled === true || uploaded.length > 1;
-            const existing = String(current.imageUrls || '').trim();
-            const uploadBlock = uploaded.join('\n').trim();
-
-            const nextList = willEnableCarousel
-              ? `${existing ? `${existing}\n` : ''}${uploadBlock}`.trim()
-              : existing;
-
-            if (willEnableCarousel) {
-              this.setWidgetSettings(widgetId, { carouselEnabled: true, imageUrl: firstUrl, imageUrls: nextList }, widgetType);
-              const widgetEl = this.getWidgetById(widgetId);
-              if (widgetEl instanceof HTMLElement) widgetEl.dataset.carouselIndex = '0';
-
-              const carouselToggle = runtime.widgetSettingsBody.querySelector('[data-setting="carouselEnabled"]');
-              if (carouselToggle instanceof HTMLInputElement && carouselToggle.checked !== true) {
-                carouselToggle.checked = true;
-                carouselToggle.dispatchEvent(new Event('change', { bubbles: true }));
-              }
-            } else {
-              this.setWidgetSettings(widgetId, { imageUrl: firstUrl }, widgetType);
-            }
-          } catch (error) {
-            alert(error.message || 'Unable to use this image file.');
-          } finally {
-            imageUploadInput.value = '';
-          }
+        bindPictureLibrary(runtime.widgetSettingsBody,settings,runtime,patch=>{
+          this.setWidgetSettings(widgetId,patch,widgetType);
         });
       }
 
       const clearAiChatBtn = document.getElementById('widget-settings-ai-clear-chat-btn');
       if (clearAiChatBtn && widgetType === 'ai') {
-        clearAiChatBtn.addEventListener('click', () => {
+        clearAiChatBtn.addEventListener('click', async () => {
+          if (!await confirmAction('Clear all chats?', 'This removes every conversation saved in this widget.', 'Clear chats',{danger:true})) return;
           this.clearAiAllHistory(widgetId);
           const widgetEl = this.getWidgetById(widgetId);
           if (widgetEl) {
@@ -825,8 +886,6 @@ const methods = {
       const deleteBtn = document.getElementById('widget-settings-delete-btn');
       if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
-          const label = this.getWidgetLabel(widgetId, widgetType);
-          if (!confirm(`Delete "${label}"? This cannot be undone.`)) return;
           this.deleteWidget(widgetId, widgetType);
         });
       }

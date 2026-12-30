@@ -1,3 +1,6 @@
+import {toolContent, slices, validWorkspace, localStorage, editText, notify, confirmAction} from './shared.js';
+import {setupBookmarks} from './bookmarks.js';
+import { setupModels } from './models.js';
 export function createSettings(runtime) {
   function setupSettings() {
     const loadSettingsPreviews = () => {
@@ -11,7 +14,8 @@ export function createSettings(runtime) {
     // Populate static options
     runtime.CONFIG.COLOR_OPTIONS.forEach(color => {
       if (!runtime.colorOptionsContainer) return;
-      const swatch = document.createElement('div');
+      const swatch = document.createElement('button');
+      swatch.title = 'Accent ' + color;
       swatch.className = 'color-option';
       swatch.style.backgroundColor = color;
       swatch.dataset.color = color;
@@ -33,6 +37,7 @@ export function createSettings(runtime) {
 
       const colorInput = document.createElement('input');
       colorInput.type = 'color';
+      colorInput.setAttribute('aria-label','Custom accent colour');
       colorInput.style.cssText = 'opacity: 0; position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: pointer;';
       colorInput.value = runtime.currentSettings.brandColor;
       colorInput.addEventListener('input', (e) => runtime.updateSetting('brandColor', e.target.value));
@@ -41,16 +46,37 @@ export function createSettings(runtime) {
       runtime.colorOptionsContainer.appendChild(customPicker);
     }
 
+    document.getElementById('import-designs-btn').onclick = () => runtime.importDesignsInput.click();
+    const themes = [
+      ['Alpine dusk','#b7d8ff',0.1],['Northern lights','#88eccb',0.05],['Desert glow','#ffb891',0.05],
+    ];
+    themes.forEach(([name,accent,dim],i)=>{
+      const bg = runtime.DEFAULTS.BACKGROUND_IMAGES[i];
+      const option = document.createElement('button');
+      option.className = 'built-in-theme';
+      option.type = 'button';
+      Object.assign(option.dataset,{bg,accent,dim});
+      option.style.setProperty('--theme-accent',accent);
+      option.style.backgroundImage = 'linear-gradient(0deg,#060c18c7,transparent 70%),url("'+bg+'")';
+      option.textContent = name;
+      option.onclick = () => {
+        runtime.updateSettingsBatch({background:bg,brandColor:accent,bgMode:'static',bgDim:dim});
+        closeSettings();
+        notify(name+' applied');
+      };
+      document.getElementById('built-in-themes').append(option);
+    });
+    runtime.syncThemeSelection();
     const initialBgCount = 11;
     runtime.DEFAULTS.BACKGROUND_IMAGES.forEach((bg, index) => {
       if (!runtime.backgroundOptionsContainer) return;
-      const thumb = document.createElement('div');
+      const thumb = document.createElement('button');
+      thumb.title = themes[index]?.[0] || 'Wallpaper ' + (index + 1);
       thumb.className = 'background-option';
       runtime.setSettingsPreview(thumb, bg);
       thumb.dataset.bg = bg;
       thumb.addEventListener('click', () => {
-        runtime.updateSetting('bgMode', 'static');
-        runtime.updateSetting('background', bg);
+        runtime.updateSettingsBatch({bgMode:'static',background:bg});
       });
 
       if (index >= initialBgCount) {
@@ -78,7 +104,7 @@ export function createSettings(runtime) {
 
         document.querySelectorAll('.hidden-bg-option').forEach(el => {
           el.style.display = isExpanded ? '' : 'none';
-          if (isExpanded) el.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
+          if (isExpanded && !runtime.currentSettings.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
         });
       });
       runtime.backgroundOptionsContainer.appendChild(expandBtn);
@@ -86,21 +112,18 @@ export function createSettings(runtime) {
 
     // Add the special shuffle card
     if (runtime.backgroundOptionsContainer) {
-      const shuffleCard = document.createElement('div');
+      const shuffleCard = document.createElement('button');
       shuffleCard.className = 'background-option shuffle-card';
       shuffleCard.dataset.bg = 'shuffle';
       shuffleCard.title = 'Shuffle Background on Refresh';
       shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
       shuffleCard.addEventListener('click', () => {
-        runtime.updateSetting('bgMode', 'shuffle');
-        runtime.updateSetting('background', 'shuffle');
-        runtime.setRandomBackgroundImage();
+        runtime.updateSettingsBatch({bgMode:'shuffle',background:'shuffle'});
       });
       runtime.backgroundOptionsContainer.prepend(shuffleCard);
     }
 
-    initSettingsSearchUI();
-    initSettingsNavUI();
+
 
     if (runtime.exportDesignsBtn instanceof HTMLButtonElement && runtime.exportDesignsBtn.dataset.bound !== 'true') {
       runtime.exportDesignsBtn.addEventListener('click', runtime.openDesignExportModal);
@@ -112,23 +135,25 @@ export function createSettings(runtime) {
     }
 
     if (runtime.designSaveBtn instanceof HTMLButtonElement && runtime.designSaveBtn.dataset.bound !== 'true') {
-      runtime.designSaveBtn.addEventListener('click', () => {
+      runtime.designNameInput.onkeydown = e => { if (e.key === 'Enter') runtime.designSaveBtn.click(); };
+      runtime.designSaveBtn.addEventListener('click', async () => {
         const name = String(runtime.designNameInput?.value || '').trim();
         if (!name) {
-          alert('Please enter a design name.');
+          runtime.designNameInput.setCustomValidity('Enter a design name.');
+          runtime.designNameInput.oninput = () => runtime.designNameInput.setCustomValidity('');
+          runtime.designNameInput.reportValidity();
           return;
         }
 
         const includeLinks = runtime.designIncludeLinksToggle ? (runtime.designIncludeLinksToggle.checked === true) : true;
         const includeWidgets = runtime.designIncludeWidgetsToggle ? (runtime.designIncludeWidgetsToggle.checked === true) : true;
-        const snapshot = runtime.buildDesignSnapshot({ includeLinks, includeWidgets });
+        const snapshot = shareableDesign(runtime.buildDesignSnapshot({ includeLinks, includeWidgets }));
         snapshot.name = name;
-        snapshot.preview = runtime.buildDesignPreviewDataUrl(snapshot);
 
         const list = runtime.loadDashboardDesigns();
         const existingIdx = list.findIndex((d) => String(d.name || '').trim().toLowerCase() === name.toLowerCase());
         if (existingIdx >= 0) {
-          const ok = confirm(`Overwrite existing design "${list[existingIdx].name}"?`);
+          const ok = await confirmAction('Replace saved design?', 'Your current appearance will replace “'+list[existingIdx].name+'”.', 'Replace');
           if (!ok) return;
           snapshot.id = list[existingIdx].id;
           snapshot.createdAt = list[existingIdx].createdAt || snapshot.createdAt;
@@ -138,19 +163,12 @@ export function createSettings(runtime) {
           list.push(snapshot);
         }
 
-        // Keep the list bounded.
-        const max = 25;
-        const trimmed = list
+        const ordered = list
           .slice()
-          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-          .slice(0, max);
-        const saveResult = runtime.saveDashboardDesigns(trimmed);
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        const saveResult = runtime.saveDashboardDesigns(ordered);
         if (!saveResult?.ok) {
-          alert(
-            saveResult?.degraded
-              ? 'Saved, but had to remove preview images to fit storage.'
-              : 'Could not save this design (storage limit reached). Try turning off “Include apps & websites” and/or “Include widgets & layout”, or remove large custom backgrounds.'
-          );
+          return notify('Could not save the design. Remove large wallpapers or free up browser storage.');
         }
 
         if (runtime.designNameInput instanceof HTMLInputElement) runtime.designNameInput.value = '';
@@ -160,18 +178,43 @@ export function createSettings(runtime) {
     }
 
     // Event Listeners
+    function showStarterWidgets() {
+      const starter=document.getElementById('add-starter');
+      const group=starter.querySelector('.button-group');
+      const editor=runtime.OneButtonEditor;
+      const choices={time:'Clock',search:'Search',weather:'Weather',todo:'To-do',notes:'Notes'};
+      const missing=Object.keys(choices).filter(type=>!editor.getWidgetsByType(type).length);
+      starter.hidden=!missing.length;
+      group.replaceChildren();
+      const offer=(title,types)=>{
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='settings-btn';
+        button.textContent=title;
+        button.onclick=()=>{
+          closeSettings();
+          editor.launcher.showHome();
+          for (const type of types) if (!editor.getWidgetsByType(type).length) editor.addUtilityWidget(type);
+          notify('Added '+new Intl.ListFormat('en-GB').format(types.map(type=>choices[type])));
+        };
+        group.append(button);
+      };
+      for (const type of missing) offer('+ '+choices[type],[type]);
+      if (missing.length>1) offer('Add all',missing);
+    }
     const openSettings = () => {
-      runtime.renderLinkManagementUI();
+      showStarterWidgets();
       runtime.renderDesignsUI();
       if (runtime.settingsPanelContent) runtime.settingsPanelContent.scrollTop = 0;
       runtime.OneButtonEditor.closeWidgetSettingsPanel();
       runtime.settingsPanel.classList.add('open');
       runtime.settingsPanel.setAttribute('aria-hidden', 'false');
       if (typeof runtime.settingsSearchApplyQuery === 'function') runtime.settingsSearchApplyQuery(runtime.settingsSearchInput?.value || '');
-      if (runtime.settingsSearchInput instanceof HTMLInputElement) runtime.settingsSearchInput.focus();
     };
 
     const closeSettings = () => {
+      document.getElementById('backup-inventory').open=false;
+      if (runtime.openaiApiKeyInput.type === 'text') document.getElementById('gemini-key-visibility-btn').click();
       runtime.settingsPanel.classList.remove('open');
       runtime.settingsPanel.setAttribute('aria-hidden', 'true');
 
@@ -183,70 +226,6 @@ export function createSettings(runtime) {
       }
     };
 
-    const ensureClassicAppsEditBanner = () => {
-      let banner = document.getElementById('classic-apps-edit-banner');
-      if (banner instanceof HTMLElement) return banner;
-
-      banner = document.createElement('div');
-      banner.id = 'classic-apps-edit-banner';
-      banner.style.cssText = [
-        'position:fixed',
-        'right:18px',
-        'top:18px',
-        'z-index:1600',
-        'display:none',
-        'align-items:center',
-        'gap:10px',
-        'padding:10px 12px',
-        'border-radius:14px',
-        'border:1px solid rgba(255,255,255,0.12)',
-        'background:rgba(20,20,20,0.70)',
-        'backdrop-filter: blur(14px)',
-        'box-shadow:0 18px 60px rgba(0,0,0,0.45)',
-        'color:#fff',
-      ].join(';') + ';';
-
-      banner.innerHTML = `
-        <div style="display:flex; flex-direction:column; line-height:1.1; min-width:0;">
-          <div style="font-weight:800; letter-spacing:0.2px; font-size:0.95rem;">Edit apps</div>
-          <div style="opacity:0.75; font-size:0.78rem;">Drag to reorder • Press Esc to exit</div>
-        </div>
-        <button type="button" id="classic-apps-edit-banner-done" class="settings-btn" style="margin:0; padding:10px 12px; height:auto;">
-          <i class="uil uil-check" aria-hidden="true"></i> Done
-        </button>
-      `;
-
-      document.body.appendChild(banner);
-      return banner;
-    };
-
-    const setClassicAppsEditMode = (next) => {
-      runtime.classicAppsEditMode = next === true;
-      runtime.classicSitesEditMode = runtime.classicAppsEditMode === true;
-      document.body.classList.toggle('classic-apps-edit', runtime.classicAppsEditMode === true);
-      document.body.classList.toggle('classic-sites-edit', runtime.classicSitesEditMode === true);
-      if (runtime.classicAppsEditMode !== true) runtime.clearClassicAppsDragState();
-      runtime.generateApps();
-      runtime.generateSites();
-
-      if (runtime.classicAppsEditModeBtn instanceof HTMLButtonElement) {
-        runtime.classicAppsEditModeBtn.innerHTML = runtime.classicAppsEditMode
-          ? '<i class="uil uil-check" aria-hidden="true"></i> Exit Edit Mode'
-          : '<i class="uil uil-edit" aria-hidden="true"></i> Enter Edit Mode';
-        runtime.classicAppsEditModeBtn.setAttribute('aria-pressed', runtime.classicAppsEditMode ? 'true' : 'false');
-      }
-
-      const sitesEditToggle = document.getElementById('sites-edit-toggle');
-      if (sitesEditToggle instanceof HTMLButtonElement) {
-        sitesEditToggle.setAttribute('aria-pressed', runtime.classicAppsEditMode ? 'true' : 'false');
-        const label = sitesEditToggle.querySelector('span');
-        if (label) label.textContent = runtime.classicAppsEditMode ? 'done' : 'edit';
-      }
-
-      const banner = ensureClassicAppsEditBanner();
-      if (banner instanceof HTMLElement) banner.style.display = runtime.classicAppsEditMode ? 'flex' : 'none';
-    };
-
     runtime.settingsPanel.addEventListener('click', (e) => {
       if (e.target === runtime.settingsPanel) closeSettings();
     });
@@ -255,12 +234,7 @@ export function createSettings(runtime) {
     if (runtime.settingsPanel && runtime.settingsPanel.dataset.escapeBound !== 'true') {
       document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape') return;
-        if (runtime.classicAppsEditMode === true && !runtime.settingsPanel.classList.contains('open')) {
-          event.preventDefault();
-          setClassicAppsEditMode(false);
-          return;
-        }
-        if (!runtime.settingsPanel.classList.contains('open')) return;
+        if (!runtime.settingsPanel.classList.contains('open') || document.querySelector('dialog[open]')) return;
         closeSettings();
       });
       runtime.settingsPanel.dataset.escapeBound = 'true';
@@ -316,7 +290,7 @@ export function createSettings(runtime) {
     if (settingsEditModeBtn instanceof HTMLButtonElement && settingsEditModeBtn.dataset.bound !== 'true') {
       settingsEditModeBtn.addEventListener('click', () => {
         runtime.OneButtonEditor.setEditMode(!runtime.OneButtonEditor.isEditMode);
-        runtime.settingsPanel?.classList.remove('open');
+        closeSettings();
       });
       settingsEditModeBtn.dataset.bound = 'true';
     }
@@ -325,46 +299,9 @@ export function createSettings(runtime) {
       hideFloatingEditToggle.dataset.bound = 'true';
     }
     runtime.OneButtonEditor.syncSettingsEditControls();
-    if (runtime.deleteAllChatsBtn instanceof HTMLButtonElement) {
-      runtime.deleteAllChatsBtn.addEventListener('click', () => runtime.AI_Chat.deleteAllChats());
-    }
+    setupBookmarks(runtime,closeSettings);
+    document.getElementById('import-settings-btn').onclick=()=>runtime.importSettingsInput.click();
     runtime.importSettingsInput.addEventListener('change', runtime.importSettings);
-
-    // Classic sites edit toggle (basic mode)
-    const sitesEditToggle = document.getElementById('sites-edit-toggle');
-    if (sitesEditToggle instanceof HTMLButtonElement && sitesEditToggle.dataset.bound !== 'true') {
-      sitesEditToggle.addEventListener('click', () => {
-        if (runtime.ONE_BUTTON_MODE) return;
-        setClassicAppsEditMode(runtime.classicAppsEditMode !== true);
-      });
-
-      // Ensure it resets when switching modes.
-      sitesEditToggle.setAttribute('aria-pressed', runtime.classicAppsEditMode ? 'true' : 'false');
-      const label = sitesEditToggle.querySelector('span');
-      if (label) label.textContent = runtime.classicAppsEditMode ? 'done' : 'edit';
-      sitesEditToggle.dataset.bound = 'true';
-    }
-
-    // Classic apps edit mode entry (basic mode)
-    if (runtime.classicAppsEditModeBtn instanceof HTMLButtonElement && runtime.classicAppsEditModeBtn.dataset.bound !== 'true') {
-      runtime.classicAppsEditModeBtn.addEventListener('click', () => {
-        if (runtime.ONE_BUTTON_MODE) return;
-        const next = runtime.classicAppsEditMode !== true;
-        if (next) closeSettings();
-        setClassicAppsEditMode(next);
-      });
-      runtime.classicAppsEditModeBtn.dataset.bound = 'true';
-    }
-
-    const banner = ensureClassicAppsEditBanner();
-    const doneBtn = banner?.querySelector?.('#classic-apps-edit-banner-done');
-    if (doneBtn instanceof HTMLButtonElement && doneBtn.dataset.bound !== 'true') {
-      doneBtn.addEventListener('click', () => setClassicAppsEditMode(false));
-      doneBtn.dataset.bound = 'true';
-    }
-
-    // Sync initial state on load (and after mode switches/reloads).
-    setClassicAppsEditMode(runtime.classicAppsEditMode === true);
 
     // Inject Cloud Sync UI
     if (runtime.exportSettingsBtn && runtime.exportSettingsBtn.parentNode) {
@@ -374,11 +311,11 @@ export function createSettings(runtime) {
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:12px;">
             <div style="width: 42px; height: 42px; border-radius: 12px; background: rgba(66, 133, 244, 0.1); display: flex; align-items: center; justify-content: center; color: #4285f4; border: 1px solid rgba(66, 133, 244, 0.2);">
-                <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="24" height="24" loading="lazy" alt="">
+                <img src="./assets/google-icon.svg" width="24" height="24" loading="lazy" alt="">
             </div>
             <div>
-                <div style="font-weight:600; font-size: 1rem; color: #fff;">Google Cloud</div>
-                <div id="cloud-status-text" style="font-size: 0.8rem; opacity: 0.6;">Sync settings across devices</div>
+                <div style="font-weight:600; font-size: 1rem; color: #fff;">Google Drive</div>
+                <div id="cloud-status-text" role="status" style="font-size: 0.8rem; opacity: 0.6;">Optional online backup and calendar</div>
             </div>
           </div>
         </div>
@@ -387,6 +324,11 @@ export function createSettings(runtime) {
             <!-- Injected via JS -->
         </div>
 
+        <div id="cloud-permissions" hidden>
+          <div><span><i class="uil uil-cloud"></i> Drive backup</span><span data-access="drive"></span></div>
+          <div><span><i class="uil uil-calendar-alt"></i> Calendar</span><span data-access="calendar"></span></div>
+          <button type="button" class="settings-btn" id="cloud-grant-btn" hidden>Review Google permissions</button>
+        </div>
         <div class="cloud-manual-actions">
           <button id="cloud-upload-btn" class="settings-btn cloud-action-btn" type="button" style="display:none;">
             <i class="uil uil-cloud-upload" aria-hidden="true"></i>
@@ -402,16 +344,18 @@ export function createSettings(runtime) {
           <span class="cloud-upload-progress-label"></span>
         </div>
 
-        <button id="cloud-auth-btn" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
-            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" width="18" height="18">
+        <button id="cloud-auth-btn" type="button" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:none; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
+            <img src="./assets/google-icon.svg" alt="" width="18" height="18">
             <span>Sign in with Google</span>
         </button>
+        <button type="button" id="cloud-switch-btn" class="settings-btn" hidden>Switch Google account</button>
+        <button type="button" id="cloud-forget-btn" class="settings-btn" hidden>Forget this account on this device</button>
         <style>
             .uil-sync.spinning { animation: spin 1s linear infinite; }
             @keyframes spin { 100% { transform: rotate(360deg); } }
         </style>
       `;
-      runtime.exportSettingsBtn.parentNode.insertBefore(cloudSection, runtime.exportSettingsBtn);
+      runtime.exportSettingsBtn.parentNode.before(cloudSection);
       runtime.CloudManager.statusEl = document.getElementById('cloud-status-text');
       runtime.CloudManager.userCardEl = document.getElementById('cloud-user-card');
       runtime.CloudManager.btnEl = document.getElementById('cloud-auth-btn');
@@ -419,6 +363,13 @@ export function createSettings(runtime) {
       runtime.CloudManager.uploadBtnEl = document.getElementById('cloud-upload-btn');
       runtime.CloudManager.uploadProgressEl = document.getElementById('cloud-upload-progress');
 
+      runtime.CloudManager.forgetBtn = document.getElementById('cloud-forget-btn');
+      runtime.CloudManager.permissionsEl=document.getElementById('cloud-permissions');
+      runtime.CloudManager.grantBtn=document.getElementById('cloud-grant-btn');
+      runtime.CloudManager.switchBtn=document.getElementById('cloud-switch-btn');
+      runtime.CloudManager.grantBtn.onclick=()=>runtime.CloudManager.handleAuthClick('grant');
+      runtime.CloudManager.switchBtn.onclick=()=>runtime.CloudManager.handleAuthClick('switch');
+      runtime.CloudManager.forgetBtn.onclick = () => runtime.CloudManager.signOut();
       runtime.CloudManager.btnEl.addEventListener('click', () => runtime.CloudManager.handleAuthClick());
       if (runtime.CloudManager.syncBtnEl) {
         runtime.CloudManager.syncBtnEl.addEventListener('click', () => runtime.CloudManager.downloadNow());
@@ -436,192 +387,40 @@ export function createSettings(runtime) {
       });
     }
 
-    // Inject Time Format Toggle + Interface Controls
-    if (runtime.iconSizeSlider && runtime.iconSizeSlider.parentElement) {
-      const originalSliderParent = runtime.iconSizeSlider.parentElement;
-
-      // 1. Time Format Section (Separate)
-      const timeFormatWrapper = document.createElement('div');
-      timeFormatWrapper.style.marginTop = '15px';
-      timeFormatWrapper.innerHTML = `
-        <div>
-            <label style="display:block; margin-bottom:8px; font-size:0.9rem;">Time Format</label>
-            <div style="opacity:0.65; font-size:0.8rem; margin-bottom:10px;">Controls how time is displayed across the dashboard.</div>
-            <div style="display:flex; background:rgba(255,255,255,0.1); border-radius:6px; padding:4px;">
-                <button id="tf-12" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">12h</button>
-                <button id="tf-24" style="flex:1; border:none; background:transparent; color:#fff; padding:6px; cursor:pointer; border-radius:4px; transition: background 0.2s;">24h</button>
-            </div>
-        </div>
-      `;
-
-      // 2. Row 1: Controls (Icon Size | Grid Size)
-      const slidersRow = document.createElement('div');
-      slidersRow.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 15px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
-
-      // Icon Size
-      const sliderGroup = document.createElement('div');
-      sliderGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      sliderGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Icon Size</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Tile icon size.</div>';
-      runtime.iconSizeSlider.style.width = '100%';
-      runtime.iconSizeSlider.style.accentColor = 'var(--brand-color)';
-      sliderGroup.appendChild(runtime.iconSizeSlider);
-      slidersRow.appendChild(sliderGroup);
-
-      // Separator
-      const sep1 = document.createElement('div');
-      sep1.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-      slidersRow.appendChild(sep1);
-
-      // Grid Size
-      const gridSizeGroup = document.createElement('div');
-      gridSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 100px;';
-      gridSizeGroup.innerHTML = '<label style="font-size: 0.85rem; margin-bottom: 6px; opacity: 0.9; font-weight: 600;">Grid Step</label><div style="opacity:0.65; font-size:0.78rem; margin-bottom:10px;">Movement and resize precision.</div>';
-      const gridSizeSelect = document.createElement('select');
-      gridSizeSelect.id = 'grid-size-select';
-      gridSizeSelect.className = 'settings-input';
-      gridSizeSelect.innerHTML = `
-        <option value="1">1</option>
-        <option value="0.5">0.5</option>
-        <option value="0.2">0.2</option>
-        <option value="0.1">0.1</option>
-        <option value="0">0</option>
-      `;
-      gridSizeSelect.value = String(runtime.OneButtonEditor.normalizeGridScale(runtime.currentSettings.gridSize ?? 0.5));
-      gridSizeSelect.addEventListener('change', (e) => runtime.updateSetting('gridSize', Number(e.target.value)));
-      gridSizeGroup.appendChild(gridSizeSelect);
-      slidersRow.appendChild(gridSizeGroup);
-
-      // 3. Row 2: dashboard visibility and clock appearance
-      const togglesRow = document.createElement('div');
-      togglesRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 10px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06);';
-
-      // Color Clock
-      const clockGroup = document.createElement('div');
-      clockGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      clockGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Color Clock</label>
-        <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Use accent color.</div>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="clock-color-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-        <style>
-        #clock-color-toggle:checked + .slider,
-        #hide-footer-toggle:checked + .slider,
-        #icon-label-bubble-toggle:checked + .slider { background-color: var(--brand-color); }
-        #clock-color-toggle:checked + .slider:before,
-        #hide-footer-toggle:checked + .slider:before,
-        #icon-label-bubble-toggle:checked + .slider:before { transform: translateX(20px); }
-            .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
-        </style>
-      `;
-      togglesRow.appendChild(clockGroup);
-
-  // Separator 4
-  const sep4 = document.createElement('div');
-  sep4.style.cssText = 'width: 1px; height: 35px; background: rgba(255,255,255,0.1);';
-  togglesRow.appendChild(sep4);
-
-  // Hide Footer Toggle
-      const footerGroup = document.createElement('div');
-      footerGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px;';
-      footerGroup.innerHTML = `
-    <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 600;">Hide Info</label>
-    <div style="opacity:0.65; font-size:0.78rem; margin-top:-4px;">Footer section.</div>
-    <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-        <input type="checkbox" id="hide-footer-toggle" style="opacity: 0; width: 0; height: 0;">
-        <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-    </label>
-  `;
-  togglesRow.appendChild(footerGroup);
-
-      // 4. Row 3: Icon label styling
-      const labelsRow = document.createElement('div');
-      labelsRow.style.cssText = 'display: flex; align-items: center; justify-content: space-evenly; gap: 12px; margin-top: 10px; background: rgba(255,255,255,0.04); padding: 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap;';
-
-      // Label visibility
-      const labelVisibilityGroup = document.createElement('div');
-      labelVisibilityGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
-      labelVisibilityGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Icon Text</label>';
-      const labelVisibilitySelect = document.createElement('select');
-      labelVisibilitySelect.id = 'icon-label-visibility-select';
-      labelVisibilitySelect.className = 'settings-input';
-      labelVisibilitySelect.innerHTML = `
-        <option value="always">Always</option>
-        <option value="hover">On Hover</option>
-        <option value="hidden">Hidden</option>
-      `;
-      labelVisibilitySelect.value = String(runtime.currentSettings.iconLabelVisibility || 'always');
-      labelVisibilitySelect.addEventListener('change', (e) => runtime.updateSetting('iconLabelVisibility', e.target.value));
-      labelVisibilityGroup.appendChild(labelVisibilitySelect);
-      labelsRow.appendChild(labelVisibilityGroup);
-
-      // Bubble toggle
-      const bubbleGroup = document.createElement('div');
-      bubbleGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
-      bubbleGroup.innerHTML = `
-        <label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Bubble</label>
-        <label class="switch" style="position: relative; display: inline-block; width: 44px; height: 24px;">
-            <input type="checkbox" id="icon-label-bubble-toggle" style="opacity: 0; width: 0; height: 0;">
-            <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.15); transition: .3s; border-radius: 24px;"></span>
-        </label>
-      `;
-      labelsRow.appendChild(bubbleGroup);
-
-      // Text color
-      const labelColorGroup = document.createElement('div');
-      labelColorGroup.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 120px;';
-      labelColorGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Color</label>';
-      const labelColorInput = document.createElement('input');
-      labelColorInput.type = 'color';
-      labelColorInput.id = 'icon-label-color-input';
-      labelColorInput.value = String(runtime.currentSettings.iconLabelColor || '#ffffff');
-      labelColorInput.style.cssText = 'width: 44px; height: 28px; border: 1px solid rgba(255,255,255,0.18); background: transparent; border-radius: 8px; padding: 0; cursor: pointer;';
-      labelColorInput.addEventListener('input', (e) => runtime.updateSetting('iconLabelColor', e.target.value));
-      labelColorGroup.appendChild(labelColorInput);
-      labelsRow.appendChild(labelColorGroup);
-
-      // Text size
-      const labelSizeGroup = document.createElement('div');
-      labelSizeGroup.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-width: 140px; gap: 8px;';
-      labelSizeGroup.innerHTML = '<label style="font-size: 0.85rem; opacity: 0.9; font-weight: 500;">Text Size</label>';
-      const labelSizeSlider = document.createElement('input');
-      labelSizeSlider.type = 'range';
-      labelSizeSlider.id = 'icon-label-size-slider';
-      labelSizeSlider.min = '0.55';
-      labelSizeSlider.max = '1.1';
-      labelSizeSlider.step = '0.01';
-      labelSizeSlider.value = String(Number(runtime.currentSettings.iconLabelSize) || 0.72);
-      labelSizeSlider.style.width = '100%';
-      labelSizeSlider.style.accentColor = 'var(--brand-color)';
-      labelSizeSlider.addEventListener('input', (e) => runtime.updateSetting('iconLabelSize', Number(e.target.value)));
-      labelSizeGroup.appendChild(labelSizeSlider);
-      labelsRow.appendChild(labelSizeGroup);
-
-      // Insert new elements and hide old slider parent
-      originalSliderParent.insertAdjacentElement('afterend', timeFormatWrapper);
-      timeFormatWrapper.insertAdjacentElement('afterend', slidersRow);
-      slidersRow.insertAdjacentElement('afterend', togglesRow);
-      togglesRow.insertAdjacentElement('afterend', labelsRow);
-      originalSliderParent.style.display = 'none';
-
-      document.getElementById('tf-12').addEventListener('click', () => runtime.updateSetting('timeFormat', '12'));
-      document.getElementById('tf-24').addEventListener('click', () => runtime.updateSetting('timeFormat', '24'));
-      document.getElementById('clock-color-toggle').addEventListener('change', (e) => runtime.updateSetting('clockColor', e.target.checked));
-      document.getElementById('hide-footer-toggle').addEventListener('change', (e) => runtime.updateSetting('hideFooter', e.target.checked));
-      document.getElementById('icon-label-bubble-toggle').addEventListener('change', (e) => runtime.updateSetting('iconLabelBubble', e.target.checked));
-
-      runtime.applySetting('timeFormat', runtime.currentSettings.timeFormat || '12');
+    const preferenceFields = {
+      'icon-label-visibility-select':'iconLabelVisibility', 'icon-label-size-slider':'iconLabelSize',
+      'icon-label-bubble-toggle':'iconLabelBubble', 'icon-label-color-input':'iconLabelColor',
+      'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
+      'web-suggestions':'webSuggestions', 'reduce-motion':'reduceMotion', 'brand-tiles':'brandTiles', 'home-app-rows':'homeAppRows','open-new-tab':'openNewTab',
+    };
+    for (const [id,key] of Object.entries(preferenceFields)) {
+      const input = document.getElementById(id);
+      if (input.type === 'checkbox') input.checked = runtime.currentSettings[key] === true;
+      else input.value = String(runtime.currentSettings[key]);
+      input.addEventListener(['range','color'].includes(input.type) ? 'input' : 'change', () => {
+        const value = input.type === 'checkbox' ? input.checked : input.value;
+        runtime.updateSetting(key, ['gridSize','homeAppRows'].includes(key) ? Number(value) : value);
+      });
     }
+    for (const format of ['12','24']) {
+      document.getElementById('tf-' + format).onclick = () => runtime.updateSetting('timeFormat',format);
+    }
+    runtime.applySetting('timeFormat',runtime.currentSettings.timeFormat);
 
     // Custom Background Playlist Events
     if (runtime.addBgUrlBtn) {
         runtime.addBgUrlBtn.addEventListener('click', () => {
             const url = runtime.newBgUrlInput.value.trim();
-            if (url) {
-                runtime.addCustomBackground(url);
-                runtime.newBgUrlInput.value = '';
-            }
+            const input = runtime.newBgUrlInput;
+            let valid = false;
+            try {
+              const parsed = new URL(url);
+              valid = /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password;
+            } catch {}
+            input.setCustomValidity(valid ? '' : 'Enter a complete HTTP or HTTPS picture URL.');
+            input.oninput = () => input.setCustomValidity('');
+            if (!input.reportValidity()) return;
+            if (runtime.addCustomBackground(url)) input.value = '';
         });
         runtime.newBgUrlInput?.addEventListener('keydown', (event) => {
             if (event.key === 'Enter') runtime.addBgUrlBtn.click();
@@ -629,445 +428,233 @@ export function createSettings(runtime) {
     }
     if (runtime.uploadBgBtn && runtime.bgFileInput) {
         runtime.uploadBgBtn.addEventListener('click', () => runtime.bgFileInput.click());
-        runtime.bgFileInput.addEventListener('change', (e) => {
-            Array.from(e.target.files).forEach(async (file) => {
+        runtime.bgFileInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            runtime.bgFileInput.value = '';
+            runtime.uploadBgBtn.disabled = true;
+            for (const file of files) {
                 try {
                     const background = await runtime.prepareBackgroundUpload(file);
                     runtime.addCustomBackground(background);
                 } catch (error) {
                     console.error('Failed to prepare background image:', error);
-                    alert('That image could not be added. Please try a different PNG, JPG, or WebP file.');
+                    notify('Could not open that image. Try a different PNG, JPEG or WebP file.');
                 }
-            });
-            runtime.bgFileInput.value = ''; // Reset
+            }
+            runtime.uploadBgBtn.disabled = false;
         });
     }
 
-    if (runtime.bgModeSelect) {
-        runtime.bgModeSelect.addEventListener('change', (e) => {
-            runtime.updateSetting('bgMode', e.target.value);
-            runtime.startBackgroundCycle();
-        });
+    for (const button of runtime.bgModeButtons) {
+      button.onclick = () => {
+        const mode = button.dataset.bgMode;
+        const pictures = runtime.currentSettings.customBackgrounds;
+        if (mode === 'cycle' && !pictures.length) return;
+        const selected = runtime.currentSettings.background;
+        const background = pictures.includes(selected) ? selected : pictures[0] || runtime.DEFAULTS.BACKGROUND_IMAGES[0];
+        runtime.updateSettingsBatch({bgMode:mode,background});
+      };
     }
-    if (runtime.bgIntervalSelect) {
-        runtime.bgIntervalSelect.addEventListener('change', (e) => {
-            runtime.updateSetting('bgInterval', e.target.value);
-            runtime.startBackgroundCycle();
-        });
-    }
+    runtime.bgIntervalSelect.onchange = e => runtime.updateSetting('bgInterval',e.target.value);
+    runtime.renderCustomBackgrounds();
 
     // Re-apply settings to ensure visual state matches current configuration
     runtime.applySetting('brandColor', runtime.currentSettings.brandColor);
-    if (runtime.currentSettings.bgMode === 'static') runtime.applySetting('background', runtime.currentSettings.background);
+    if (runtime.currentSettings.bgMode !== 'cycle') runtime.applySetting('background', runtime.currentSettings.background);
     runtime.applySetting('clockColor', runtime.currentSettings.clockColor);
     runtime.applySetting('centerApps', runtime.currentSettings.centerApps);
     runtime.applySetting('gridColumns', runtime.currentSettings.gridColumns);
     runtime.applySetting('gridSize', runtime.currentSettings.gridSize);
-    runtime.applySetting('useWebsiteIcons', runtime.currentSettings.useWebsiteIcons);
+
     runtime.applySetting('iconLabelVisibility', runtime.currentSettings.iconLabelVisibility);
     runtime.applySetting('iconLabelBubble', runtime.currentSettings.iconLabelBubble);
     runtime.applySetting('iconLabelColor', runtime.currentSettings.iconLabelColor);
     runtime.applySetting('iconLabelSize', runtime.currentSettings.iconLabelSize);
 
+    setupModels(runtime);
+    initSettingsNavUI();
     runtime.renderCustomBackgrounds();
     if (runtime.bgModeSelect) runtime.bgModeSelect.value = runtime.currentSettings.bgMode || 'static';
     if (runtime.bgIntervalSelect) runtime.bgIntervalSelect.value = runtime.currentSettings.bgInterval || 'refresh';
-    runtime.CloudManager.ensureLoaded().then(manager => manager.init()).catch(error => console.error('Account UI unavailable', error));
+
     return openSettings;
   }
 
-  function initSettingsSearchUI() {
-    if (!(runtime.settingsPanel instanceof HTMLElement)) return;
-    if (!(runtime.settingsSearchInput instanceof HTMLInputElement)) return;
-    if (runtime.settingsSearchInput.dataset.bound === 'true') return;
-
-    const searchWrapper = runtime.settingsSearchInput.closest('.settings-search');
-
-    const applyQuery = (query) => {
-      const q = String(query || '').trim().toLowerCase();
-      const sections = Array.from(runtime.settingsPanel.querySelectorAll('.settings-section'));
-
-      let visibleCount = 0;
-      sections.forEach((section) => {
-        const haystack = String(section.textContent || '').toLowerCase();
-        const match = !q || haystack.includes(q);
-        section.classList.toggle('settings-section-hidden', !match);
-        if (match) visibleCount += 1;
-      });
-
-      const navItems = Array.from(runtime.settingsPanel.querySelectorAll('.settings-nav-item[data-settings-target]'));
-      navItems.forEach((btn) => {
-        const target = String(btn.dataset.settingsTarget || '').trim();
-        const section = target ? document.getElementById(target) : null;
-        const isDisplayed = section instanceof HTMLElement
-          && section.offsetParent !== null
-          && section.getClientRects().length > 0;
-        const hidden = !isDisplayed || (section ? section.classList.contains('settings-section-hidden') : false);
-        btn.hidden = hidden === true;
-      });
-
-      if (searchWrapper instanceof HTMLElement) {
-        searchWrapper.dataset.hasQuery = q ? 'true' : 'false';
-      }
-      if (runtime.settingsSearchEmpty instanceof HTMLElement) {
-        runtime.settingsSearchEmpty.hidden = !q || visibleCount > 0;
-      }
-    };
-
-    const clear = ({ focus = true } = {}) => {
-      runtime.settingsSearchInput.value = '';
-      applyQuery('');
-      if (focus) runtime.settingsSearchInput.focus();
-    };
-
-    runtime.settingsSearchInput.addEventListener('input', (e) => applyQuery(e.target.value));
-    if (runtime.settingsSearchClearBtn instanceof HTMLButtonElement) {
-      runtime.settingsSearchClearBtn.addEventListener('click', () => clear({ focus: true }));
-    }
-
-    // Initialize state
-    applyQuery(runtime.settingsSearchInput.value);
-
-    runtime.settingsSearchApplyQuery = applyQuery;
-    runtime.settingsSearchClearQuery = clear;
-    runtime.settingsSearchInput.dataset.bound = 'true';
-  }
-
   function initSettingsNavUI() {
-    if (!(runtime.settingsNav instanceof HTMLElement)) return;
-    if (runtime.settingsNav.dataset.bound === 'true') return;
-    if (!(runtime.settingsPanelContent instanceof HTMLElement)) return;
-
-    const navItems = Array.from(runtime.settingsNav.querySelectorAll('.settings-nav-item[data-settings-target]'));
-    const navTargetIds = new Set(navItems.map((btn) => String(btn.dataset.settingsTarget || '').trim()).filter(Boolean));
-    const headerEl = runtime.settingsPanelContent.querySelector('.settings-panel-header');
-    let navSelectionLockUntil = 0;
-
-    const setActive = (activeId) => {
-      navItems.forEach((btn) => {
-        const isActive = String(btn.dataset.settingsTarget || '') === activeId;
-        btn.classList.toggle('is-active', isActive);
-        if (isActive) btn.setAttribute('aria-current', 'true');
-        else btn.removeAttribute('aria-current');
-      });
-    };
-
-    const scrollToSection = (sectionId) => {
-      const section = document.getElementById(sectionId);
-      if (!(section instanceof HTMLElement)) return;
-
-      // Account for the sticky header so the section title doesn't end up hidden underneath it.
-      const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
-      const sectionRect = section.getBoundingClientRect();
-      const containerRect = runtime.settingsPanelContent.getBoundingClientRect();
-      const absoluteTop = sectionRect.top - containerRect.top + runtime.settingsPanelContent.scrollTop;
-      const targetTop = Math.max(0, absoluteTop - headerHeight - 14);
-
-      runtime.settingsPanelContent.scrollTo({ top: targetTop, behavior: 'smooth' });
-      setActive(sectionId);
-    };
-
-    navItems.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const sectionId = String(btn.dataset.settingsTarget || '').trim();
-        if (!sectionId) return;
-        // Smooth scrolling near the bottom may be clamped before a short
-        // section reaches the marker. Keep the user's chosen item active
-        // until that programmatic scroll has settled.
-        navSelectionLockUntil = Date.now() + 900;
-        scrollToSection(sectionId);
-      });
-    });
-
-    let ticking = false;
-    const updateActiveFromScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        if (Date.now() < navSelectionLockUntil) return;
-        const visibleSections = Array.from(runtime.settingsPanel.querySelectorAll('.settings-section')).filter(
-          (el) => el instanceof HTMLElement
-            && navTargetIds.has(String(el.id || '').trim())
-            && !el.classList.contains('settings-section-hidden')
-            && el.offsetParent !== null
-            && el.getClientRects().length > 0
-        );
-        if (visibleSections.length === 0) return;
-
-        // The final section often cannot scroll far enough for its heading to
-        // cross the normal marker. At the true bottom, explicitly select it.
-        const remainingScroll = runtime.settingsPanelContent.scrollHeight
-          - runtime.settingsPanelContent.clientHeight
-          - runtime.settingsPanelContent.scrollTop;
-        if (remainingScroll <= 3) {
-          const finalSection = visibleSections[visibleSections.length - 1];
-          if (finalSection?.id) setActive(finalSection.id);
-          return;
+    const nav = runtime.settingsNav;
+    const input = runtime.settingsSearchInput;
+    const pane = runtime.settingsPanel.querySelector('.settings-sections');
+    const items = [...nav.querySelectorAll('button')];
+    let selected = items[0];
+    function show(query = '') {
+      const q = query.trim().toLowerCase();
+      let count = 0;
+      for (const item of items) {
+        const section = document.getElementById(item.dataset.settingsTarget);
+        const match = !q || (item.textContent + ' ' + section.textContent).toLowerCase().includes(q);
+        const active = !q && item === selected;
+        section.hidden = q ? !match : !active;
+        section.setAttribute('aria-label',item.textContent.trim());
+        item.hidden = !match;
+        item.classList.toggle('is-active',active);
+        if (!section.hidden && item.dataset.settingsTarget === 'settings-server-section') runtime.OneButtonEditor.server?.show();
+        if (!section.hidden && item.dataset.settingsTarget === 'settings-backup-section' && !section.dataset.connected) {
+          section.dataset.connected='pending';
+          runtime.CloudManager.ensureLoaded().then(manager => {
+            manager.init();
+            section.dataset.connected='true';
+          }).catch(() => {
+            delete section.dataset.connected;
+            document.getElementById('cloud-status-text').textContent = 'Account unavailable. Reopen this section to retry.';
+          });
         }
-
-        // Pick the last section whose top is above the container's scroll marker.
-        const headerHeight = headerEl instanceof HTMLElement ? headerEl.offsetHeight : 0;
-        const containerRect = runtime.settingsPanelContent.getBoundingClientRect();
-        const scrollTop = runtime.settingsPanelContent.scrollTop;
-        const marker = scrollTop + headerHeight + 28;
-
-        let current = visibleSections[0];
-        visibleSections.forEach((section) => {
-          const rect = section.getBoundingClientRect();
-          const absoluteTop = rect.top - containerRect.top + scrollTop;
-          if (absoluteTop <= marker) current = section;
-        });
-        if (current?.id) setActive(current.id);
-      });
+        if (active) item.setAttribute('aria-current','page');
+        else item.removeAttribute('aria-current');
+        if (match) count++;
+      }
+      runtime.settingsSearchEmpty.hidden = !q || count > 0;
+      input.closest('.settings-search').dataset.hasQuery = q ? 'true' : 'false';
+      pane.scrollTop = 0;
+      if (!q) revealSelected();
+    }
+    for (const item of items) item.onclick = () => {
+      selected = item;
+      input.value = '';
+      show();
     };
-
-    runtime.settingsPanelContent.addEventListener('scroll', updateActiveFromScroll, { passive: true });
-    window.addEventListener('resize', updateActiveFromScroll, { passive: true });
-
-    runtime.settingsNav.dataset.bound = 'true';
-    updateActiveFromScroll();
-  }
-  function normalizeDesignMode(value) {
-    return runtime.normalizeDashboardMode(value || runtime.CONFIG.DEFAULT_SETTINGS.dashboardMode);
+    const revealSelected = () => {
+      if (nav.clientWidth < nav.scrollWidth && !input.value) nav.scrollLeft = selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
+    };
+    new ResizeObserver(revealSelected).observe(nav);
+    input.oninput = () => show(input.value);
+    runtime.settingsSearchApplyQuery = show;
+    runtime.settingsSearchClearQuery = ({focus=true} = {}) => {
+      input.value = '';
+      show();
+      if (focus) input.focus();
+    };
+    runtime.settingsSearchClearBtn.onclick = () => runtime.settingsSearchClearQuery();
+    show();
   }
 
   function getDesignModeBadge(design) {
-    return { text: 'Dashboard', className: 'design-badge--advanced' };
-  }
-
-  function escapeSvgText(value) {
-    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-
-  function svgToDataUrl(svg) {
-    const encoded = encodeURIComponent(String(svg || ''))
-      .replace(/%0A/g, '')
-      .replace(/%20/g, ' ')
-      .replace(/%3D/g, '=')
-      .replace(/%3A/g, ':')
-      .replace(/%2F/g, '/')
-      .replace(/%2C/g, ',')
-      .replace(/%3B/g, ';');
-    return `data:image/svg+xml;charset=utf-8,${encoded}`;
-  }
-
-  function getWidgetTypeForPreview(widgetId, widgetSettings = null) {
-    const id = String(widgetId || '').trim();
-    if (!id) return 'unknown';
-    try {
-      if (runtime.OneButtonEditor && typeof runtime.OneButtonEditor.getWidgetTypeById === 'function') {
-        const t = String(runtime.OneButtonEditor.getWidgetTypeById(id) || '').trim();
-        if (t) return t;
-      }
-    } catch (e) { /* ignore */ }
-
-    if (id.startsWith('app-')) return 'app';
-    if (id.includes('weather')) return 'weather';
-    if (id.includes('calendar')) return 'calendar';
-    if (id.includes('search')) return 'search';
-    if (id.includes('ai')) return 'ai';
-    if (id.includes('notes')) return 'notes';
-    if (id.includes('todo')) return 'todo';
-    if (id.includes('timer')) return 'timer';
-    if (id.includes('countdown')) return 'countdown';
-    if (id.includes('calc')) return 'calculator';
-    if (id.includes('analog')) return 'analog';
-    if (id.includes('date')) return 'date';
-    if (id.includes('time')) return 'time';
-
-    const view = String(widgetSettings?.view || '').toLowerCase();
-    if (view === 'forecast' || view === 'hourly' || view === 'summary') return 'weather';
-
-    return 'unknown';
+    const workspace=design.data?.workspace;
+    if (workspace?.pages?.length>1) return {text:workspace.pages.length+' pages',className:'design-badge--advanced'};
+    if (workspace?.views?.home?.mode==='grid') return {text:'Grid',className:'design-badge--advanced'};
+    const auto = design.data?.settings?.homeLayout === 'auto' || design.data?.responsiveLayout;
+    return {text:auto ? 'Automatic' : 'Freeform',className:'design-badge--advanced'};
   }
 
   function buildDesignPreviewDataUrl(design) {
-    const W = 320;
-    const H = 180;
-    const pad = 14;
+    const wallpaper = design.data?.settings?.background;
+    const builtIn = runtime.DEFAULTS.BACKGROUND_IMAGES.slice(0,3);
+    if (builtIn.includes(wallpaper)) return wallpaper;
+    if (/^data:image\/(png|jpeg|webp);base64,/i.test(wallpaper)) return wallpaper;
+    // Never fetch arbitrary websites just to draw a preview of an imported design.
+    const color = String(design.data?.settings?.brandColor || '');
+    const accent = /^#[a-f0-9]{6}$/i.test(color) ? color : '#b7d8ff';
+    const svg = '<svg viewBox="0 0 160 90" xmlns="http://www.w3.org/2000/svg"><rect width="160" height="90" fill="#141d34"/><path d="M0 52 Q70 47 160 0 V90 H0Z" fill="'+accent+'" opacity=".36"/><g fill="white"><rect x="12" y="12" width="36" height="8" rx="4"/><rect x="12" y="28" width="68" height="6" rx="3" opacity=".6"/><path d="M12 50 h40 v22 H12z M60 50h40v22H60z M108 50h40v22H108z" opacity=".85"/></g></svg>';
+    return 'data:image/svg+xml,'+encodeURIComponent(svg);
+  }
 
-    const mode = normalizeDesignMode(design?.data?.settings?.dashboardMode);
-    const widgetLayout = design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object' ? design.data.widgetLayout : null;
-    const widgetSettingsById = design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object' ? design.data.widgetSettings : {};
-    const apps = Array.isArray(design?.data?.apps) ? design.data.apps : [];
-    const sites = Array.isArray(design?.data?.sites) ? design.data.sites : [];
-
-    const bg = '#0b0b0f';
-    const grid = 'rgba(255,255,255,0.06)';
-    const border = 'rgba(255,255,255,0.14)';
-    const text = 'rgba(255,255,255,0.86)';
-    const sub = 'rgba(255,255,255,0.58)';
-
-    const designBrand = String(design?.data?.settings?.brandColor || runtime.currentSettings.brandColor || '#5e81ff').trim() || '#5e81ff';
-    const brand = (alpha) => runtime.cssColorToRgba(designBrand, alpha);
-
-    const typeColor = (type) => {
-      switch (type) {
-        case 'search': return brand(0.5);
-        case 'weather': return 'rgba(77,208,225,0.50)';
-        case 'time':
-        case 'date':
-        case 'analog': return 'rgba(186,104,200,0.50)';
-        case 'notes':
-        case 'todo': return 'rgba(129,199,132,0.50)';
-        case 'calendar': return 'rgba(229,115,115,0.50)';
-        case 'ai': return 'rgba(255,183,77,0.50)';
-        case 'app': return 'rgba(255,255,255,0.22)';
-        default: return 'rgba(255,255,255,0.16)';
-      }
-    };
-
-    let shapes = '';
-    let info = '';
-
-    if (mode !== 'classic' && widgetLayout && Object.keys(widgetLayout).length > 0) {
-      const meta = design?.data?.widgetLayoutMeta || {};
-      const stride = Number(meta?.stridePx) || 120;
-      const gap = Number(meta?.gapPx) || 12;
-      const sizePx = (units) => (Math.max(1, Number(units) || 1) * stride) - gap;
-
-      const items = Object.entries(widgetLayout)
-        .map(([id, layout]) => ({
-          id,
-          x: Number(layout?.x) || 0,
-          y: Number(layout?.y) || 0,
-          w: Math.max(1, Number(layout?.w) || 1),
-          h: Math.max(1, Number(layout?.h) || 1),
-        }))
-        .filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
-
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      items.forEach((item) => {
-        const ww = sizePx(item.w);
-        const hh = sizePx(item.h);
-        minX = Math.min(minX, item.x);
-        minY = Math.min(minY, item.y);
-        maxX = Math.max(maxX, item.x + ww);
-        maxY = Math.max(maxY, item.y + hh);
-      });
-
-      const contentW = Math.max(1, maxX - minX);
-      const contentH = Math.max(1, maxY - minY);
-      const scale = Math.min((W - pad * 2) / contentW, (H - pad * 2) / contentH, 1.4);
-
-      items.forEach((item) => {
-        const ww = sizePx(item.w);
-        const hh = sizePx(item.h);
-        const x = pad + (item.x - minX) * scale;
-        const y = pad + (item.y - minY) * scale;
-        const w = Math.max(8, ww * scale);
-        const h = Math.max(8, hh * scale);
-        const r = Math.max(6, Math.min(16, Math.round(Math.min(w, h) * 0.09)));
-        const type = getWidgetTypeForPreview(item.id, widgetSettingsById?.[item.id]);
-        const fill = typeColor(type);
-        shapes += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${r}" fill="${fill}" stroke="${border}" stroke-width="1"/>`;
-      });
-
-      info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Widgets: ${items.length}</text>`;
-    } else {
-      if (mode === 'classic') {
-        // Classic mode preview: show a search bar + a 4x2 grid of app tiles (closer to the real classic dashboard).
-        const cols = 4;
-        const rows = 2;
-        const maxTiles = cols * rows;
-        const count = Math.min(maxTiles, Math.max(0, apps.length));
-        const showTiles = Math.max(4, Math.min(maxTiles, count || maxTiles));
-
-        const innerW = W - pad * 2;
-        const searchH = 24;
-        const searchY = pad + 30;
-        shapes += `<rect x="${pad}" y="${searchY}" width="${innerW}" height="${searchH}" rx="12" fill="rgba(255,255,255,0.06)" stroke="${border}" stroke-width="1"/>`;
-        shapes += `<circle cx="${pad + 14}" cy="${searchY + searchH / 2}" r="6" fill="${brand(0.55)}"/>`;
-        shapes += `<rect x="${pad + 26}" y="${searchY + 8}" width="${Math.max(40, innerW * 0.48)}" height="8" rx="4" fill="rgba(255,255,255,0.14)"/>`;
-
-        const gap = 8;
-        const gridTop = searchY + searchH + 16;
-        const footerReserve = 26;
-        const gridBottom = H - footerReserve;
-        const gridAvailH = Math.max(1, gridBottom - gridTop);
-        const tileW = Math.floor((innerW - gap * (cols - 1)) / cols);
-        const tileHFromWidth = Math.floor(tileW * 0.86);
-        const tileHFromHeight = Math.floor((gridAvailH - gap * (rows - 1)) / rows);
-        const tileH = Math.max(22, Math.min(tileHFromWidth, tileHFromHeight));
-        const r = Math.max(10, Math.min(16, Math.round(Math.min(tileW, tileH) * 0.16)));
-
-        for (let i = 0; i < showTiles; i += 1) {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const x = pad + col * (tileW + gap);
-          const y = gridTop + row * (tileH + gap);
-          shapes += `<rect x="${x}" y="${y}" width="${tileW}" height="${tileH}" rx="${r}" fill="rgba(255,255,255,0.08)" stroke="${border}" stroke-width="1"/>`;
-
-          const iconR = Math.max(6, Math.min(10, Math.round(Math.min(tileW, tileH) * 0.22)));
-          const iconCx = x + (tileW / 2);
-          const iconCy = y + Math.max(iconR + 7, Math.round(tileH * 0.42));
-          shapes += `<circle cx="${iconCx.toFixed(2)}" cy="${iconCy.toFixed(2)}" r="${iconR}" fill="${brand(0.55)}"/>`;
-
-          const lineW = Math.max(18, Math.round(tileW * 0.62));
-          const lineH = 5;
-          const lineX = x + (tileW - lineW) / 2;
-          const lineY = y + tileH - 10;
-          shapes += `<rect x="${lineX.toFixed(2)}" y="${lineY.toFixed(2)}" width="${lineW}" height="${lineH}" rx="2.5" fill="rgba(255,255,255,0.14)"/>`;
+  const contentFields = {
+    ...toolContent,
+    notes:['notes','activeNoteId','text','html'],todo:['items'],
+    image:['imageUrl','imageUrls','description'], text:['text'],
+    ai:['chatHistory','conversations','activeConversationId'],
+    timer:['running','elapsedMs','startedAt'],
+    countdown:['running','endsAt','remainingMs','ringing','ringStartedAt'],
+    alarm:['time','enabled','ringing','ringStartedAt','lastFiredKey'],
+    calculator:['expression','result']
+  };
+  function widgetStyle(id,prefs) {
+    const keys = contentFields[runtime.OneButtonEditor.getUtilityWidgetTypeFromId(id)] || [];
+    return Object.fromEntries(Object.entries(prefs || {}).filter(([key])=>!keys.includes(key)));
+  }
+  function shareableDesign(design) {
+    const data = {...design.data};
+    data.settings = {...data.settings};
+    for (const key of ['calendarEvents','customBackgrounds','webSuggestions','geminiApiKey','openaiApiKey']) delete data.settings[key];
+    if (data.widgetSettings) {
+      data.widgetSettings = Object.fromEntries(Object.entries(data.widgetSettings).map(([id,prefs])=>[id,widgetStyle(id,prefs)]));
+    }
+    if (design.includes?.widgets===false) {
+      delete data.widgetLayout;
+      delete data.widgetSettings;
+      delete data.workspace;
+    }
+    if (data.workspace) data.workspace=structuredClone({...data.workspace,layouts:[]});
+    if (design.includes?.links===false) {
+      // Shortcut IDs may themselves contain parts of a URL. A theme without
+      // links must not contain those IDs, even in per-device position maps.
+      delete data.apps;delete data.sites;
+      const widgets=map=>Object.fromEntries(Object.entries(map||{}).filter(([id])=>id.startsWith('widget-')));
+      if (data.widgetLayout) data.widgetLayout=widgets(data.widgetLayout);
+      if (data.widgetSettings) data.widgetSettings=widgets(data.widgetSettings);
+      if (data.workspace) {
+        data.workspace.assigned=widgets(data.workspace.assigned);
+        for (const view of Object.values(data.workspace.views)) {
+          for (const key of [...slices,'legacy']) if (view[key]) view[key]=widgets(view[key]);
         }
-
-        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
-      } else {
-        const tiles = Math.min(12, apps.length || 8);
-        const cols = 6;
-        const tile = 22;
-        const gap = 8;
-        const startX = pad;
-        const startY = pad + 18;
-
-        for (let i = 0; i < tiles; i += 1) {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const x = startX + col * (tile + gap);
-          const y = startY + row * (tile + gap);
-          const label = String(apps[i]?.name || '').trim().slice(0, 1).toUpperCase() || '';
-          shapes += `<rect x="${x}" y="${y}" width="${tile}" height="${tile}" rx="7" fill="rgba(255,255,255,0.10)" stroke="${border}" stroke-width="1"/>`;
-          if (label) {
-            shapes += `<text x="${x + tile / 2}" y="${y + tile / 2 + 4}" fill="${text}" font-size="12" font-weight="700" text-anchor="middle" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${escapeSvgText(label)}</text>`;
-          }
-        }
-
-        info = `<text x="${pad}" y="${H - 16}" fill="${sub}" font-size="12" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">Apps: ${apps.length} &#8226; Sites: ${sites.length}</text>`;
       }
     }
+    // Generated previews can be reconstructed from the style. Avoid duplicating images.
+    return {...design,data,preview:''};
+  }
+  function withCurrentContent(design,settings,layout) {
+    const next = {...design.data?.widgetSettings};
+    const positions = {...design.data?.widgetLayout};
+    for (const [id,current] of Object.entries(settings)) {
+      const fields = contentFields[runtime.OneButtonEditor.getUtilityWidgetTypeFromId(id)];
+      if (!fields || !current || typeof current!=='object') continue;
+      const data = Object.fromEntries(fields.filter(key=>Object.hasOwn(current,key)).map(key=>[key,current[key]]));
+      next[id] = {...(next[id] || widgetStyle(id,current)),...data};
+      const active = current.enabled || current.running || current.ringing || current.elapsedMs || current.expression
+        || (Array.isArray(current.notes) && current.notes.some(n=>n?.text || n?.html || n?.titleMode==='custom')) || current.text || current.html
+        || current.imageUrl || current.imageUrls || current.items?.length || current.chatHistory?.length || (Array.isArray(current.conversations) && current.conversations.some(c=>c?.messages?.length));
+      // Keep a card reachable when it was added after the design was created.
+      if (layout[id] && (active||Object.keys(data).length>0)) {
+        positions[id]??=layout[id];
+        if (!current.removed) delete next[id].removed;
+      }
+    }
+    return {widgetSettings:next, widgetLayout:positions};
+  }
 
-    const badge = getDesignModeBadge(design);
-    const badgeFill = badge.text === 'Advanced' ? brand(0.22) : 'rgba(255,255,255,0.12)';
-    const badgeStroke = badge.text === 'Advanced' ? brand(0.42) : 'rgba(255,255,255,0.16)';
-
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-        <defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="${bg}"/>
-            <stop offset="1" stop-color="#111118"/>
-          </linearGradient>
-        </defs>
-        <rect width="${W}" height="${H}" rx="18" fill="url(#bg)"/>
-        <rect x="${pad - 1}" y="${pad - 1}" width="${W - (pad - 1) * 2}" height="${H - (pad - 1) * 2}" rx="16" fill="none" stroke="${grid}" stroke-width="1"/>
-        <g transform="translate(${W - pad - 24}, ${pad})">
-          <rect width="24" height="22" rx="11" fill="${badgeFill}" stroke="${badgeStroke}" stroke-width="1"/>
-        </g>
-        ${shapes}
-      </svg>
-    `;
-
-    return svgToDataUrl(svg);
+  function mergePages(design,current,items,links) {
+    if (!design || !validWorkspace(design)) return current;
+    const target=structuredClone(design);
+    // Page layouts are a separate library. Changing the look should never
+    // remove, export or silently overwrite a layout that was saved later.
+    target.layouts=current.layouts;
+    const extra=new Set();
+    for (const id of items) {
+      if (links.has(id)) continue;
+      const prior=current.assigned[id]||'home';
+      if (prior!=='home') {
+        extra.add(prior);
+        target.assigned[id]=prior;
+      }
+      const from=current.views[prior];
+      const into=target.views[prior]??={mode:'grid',preset:'blank'};
+      for (const key of [...slices,'legacy']) {
+        if (from?.[key]?.[id]) (into[key]??={})[id]=structuredClone(from[key][id]);
+      }
+    }
+    for (const page of current.pages) {
+      if (extra.has(page.id)&&!target.pages.some(next=>next.id===page.id)) target.pages.push(page);
+    }
+    if (target.pages.length>1) for (const view of Object.values(target.views)) view.mode='grid';
+    return target;
   }
 
   function buildDesignSnapshot({ includeLinks = true, includeWidgets = true } = {}) {
     const nowIso = new Date().toISOString();
     const settingsSnapshot = { ...runtime.currentSettings };
+    if (!includeWidgets) { delete settingsSnapshot.homeLayout; delete settingsSnapshot.savedFreeform; }
     // Never store sensitive keys or large libraries inside a design snapshot.
     delete settingsSnapshot.geminiApiKey;
+    delete settingsSnapshot.calendarEvents;
     delete settingsSnapshot.customBackgrounds;
 
     const data = {
@@ -1083,6 +670,9 @@ export function createSettings(runtime) {
       data.widgetSettings = runtime.OneButtonEditor?.widgetSettingsById ? JSON.parse(JSON.stringify(runtime.OneButtonEditor.widgetSettingsById)) : {};
       data.widgetLayout = runtime.OneButtonEditor?.layoutById ? JSON.parse(JSON.stringify(runtime.OneButtonEditor.layoutById)) : {};
       data.responsiveLayout = localStorage.getItem('dashboard_classic_responsive_layout') === '1';
+      const workspace=runtime.OneButtonEditor.launcher.workspace;
+      data.workspace=structuredClone({...workspace.data,layouts:[]});
+      data.workspace.views[workspace.page].mode=workspace.mode();
       data.widgetLayoutMeta = runtime.OneButtonEditor
         ? { stridePx: Number(runtime.OneButtonEditor.snapStridePx) || 0, gapPx: Number(runtime.OneButtonEditor.snapGapPx) || 0 }
         : { stridePx: 0, gapPx: 0 };
@@ -1174,10 +764,10 @@ export function createSettings(runtime) {
       row.appendChild(actions);
       runtime.designsListEl.appendChild(row);
 
-      applyBtn.addEventListener('click', () => {
+      applyBtn.addEventListener('click', async () => {
         const sourceMode = runtime.normalizeDashboardMode(design?.data?.settings?.dashboardMode || 'widgets');
         const nextMode = 'widgets';
-        const needsReload = false;
+        if (runtime.dashboardStore.unsaved) return notify('Save pending edits before applying a design.');
         const includesLinks = design?.includes?.links !== false;
         const includesWidgets = design?.includes?.widgets !== false;
 
@@ -1187,7 +777,9 @@ export function createSettings(runtime) {
           includesWidgets && sourceMode === 'widgets' ? 'Widget settings and layout will be replaced.' : null,
           sourceMode === 'classic' ? 'This older Classic design will be converted into editable widgets.' : null,
         ].filter(Boolean);
-        if (!confirm(confirmParts.join('\n'))) return;
+        const title = confirmParts.shift();
+        confirmParts.push('Your notes, tasks, events, photos and conversations stay in place.');
+        if (!await confirmAction(title,confirmParts.join(' '),'Apply design')) return;
 
         const globalExisting = runtime.loadStoredSettings(runtime.STORAGE_KEYS.GLOBAL_SETTINGS);
         const classicExistingSettings = runtime.loadStoredSettings(runtime.STORAGE_KEYS.MODE_SETTINGS.classic);
@@ -1199,7 +791,9 @@ export function createSettings(runtime) {
         const existingWidgetSettings = runtime.safeParseJson(localStorage.getItem(runtime.ONE_BUTTON_WIDGET_SETTINGS_KEY) || 'null', {});
         const existingWidgetLayout = runtime.safeParseJson(localStorage.getItem(runtime.ONE_BUTTON_LAYOUT_KEY) || 'null', {});
 
-        const designSettings = (design?.data?.settings && typeof design.data.settings === 'object') ? design.data.settings : {};
+        const appearance=shareableDesign(design);
+        const designSettings = appearance.data.settings;
+        if (!includesWidgets) { delete designSettings.homeLayout; delete designSettings.savedFreeform; }
         const globalNext = { ...globalExisting };
         const designModeSettings = {};
         Object.entries(designSettings).forEach(([key, value]) => {
@@ -1232,33 +826,44 @@ export function createSettings(runtime) {
           modesNext.widgets.sites = designSites;
         }
         if (includesWidgets && sourceMode === 'widgets') {
-            modesNext.widgets.widgetSettings = (design?.data?.widgetSettings && typeof design.data.widgetSettings === 'object') ? design.data.widgetSettings : {};
-            modesNext.widgets.widgetLayout = (design?.data?.widgetLayout && typeof design.data.widgetLayout === 'object') ? design.data.widgetLayout : {};
+            Object.assign(modesNext.widgets,withCurrentContent(appearance,existingWidgetSettings,existingWidgetLayout));
             modesNext.widgets.responsiveLayout = design.data.responsiveLayout === true;
         } else if (sourceMode === 'classic') {
-          modesNext.widgets.widgetSettings = {};
-          modesNext.widgets.widgetLayout = {};
+          Object.assign(modesNext.widgets,withCurrentContent(appearance,existingWidgetSettings,existingWidgetLayout));
+          modesNext.widgets.responsiveLayout = true;
+          modesNext.widgets.settings.homeLayout = 'auto';
+          modesNext.widgets.settings.savedFreeform = false;
         }
 
-        runtime.applySettingsData({ version: 2, globalSettings: globalNext, modes: modesNext });
-        if (needsReload) location.reload();
+        const current=runtime.OneButtonEditor.launcher.workspace.data;
+        const retained=new Set(Object.keys(modesNext.widgets.widgetLayout||{}));
+        const designed=new Set(Object.keys(appearance.data.widgetLayout||{}));
+        if (!includesLinks) {
+          for (const app of widgetsExistingApps) {
+            retained.add(app.id);
+            if (existingWidgetLayout[app.id]) modesNext.widgets.widgetLayout[app.id]=existingWidgetLayout[app.id];
+            if (existingWidgetSettings[app.id]) modesNext.widgets.widgetSettings[app.id]=existingWidgetSettings[app.id];
+          }
+        }
+        const workspace=mergePages(appearance.data.workspace,current,retained,designed);
+        try {
+          runtime.applySettingsData({ version: 2, globalSettings: globalNext, modes: modesNext,workspace });
+        } catch { notify('Unable to apply this design. Current dashboard kept.'); }
       });
 
       renameBtn.addEventListener('click', () => {
-        const nextName = prompt('Rename design:', String(design.name || ''));
-        if (nextName == null) return;
-        const trimmed = String(nextName).trim();
-        if (!trimmed) return;
+        editText('Rename design',String(design.name || ''),trimmed=>{
         const list = runtime.loadDashboardDesigns();
         const idx = list.findIndex((d) => d.id === design.id);
         if (idx < 0) return;
         list[idx] = { ...list[idx], name: trimmed, updatedAt: new Date().toISOString() };
-        runtime.saveDashboardDesigns(list);
+        if (!runtime.saveDashboardDesigns(list).ok) return notify('Could not rename this design.');
         renderDesignsUI();
+        });
       });
 
-      deleteBtn.addEventListener('click', () => {
-        if (!confirm(`Delete design "${design.name}"?`)) return;
+      deleteBtn.addEventListener('click', async () => {
+        if (!await confirmAction('Delete design?', 'This removes “'+design.name+'” from saved designs. Your dashboard stays as it is.', 'Delete',{danger:true})) return;
         const list = runtime.loadDashboardDesigns().filter((d) => d.id !== design.id);
         runtime.saveDashboardDesigns(list);
         renderDesignsUI();
@@ -1267,7 +872,8 @@ export function createSettings(runtime) {
   }
 
   function downloadJson(filename, payload) {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
+    const dataStr = URL.createObjectURL(new Blob([JSON.stringify(payload,runtime.portableSetting,2)],{type:'application/json'}));
+    setTimeout(()=>URL.revokeObjectURL(dataStr),30000);
     const downloadAnchorNode = document.createElement('a');
     downloadAnchorNode.setAttribute("href", dataStr);
     downloadAnchorNode.setAttribute("download", filename);
@@ -1280,7 +886,7 @@ export function createSettings(runtime) {
     const list = Array.isArray(designs) ? designs : runtime.loadDashboardDesigns();
     const payload = {
       version: 1,
-      designs: runtime.sanitizeDashboardDesignList(list),
+      designs: runtime.sanitizeDashboardDesignList(list).map(shareableDesign),
       timestamp: Date.now(),
     };
     downloadJson("dashboard_designs.json", payload);
@@ -1289,10 +895,9 @@ export function createSettings(runtime) {
   function ensureDesignExportModal() {
     if (document.getElementById('design-export-modal')) return;
 
-    const modal = document.createElement('div');
+    const modal = document.createElement('dialog');
     modal.id = 'design-export-modal';
-    modal.setAttribute('aria-hidden', 'true');
-    modal.style.cssText = 'position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(0,0,0,0.7); backdrop-filter: blur(10px); z-index: 2100;';
+    modal.setAttribute('aria-label','Export designs');
 
     modal.innerHTML = `
       <div style="width:min(760px, 94vw); max-height:min(78vh, 640px); border-radius:18px; border:1px solid rgba(255,255,255,0.12); background:rgba(20,20,20,0.92); box-shadow:0 30px 90px rgba(0,0,0,0.55); overflow:hidden; display:flex; flex-direction:column;">
@@ -1321,13 +926,6 @@ export function createSettings(runtime) {
       </div>
     `;
 
-    modal.addEventListener('click', (event) => {
-      if (event.target === modal) {
-        modal.style.display = 'none';
-        modal.setAttribute('aria-hidden', 'true');
-      }
-    });
-
     document.body.appendChild(modal);
   }
 
@@ -1354,7 +952,7 @@ export function createSettings(runtime) {
 
         const previewUrl = String(design.preview || '').startsWith('data:image/') ? design.preview : buildDesignPreviewDataUrl(design);
         row.innerHTML = `
-          <input type="checkbox" data-design-export-check="${escapeSvgText(design.id)}" checked style="width:18px; height:18px; accent-color: var(--brand-color);">
+          <input type="checkbox" data-design-export-check="${runtime.escapeHtml(design.id)}" checked style="width:18px; height:18px; accent-color: var(--brand-color);">
           <div style="width:96px; height:54px; border-radius:12px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); background:rgba(0,0,0,0.25); flex:0 0 auto;">
             <img src="${runtime.escapeHtml(previewUrl)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;">
           </div>
@@ -1368,19 +966,17 @@ export function createSettings(runtime) {
     }
 
     const updateCount = () => {
-      const checks = Array.from(modal.querySelectorAll('input[type=\"checkbox\"][data-design-export-check]'));
+      const checks = Array.from(modal.querySelectorAll('input[type="checkbox"][data-design-export-check]'));
       const selected = checks.filter((c) => c instanceof HTMLInputElement && c.checked).length;
       countEl.textContent = String(selected);
+      modal.querySelector('#design-export-go').disabled = selected === 0;
     };
 
     modal.querySelectorAll('input[type="checkbox"][data-design-export-check]').forEach((el) => {
       el.addEventListener('change', updateCount);
     });
 
-    const close = () => {
-      modal.style.display = 'none';
-      modal.setAttribute('aria-hidden', 'true');
-    };
+    const close = () => modal.close();
 
     const closeBtn = modal.querySelector('#design-export-close');
     const cancelBtn = modal.querySelector('#design-export-cancel');
@@ -1419,7 +1015,7 @@ export function createSettings(runtime) {
 
         const selectedDesigns = designs.filter((d) => selectedIds.has(String(d.id)));
         if (selectedDesigns.length === 0) {
-          alert('Select at least one design to export.');
+          notify('Select at least one design to export.');
           return;
         }
         exportDesignsOnly(selectedDesigns);
@@ -1428,46 +1024,51 @@ export function createSettings(runtime) {
     }
 
     updateCount();
-    modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
+    modal.showModal();
   }
 
   function importDesignsOnly(event) {
     const file = event?.target?.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const imported = JSON.parse(e.target.result);
         const incoming = Array.isArray(imported) ? imported : (Array.isArray(imported?.designs) ? imported.designs : null);
         if (!Array.isArray(incoming)) {
-          alert('Invalid designs file.');
+          notify('Invalid designs file.');
           return;
         }
 
         const existing = runtime.loadDashboardDesigns();
         const byId = new Map(existing.map((d) => [String(d.id), d]));
         const sanitizedIncoming = runtime.sanitizeDashboardDesignList(incoming);
+        if (!sanitizedIncoming.length || sanitizedIncoming.length !== incoming.length) return notify('No valid design collection found.');
+        runtime.validateSettingsData({designs:sanitizedIncoming});
+        if (sanitizedIncoming.some(d=>byId.has(d.id)) && !await confirmAction('Replace matching designs?', 'The incoming file includes designs already saved here. Other designs will stay as they are.', 'Replace')) return;
         sanitizedIncoming.forEach((d) => {
           byId.set(String(d.id), d);
         });
         const merged = Array.from(byId.values())
           .slice()
-          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-          .slice(0, 25);
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 
-        runtime.saveDashboardDesigns(merged);
+        if (!runtime.saveDashboardDesigns(merged).ok) return notify('Could not save imported designs. Check browser storage.');
         if (runtime.settingsPanel?.classList?.contains('open')) {
           renderDesignsUI();
         }
-        alert(`Imported ${sanitizedIncoming.length} design(s).`);
+        notify(sanitizedIncoming.length===1 ? 'Design imported' : sanitizedIncoming.length+' designs imported');
       } catch (err) {
-        alert('Invalid designs file.');
+        notify('Invalid designs file.');
       } finally {
         event.target.value = '';
       }
     };
+    reader.onerror=()=>{
+      notify('Could not read the designs file.');
+      event.target.value='';
+    };
     reader.readAsText(file);
   }
-return { setupSettings, normalizeDesignMode, getDesignModeBadge, escapeSvgText, svgToDataUrl, getWidgetTypeForPreview, buildDesignPreviewDataUrl, buildDesignSnapshot, renderDesignsUI, downloadJson, exportDesignsOnly, ensureDesignExportModal, openDesignExportModal, importDesignsOnly };
+return { setupSettings, getDesignModeBadge, buildDesignPreviewDataUrl, buildDesignSnapshot, renderDesignsUI, downloadJson, exportDesignsOnly, ensureDesignExportModal, openDesignExportModal, importDesignsOnly };
 }

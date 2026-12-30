@@ -1,0 +1,12 @@
+# Generated cache revisions and release archives must use the same bytes on each host.
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.woff2 binary
+*.zip binary
+
+# The bundled syntax highlighter uses significant whitespace inside strings.
+chunks/*.js linguist-generated=true whitespace=-blank-at-eol
+script.min.js linguist-generated=true
+style.min.css linguist-generated=true
+assets/shortcut-art.svg linguist-generated=true

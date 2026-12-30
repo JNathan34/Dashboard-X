@@ -3,27 +3,84 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 
+const symbols = require('./visuals.cjs').visuals();
+const notices = [
+  'Dashboard X uses DM Sans, Lucide, DOMPurify, Marked and highlight.js.',
+  'SVG Logos by Gil Barbara via Iconify (CC0). Product names and logos belong to their respective owners.',
+  'https://github.com/gilbarbara/logos',
+  'Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons',
+  ...['assets/dm-sans-LICENSE.txt','assets/lucide-LICENSE.txt','node_modules/dompurify/LICENSE',
+    'node_modules/marked/LICENSE','node_modules/highlight.js/LICENSE'].map(file=>
+      file+'\n'+require('node:fs').readFileSync(file,'utf8').replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim())
+].join('\n\n');
+require('node:fs').writeFileSync('assets/third-party.txt',notices+'\n');
 Promise.all([
   build({ entryPoints: ['script.js'], outdir: '.', entryNames: '[name].min', chunkNames: 'chunks/[name]-[hash]',
     bundle: true, splitting: true, format: 'esm', metafile: true, minify: true, target: 'es2020', legalComments: 'none' }),
-  build({ entryPoints: ['style.css'], outfile: 'style.min.css', minify: true, target: 'es2020', legalComments: 'none' }),
-]).then(async ([result]) => {
-  const chunks = Object.keys(result.metafile.outputs).filter(file => file.startsWith('chunks/'));
-  const worker = await fs.readFile('sw.js', 'utf8');
-  const release = worker.match(/const APP_CACHE_VERSION = '(dashboard-x-v\d+)(?:-[a-f0-9]+)?';/)[1];
+  build({ stdin: {contents: ['node_modules/highlight.js/styles/atom-one-dark.css','style.css','features/launcher.css','features/panels.css','features/time-tools.css','features/weather.css','features/pictures.css','features/organizer.css','features/workspace.css','features/cards.css','features/chat.css'].map(file => require('node:fs').readFileSync(file,'utf8')).join('\n') + symbols, loader:'css', resolveDir:process.cwd()}, outfile: 'style.min.css', minify: true, target: 'es2020', legalComments: 'none' }),
+  build({entryPoints:['features/quick-launch.js'],bundle:true,write:false,format:'iife',minify:true,target:'es2020'}),
+  build({entryPoints:['features/quick-launch.css'],bundle:false,write:false,minify:true,target:'es2020'}),
+]).then(async ([result,,early,style]) => {
+  const outputs=result.metafile.outputs;
+  const chunks=Object.keys(outputs).filter(file=>file.startsWith('chunks/'));
+  // Discover static imports from the bundle graph. A browser should be able
+  // to start them with the main script, without fetching optional features.
+  const eager=new Set();
+  function eagerImports(file) {
+    for (const dependency of outputs[file].imports) {
+      if (dependency.kind!=='import-statement' || dependency.external || eager.has(dependency.path)) continue;
+      eager.add(dependency.path);
+      eagerImports(dependency.path);
+    }
+  }
+  eagerImports('script.min.js');
+  const index=await fs.readFile('index.html','utf8');
+  const originalWorker=await fs.readFile('sw.js','utf8');
+  const release=originalWorker.match(/const APP_CACHE_VERSION = '(dashboard-x-v(\d+))(?:-[a-f0-9]+)?';/);
+  // A previous static host may have set a long HTTP cache lifetime. Give each
+  // changed entry a fresh URL even for a first visit without a service worker.
+  const entryURLs=new Map();
+  for (const file of ['script.min.js','style.min.css']) {
+    const hash=createHash('sha256').update(await fs.readFile(file)).digest('hex').slice(0,12);
+    entryURLs.set(file,file+'?v='+release[2]+'-'+hash);
+  }
+  const versionEntries=source=>{
+    const updated=source.replace(/(script\.min\.js|style\.min\.css)\?v=\d+(?:-[a-f0-9]+)?/g,
+      (_,file)=>entryURLs.get(file));
+    for (const url of entryURLs.values()) if (!updated.includes(url)) throw Error('Missing entry URL '+url);
+    return updated;
+  };
+  const worker=versionEntries(originalWorker);
+  const markers=/<!-- BEGIN EAGER MODULES -->[\s\S]*?<!-- END EAGER MODULES -->/;
+  if (!markers.test(index)) throw Error('Missing eager module block in index.html');
+  // Same module map as the entry script, evaluated only once. Explicit module
+  // scripts avoid sticky failed preloads in WebKit and a waterfall in Firefox.
+  const links=[...eager].sort().map(file=>'  <script type="module" src="'+file+'"></script>');
+  const inline=index
+    .replace(/<!-- BEGIN INSTANT LINKS -->[\s\S]*?<!-- END INSTANT LINKS -->/,()=>'<!-- BEGIN INSTANT LINKS --><script>'+early.outputFiles[0].text.trim()+'</script><!-- END INSTANT LINKS -->')
+    .replace(/<!-- BEGIN INSTANT STYLES -->[\s\S]*?<!-- END INSTANT STYLES -->/,()=>'<!-- BEGIN INSTANT STYLES --><style>'+style.outputFiles[0].text.trim()+'</style><!-- END INSTANT STYLES -->');
+  if (!inline.includes('dashboard-shortcuts')) throw Error('Missing inline start block.');
+  const updated=versionEntries(inline.replace(markers,['<!-- BEGIN EAGER MODULES -->',...links,'  <!-- END EAGER MODULES -->'].join('\n')));
+  const versionMarker=/<meta name="dashboard-version" content="[^"]*">/;
+  if (!versionMarker.test(updated)) throw Error('Missing dashboard version in index.html');
+  const assets = (await fs.readdir('assets')).filter(file => /\.(?:svg|webp|woff2|png)$/.test(file)).map(file=>'assets/'+file);
+  const shell = [...chunks, ...assets].sort();
   const revision = createHash('sha256');
   revision.update(worker.replace(/const APP_CACHE_VERSION = '[^']+';/, '')
     .replace(/\/\/ BEGIN GENERATED CHUNKS[\s\S]*?\/\/ END GENERATED CHUNKS/, ''));
-  for (const file of ['index.html', 'script.min.js', 'style.min.css', ...chunks.sort()]) revision.update(await fs.readFile(file));
-  const version = `${release}-${revision.digest('hex').slice(0, 12)}`;
+  revision.update(updated.replace(versionMarker,''));
+  for (const file of ['script.min.js', 'style.min.css', 'manifest.webmanifest', 'assets/third-party.txt', 'assets/legal.css', 'fav.png', 'privacy/index.html', 'terms/index.html', ...shell]) revision.update(await fs.readFile(file));
+  const version = `${release[1]}-${revision.digest('hex').slice(0, 12)}`;
+  const output=updated.replace(versionMarker,'<meta name="dashboard-version" content="'+version+'">');
+  if (index!==output) await fs.writeFile('index.html',output);
   await fs.writeFile('sw.js', worker.replace(/const APP_CACHE_VERSION = '[^']+';/, `const APP_CACHE_VERSION = '${version}';`)
     .replace(/\/\/ BEGIN GENERATED CHUNKS[\s\S]*?\/\/ END GENERATED CHUNKS/,
-      '// BEGIN GENERATED CHUNKS\n' + chunks.map(file => `  './${file}',`).join('\n') + '\n  // END GENERATED CHUNKS'));
+      '// BEGIN GENERATED CHUNKS\n' + shell.map(file => `  './${file}',`).join('\n') + '\n  // END GENERATED CHUNKS'));
   // Remove only obsolete generated chunk files in this checkout's chunks folder.
   const chunksDir = path.resolve('chunks');
   if (chunksDir !== path.join(process.cwd(), 'chunks')) throw Error('Invalid chunk output path');
   for (const file of await fs.readdir(chunksDir)) {
     if (/^[\w-]+-[A-Z0-9]{8}\.js$/.test(file) && !chunks.includes(`chunks/${file}`)) await fs.unlink(path.join(chunksDir, file));
   }
-  console.log(`Built ${version} with ${chunks.length} deferred chunks.`);
+  console.log(`Built ${version} with ${eager.size} shared and ${chunks.length-eager.size} deferred modules.`);
 }).catch(error => { console.error(error); process.exitCode = 1; });

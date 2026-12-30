@@ -13,7 +13,7 @@ const method = (name, from = 0) => {
   const match = new RegExp(`^    (?:async )?${name}\\(`, 'm').exec(source.slice(from));
   assert.ok(match, `Missing method ${name}`);
   const start = from + match.index;
-  const closing = /\n    }(?:,|\n)/.exec(source.slice(start));
+  const closing = /\n {4}\}(?:,|\n)/u.exec(source.slice(start));
   const end = start + closing.index + '\n    }'.length;
   return `({${source.slice(start, end)}}).${name}`;
 };
@@ -22,7 +22,7 @@ const storage = (seed = {}) => Object.defineProperties({ ...seed }, {
   setItem: { value(key, value) { this[key] = String(value); }, configurable: true },
   removeItem: { value(key) { delete this[key]; } },
 });
-const context = (extra = {}) => vm.createContext({ console, URL, Date, setTimeout, clearTimeout, ...extra });
+const context = (extra = {}) => vm.createContext({ console, URL, Date, AbortController, setTimeout, clearTimeout, ...extra });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test('stored settings with the wrong JSON shape cannot crash migration', () => {
@@ -49,6 +49,7 @@ function importContext(seed = {}) {
   });
   ctx.location = { reload: () => ctx.reloads++ };
   vm.runInContext(between('  const safeParseJson =', '  const externalScriptLoads ='), ctx);
+  vm.runInContext(between('  const normalizeDashboardUrl =', '  const migrateToUnifiedDashboard ='), ctx);
   vm.runInContext(between('  function validateSettingsData(', '  function importSettings('), ctx);
   return ctx;
 }
@@ -58,7 +59,11 @@ test('invalid backups are rejected before writing existing dashboard data', () =
   const ctx = importContext(seed);
   for (const value of [null, [], {}, { version: 2 }, { modes: [] }, { modes: { widgets: { apps: {} } } },
     { modes: { widgets: { widgetLayout: { bad: { x: 0, y: 0, w: 'NaN', h: 1 } } } } },
-    { settings: { customBackgrounds: 'invalid' } }, { chatHistory: {} }]) {
+    { settings: { customBackgrounds: 'invalid' } }, { chatHistory: {} },
+    { apps:[{url:'javascript:alert()'}] }, { sites:[{url:'bad address'}] },
+    { modes:{widgets:{widgetSettings:{'widget-notes':{notes:{}}}}} },
+    { designs:[{id:'bad',name:'Bad',data:null}] }, { modes:{unrecognized:{}} },
+    { settings:{calendarEvents:[{summary:'Missing date'}]} }]) {
     assert.throws(() => ctx.applySettingsData(value), /Invalid dashboard backup/);
     assert.deepEqual({ ...ctx.localStorage }, seed);
   }
@@ -95,9 +100,9 @@ test('quota failure rolls back earlier writes in the same import', () => {
 });
 
 function calendarContext(extra = {}) {
-  const ctx = context({ CloudManager: { accessToken: 'test-token', initGapiClient: async () => {} }, ...extra });
+  const ctx = context({ CloudManager: { accessToken: 'test-token' }, ...extra });
   ctx.window = ctx;
-  vm.runInContext(between('  const CalendarManager = {', '  // AI CHAT WIDGET').replace(/\s*\/\/ -+\s*$/, '') + '\nthis.calendar = CalendarManager;', ctx);
+  vm.runInContext(between('  const CalendarManager = {', '  // DASHBOARD RENDERING').replace(/\s*\/\/ -+\s*$/, '') + '\nthis.calendar = CalendarManager;', ctx);
   ctx.calendar.render = () => {};
   ctx.calendar.renderError = (message) => { ctx.error = message; };
   return ctx;
@@ -127,10 +132,11 @@ test('all-day and overnight events cover every day, respecting exclusive end dat
 
 test('calendar loads every API result page and uses the complete month boundary', async () => {
   const calls = [];
-  const ctx = calendarContext({ gapi: { client: { calendar: { events: { list: async (params) => {
+  const ctx = calendarContext({ CloudManager: { accessToken:'test', requestGoogle:async (path,params)=>{
+    assert.equal(path,'calendar/v3/calendars/primary/events');
     calls.push(params);
-    return { result: params.pageToken ? { items: [{ id: 'second' }] } : { items: [{ id: 'first' }], nextPageToken: 'next' } };
-  } } } } } });
+    return params.pageToken ? {items:[{id:'second'}]} : {items:[{id:'first'}],nextPageToken:'next'};
+  }}});
   ctx.calendar.currentDate = new Date(2026, 9, 18);
   await ctx.calendar.fetchEvents();
   assert.deepEqual(plain(ctx.calendar.events), [{ id: 'first' }, { id: 'second' }]);
@@ -141,17 +147,19 @@ test('calendar loads every API result page and uses the complete month boundary'
 
 test('late calendar responses cannot replace the selected month', async () => {
   const pending = [];
-  const ctx = calendarContext({ gapi: { client: { calendar: { events: { list: () => new Promise((resolve) => pending.push(resolve)) } } } } });
+  const ctx = calendarContext({ CloudManager: {
+    accessToken:'test', requestGoogle:()=>new Promise(resolve=>pending.push(resolve)),
+  }});
   const first = ctx.calendar.fetchEvents();
   const second = ctx.calendar.fetchEvents();
-  pending[1]({ result: { items: [{ id: 'new' }] } });
+  pending[1]({items:[{id:'new'}]});
   await second;
-  pending[0]({ result: { items: [{ id: 'old' }] } });
+  pending[0]({items:[{id:'old'}]});
   await first;
   assert.deepEqual(plain(ctx.calendar.events), [{ id: 'new' }]);
 });
 
-test('missing Google scripts produce a calendar error instead of an unhandled rejection', async () => {
+test('unavailable Google requests produce a calendar error instead of an unhandled rejection', async () => {
   const ctx = calendarContext({ console: { error() {} } });
   await ctx.calendar.fetchEvents();
   assert.equal(ctx.error, 'Failed to load events.');
@@ -216,8 +224,14 @@ test('shell matching includes the version so an unknown release cannot reuse cur
       respondWith(value) { response = value; } });
     return response;
   };
-  assert.equal(result(58), 'shell');
+  const current=worker.match(/script\.min\.js\?v=(\d+-[a-f0-9]{12})/)[1];
+  assert.equal(result(current), 'shell');
+  assert.equal(result(58), 'runtime');
   assert.equal(result('unknown'), 'runtime');
+  for (const url of ['https://accounts.google.com/gsi/client','https://suggestqueries.google.com/complete/search?q=test','https://www.googleapis.com/drive/v3/files']) {
+    handlers.fetch({ request:{url,method:'GET',mode:'cors',destination:'script'},
+      respondWith(){assert.fail('Account and search requests must bypass the dashboard cache');} });
+  }
 });
 
 test('uncached offline assets produce a valid Response and cache refresh stays alive', async () => {
@@ -278,27 +292,46 @@ test('unavailable IndexedDB leaves the dashboard usable without a weather cache'
   assert.equal(await vm.runInContext('writeWeatherCache({})', ctx), null);
 });
 
-test('Google client initializes once for concurrent calls and restores the saved token before requests', async () => {
-  let loads = 0;
-  let inits = 0;
-  let token;
-  const ctx = context({ CONFIG: { GOOGLE: { API_KEY: 'test' } },
-    loadExternalScriptOnce: async () => { loads++; },
-    gapi: { load: (_name, callback) => callback(), client: { init: async () => { inits++; }, setToken(value) { token = value; } } },
-  });
-  const manager = { accessToken: 'saved-test-token' };
-  const init = vm.runInContext(method('initGapiClient'), ctx);
-  await Promise.all([init.call(manager), init.call(manager)]);
-  assert.equal(loads, 1);
-  assert.equal(inits, 1);
-  assert.equal(token.access_token, 'saved-test-token');
+test('direct Google requests use the current account and never include a key in the URL',async ()=>{
+  const calls=[];
+  const ctx=context({URLSearchParams,AbortSignal,fetch:async (url,options)=>{
+    calls.push({url,options});
+    return new Response(JSON.stringify({items:['test']}));
+  }});
+  const manager={accessToken:'saved-test-token'};
+  const request=vm.runInContext(method('requestGoogle'),ctx);
+  const result=await request.call(manager,'calendar/v3/calendars/primary/events',{q:'A & B'});
+  assert.equal(calls.length,1);
+  const {url,options}=calls[0];
+  assert.equal(url.origin,'https://www.googleapis.com');
+  assert.equal(url.search,'?q=A+%26+B');
+  assert.equal(options.headers.Authorization,'Bearer saved-test-token');
+  assert.equal(options.cache,'no-store');
+  assert.deepEqual(plain(result),{items:['test']});
+  manager.accessToken=null;
+  await assert.rejects(()=>request.call(manager,'oauth2/v3/userinfo'),/Sign in/);
+  assert.equal(calls.length,1);
 });
 
-test('failed Google client loading resets its pending state for a later retry', async () => {
-  const ctx = context({ loadExternalScriptOnce: async () => { throw Error('offline'); } });
-  const manager = {};
-  await assert.rejects(() => vm.runInContext(method('initGapiClient'), ctx).call(manager), /offline/);
-  assert.equal(manager.gapiReady, null);
+test('failed Google identity loading retries and concurrent sign-in requests share one script',async ()=>{
+  let count=0;
+  const ctx=context({loadExternalScriptOnce:async()=>{if (++count===1) throw Error('offline');}});
+  const manager={log(){},initGsiClient(){this.tokenClient={};}};
+  const prepare=vm.runInContext(method('prepareSignIn'),ctx);
+  await prepare.call(manager);
+  assert.equal(manager.identityReady,null);
+  await Promise.all([prepare.call(manager),prepare.call(manager)]);
+  assert.equal(count,2);
+  assert.ok(manager.tokenClient);
+});
+
+test('an old Google response cannot replace the newly signed-in account',async ()=>{
+  const manager={accessToken:'old'};
+  const ctx=context({URLSearchParams,AbortSignal,fetch:async()=>{
+    manager.accessToken='new';
+    return new Response('{}');
+  }});
+  await assert.rejects(()=>vm.runInContext(method('requestGoogle'),ctx).call(manager,'oauth2/v3/userinfo'),/Account changed/);
 });
 
 test('legacy backups use the transactional restore and preserve fractional layout', () => {
@@ -394,7 +427,7 @@ test('slideshow initial image is not overwritten by the stored static background
     CONFIG: { DEFAULT_SETTINGS: { background: 'static-image', bgMode: 'cycle', bgInterval: 'refresh', customBackgrounds: ['slideshow-image'], aiModel: 'model' }, AI_MODELS: { model: 'Model' } },
     loadStoredSettings: () => ({}), applySetting: (key, value) => { if (key === 'background') applied.push(value); },
   });
-  vm.runInContext(between('  function loadAllSettings()', '  function saveAllSettings()') + '\nloadAllSettings();', ctx);
+  vm.runInContext(between('  function loadAllSettings()', '  function saveAllSettings(') + '\nloadAllSettings();', ctx);
   assert.equal(applied.at(-1), 'slideshow-image');
 });
 
@@ -408,7 +441,7 @@ test('newly added calendar can be the primary calendar without a legacy ID', () 
 test('Google Drive failure always clears restoring state and busy indicator', async () => {
   let removed = false;
   const ctx = context({ window: {}, console: { error() {} } });
-  const manager = { isRestoring: true, initGapiClient: async () => {}, log() {},
+  const manager = { isRestoring: true, accessToken:'test', findDriveBackup:async()=>{throw Error('offline');}, log() {},
     syncBtnEl: { querySelector: () => ({ classList: { add() {}, remove() { removed = true; } } }) } };
   await vm.runInContext(method('syncFromCloud'), ctx).call(manager);
   assert.equal(manager.isRestoring, false);
@@ -428,10 +461,11 @@ test('adding the standard calendar preserves an existing custom calendar and its
     id: 'calendar-widget', dataset: { id: 'widget-calendar-custom', calendarPrimary: 'true' },
   });
   const calendars = [primary];
+  const searchBindings=[];
   const apps = { appendChild(widget) { calendars.push(widget); widget.parentElement = this; } };
   primary.parentElement = apps;
   const ctx = context({ ONE_BUTTON_CALENDAR_WIDGET_ID: 'widget-calendar', HTMLElement: Element,
-    HTMLButtonElement: class {}, CalendarManager: { init() { throw Error('must retain current primary'); } },
+    HTMLButtonElement: class {}, CalendarManager: { bindSearchEvents(el) { searchBindings.push(el); }, init() { throw Error('must retain current primary'); } },
     document: { getElementById: (id) => id === 'apps' ? apps : primary, createElement: () => new Element() },
   });
   const editor = {
@@ -446,6 +480,7 @@ test('adding the standard calendar preserves an existing custom calendar and its
   assert.equal(primary.dataset.id, 'widget-calendar-custom');
   assert.equal(added.dataset.id, 'widget-calendar');
   assert.equal(added.dataset.calendarPrimary, 'false');
+  assert.deepEqual(searchBindings,[added]);
   assert.equal(editor.getCalendarPrimaryWidget(), primary);
 });
 
@@ -473,7 +508,7 @@ test('rollback frees changed values before restoring a save at the storage quota
   } });
   ctx.saveDashboardDesigns = () => ({ ok: false, error: Error('Design quota') });
   assert.throws(() => ctx.applySettingsData({ version: 2, globalSettings: {},
-    modes: { widgets: { apps: [{ id: 'y'.repeat(60) }] } }, designs: [] }), /Design quota/);
+    modes: { widgets: { apps: [{ id: 'y'.repeat(42),url:'a.co' }] } }, designs: [] }), /Design quota/);
   assert.deepEqual({ ...ctx.localStorage }, seed);
   assert.equal(ctx.reloads, 0);
 });

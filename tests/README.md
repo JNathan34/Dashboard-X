@@ -1,114 +1,77 @@
-# Bug-fix verification
+# Verifying Dashboard X
 
-Run `node --test tests/regressions.cjs` from the repository root. The suite executes
-functions extracted from the actual dashboard and service worker, with controlled
-DOM, storage, network and Google API substitutes. It is regression coverage, not
-a replacement for browser or authenticated integration testing.
+The tests use local servers and disposable Playwright contexts. They do not need your usual Chrome profile, real calendar, Drive data or a Gemini key.
 
-## Highest-priority repairs
+## Run the checks
 
-- Startup exceptions no longer automatically erase widget content and layouts.
-- Malformed stored collection shapes no longer crash startup migration.
-- Backup imports validate before writing and roll back failed writes, including
-  when storage is full. Restore rebuilds the page so old widgets cannot save
-  themselves over the restored layout. Partial imports preserve absent shortcut
-  collections, fractional sizes survive, and responsive layout metadata travels
-  with exports, cloud saves and designs.
-- Custom calendars initialize correctly and adding another calendar preserves
-  the existing primary widget. Calendar navigation, pagination, all-day/spanning
-  events and out-of-order responses have regression coverage.
-- Mobile canvas sizing no longer clamps lower widgets into shortcuts. Phone
-  clock positioning and sizing keep it clear of the account controls.
-- Design names and preview attributes are escaped before HTML rendering.
+Use Node.js 24, Google Chrome and OpenSSL. The test fixture finds OpenSSL on PATH or in the standard Git for Windows installation. Run the following from the project root.
 
-## Additional repairs
+```sh
+npm ci
+npx playwright install firefox
+npm run test:all
+```
 
-- Autocomplete ignores stale responses and clears stale keyboard selections.
-- Background slideshows retain their initial image instead of being overwritten
-  by the stored static image.
-- Weather requests have time limits and clearer location failure messages.
-- Settings handlers bind during initial startup rather than after a delay.
-- Missing Google scripts produce a handled failure; failed Drive restore clears
-  its busy state.
-- Offline missing assets cannot receive dashboard HTML as JavaScript/CSS, and
-  cache-write failures no longer discard successful network responses.
-- Asset URLs and the service-worker cache are versioned together as v56.
+The full run builds the distribution, verifies both ZIPs, executes the Node and Chrome suites, then checks normal and throttled startup in Chrome and new tabs in Firefox. Avoid rebuilding while the performance checks are in progress. The browser suite takes a snapshot of the files when it starts.
 
-## Verification on 2026-10-18
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Storage and widget regressions, placement and migration, server setup, session lifetime, access controls, media and Pages forwarding |
+| `npm run test:package` | Rebuild, byte comparison for every archived file, eager import graph, two install paths, old cached scripts, upgrade with unfinished input and offline navigation |
+| `npm run test:browser` | Real interactions in clean browser contexts. Run `npm run build` first after editing source. |
+| `npm run test:performance` | Cold start, repeat visit, saved data, offline use, simulated release updates and recovery from a failed optional script |
+| `npm run test:performance:slow` | The same checks at four times CPU slowdown |
+| `npm run test:startup` | Checks clickable shortcut positions in a new tab with 15 saved apps, on cached tabs and with the origin stopped |
 
-- 25 automated tests passed; both JavaScript files passed syntax checks.
-- Local browser checks exercised default startup, malformed shortcut storage,
-  adding a calendar while signed out, design-name rendering, notes surviving a
-  reload, weather location failure, and desktop/390px phone layouts. Phone checks
-  found no overlapping widget rectangles after the layout repair.
-- Browser connectivity was lost before final checks of immediate Settings
-  interaction, backup import through the file picker, and the last startup and
-  calendar-preservation changes. Those remain browser verification tasks; the
-  latter data-preservation changes have automated tests.
-- Google sign-in, real Calendar/Drive requests and Gemini were not verified with
-  an authenticated account. Local Google OAuth rejected the test origin.
-- Changes are local; no production deployment was performed.
+To verify migration from the previous project revision, run `npm run test:upgrade` after building. This optional test needs Git history that includes commit `49843fb`. It reads that release directly from Git, creates a note and a task in its editor, and saves a real JSON download. It tests updates at both the root and a subdirectory, checks offline reopening, and imports the download in a clean browser context. The main test suite also runs from a source folder without Git history.
 
-## Browser follow-up
+The new-tab benchmark defaults to Playwright Firefox, a 1920 × 920 viewport, five warm tabs and 90 ms of server response delay. Override `DASH_BROWSER`, `DASH_SAMPLES` or `DASH_LATENCY`. It measures the first frame where all 15 links can receive clicks at their centres, including time spent on navigation. It does not measure launching a browser process or fetching an external destination. The interaction suite also holds the application and stylesheet back to exercise the early links, including a click that spans startup.
 
-Use a separate test origin or browser profile so import tests cannot replace a
-real saved dashboard. Export a test backup before replacing its layout.
+The performance server introduces 150 ms of latency per request and disables the HTTP cache. Service worker caching remains active. The measurements describe local runs. Machine load, network conditions and the installed browser affect the timings.
 
-1. Reload, immediately open Settings, and check that it responds on the first click.
-2. Add notes, calendar and shortcuts; reload and confirm their contents and layout.
-3. Import `fixtures/custom-dashboard.json`; confirm that the removed search and
-   old widgets stay absent after another reload. Import `fixtures/invalid-dashboard.json`
-   and confirm that the current dashboard is unchanged.
-4. Add a second calendar after restoring one with a custom ID; confirm both remain.
-   Delete the primary and check that the remaining calendar gains working search.
-5. Check desktop and phone widths, then switch offline and reload cached pages.
-6. On an authorized OAuth origin, verify sign-in, month/search navigation, and
-   upload/restore of a disposable Google Drive dashboard save.
+To run the UI suite in other engines on Windows, use PowerShell.
 
-## Startup performance verification on 2026-11-03
+```powershell
+npx playwright install firefox webkit
+try {
+    foreach ($engine in 'firefox', 'webkit') {
+        $env:DASH_BROWSER = $engine
+        npm run test:browser
+        if ($LASTEXITCODE -ne 0) { throw "Browser checks failed in $engine" }
+    }
+}
+finally {
+    Remove-Item Env:DASH_BROWSER -ErrorAction SilentlyContinue
+}
+```
 
-### Initial optimization pass
+`DASH_BROWSER` also accepts `msedge` for installed Edge or `chromium` for Playwright Chromium. Two tests require Chromium's touch and performance protocols and are skipped on Firefox and WebKit. The native sound rendering case also requires OfflineAudioContext, which some WebKit builds omit. A separate case always checks visible alerts when audio is disabled. The package and performance suites use installed Chrome.
 
-`npm ci`, `npm run build`, `npm test`, and `npm run test:performance` use the
-readable sources, committed minified assets, and an isolated Chrome profile.
-The performance test server adds 150 ms per request and disables HTTP caching;
-external services are excluded to measure dashboard startup independently.
+Run a focused check while developing.
 
-- Before: cold dashboard ready in 444 ms; cached ready in 354 ms, with three
-  shell requests still reaching the server on every reload.
-- After: cold ready in 424 ms; cached ready in 34 ms with zero shell network
-  requests; offline ready in 29 ms with saved notes restored.
-- JavaScript/CSS transfer payload before compression falls from 833,302 bytes
-  to approximately 523 KB (37% smaller).
-- 27 regression tests passed. Browser checks passed for immediate Settings,
-  previews deferred until opening Settings, initial install without a reload,
-  offline startup, a simulated v57-to-v58 update, saved notes and 390px layout.
-- A separate local Chrome check with real external requests confirmed wallpaper
-  previews load and no runtime error overlay appears.
+```sh
+node --test --test-name-pattern="backup|recovery|storage" tests/browser.cjs
+node --test --test-name-pattern="accessibility" tests/browser.cjs
+```
 
-These are local lab results; production hosting, real-device performance and
-authenticated Google services have not been verified by this performance work.
+## Coverage
 
-### Chunk loading and browser data pass
+- **Home and shortcuts** — failed startup files and safe retry, desktop, phone, landscape, compact and ultrawide layouts, keyboard focus, touch dragging, browser history, search suggestions, group filters, icon preview and bookmark import/export.
+- **Pages and layouts** — drag, resize, group movement, undo and redo, layers, locks, keyboard steps, page changes, independent screen widths, saved layouts, page-specific wallpapers, compact dock and exported data.
+- **Server** — temporary TLS certificates, randomly generated test codes, the real session handler and Pages bridge, with simulated system and media data. Both origins exercise protected charts, media, confirmation prompts and cross-tab locking. The package suite uses the ephemeral certificate’s public key in a disposable Chrome process to test offline access, including exclusion of server responses and artwork. The compatibility test uses a synthetic code for the previous server format. No real approval or decline is sent.
+- **Personal data** — migration from Classic and Freeform, partial and damaged saves, storage denial and quota failures, rollback, safe previews, backup sizes, legacy chat records, undo and simultaneous tabs.
+- **Widgets** — notes and formatting, large histories and photo albums, dated tasks, month boundaries, local events and agenda, calculator input, time controls, alarms across tabs and dialogs, and forecast units.
+- **Optional services** — simulated sign-in and expiry, account changes in another tab, Drive upload and review, Calendar paging, location removal during a request, search suggestions and Gemini streaming, including cancellation, drafts, alternative replies, edited prompts, single-use image attachment and interrupted data.
+- **Accessibility** — axe-core checks across the launcher, widget picker, settings sections, editors, mobile dialogs and expanded tools. Additional tests exercise actual tab order, Escape, focus restoration, labels, zoom-sized layouts and reduced motion preferences.
 
-- Startup JavaScript is now approximately 270 KB, compared with the original
-  654 KB (59% smaller). Settings/designs, widget editing, AI and Google account
-  code live in four deferred chunks, precached for offline use. The data-cache
-  helper is small and included in the startup bundle without another request.
-- Representative local run with 150 ms per server request: cold interactive in
-  402 ms; cached interactive in 26 ms; saved notes plus AI offline interactive in
-  28 ms. Cached startup makes zero HTML/JavaScript/CSS server requests.
-- 33 unit regressions passed. Expanded browser checks cover actual note edits,
-  widget setting changes, AI without a configured key, design saves, backup
-  import preserving removed search, offline Settings, IndexedDB weather restore,
-  two successive release upgrades and recovery after a missing optional chunk.
-- `npm run test:performance:slow` repeats the browser suite with 4x CPU slowdown.
-  That run passed, with cached interaction ready in 123 ms and offline ready in
-  144 ms with notes and AI restored. This emulates CPU pressure, not a specific
-  physical phone.
-- Builds derive cache revisions from file contents and generate the exact chunk
-  manifest. Repeating an unchanged build produces the same cache revision.
-- No production deployment or authenticated Google end-to-end check is claimed.
-- A separate browser run with external resources enabled passed Settings,
-  wallpaper previews and design saving without runtime errors. Mobile Settings
-  and saved design cards also received narrow-screen layout corrections.
+The browser tests block outside requests or substitute fixtures. The suggestion endpoint is replaced in the in-memory copy served to tests so the sandboxed iframe can only request its local fixture. Service workers are disabled in the interaction suite and enabled in the separate package and performance checks.
+
+## Before publishing
+
+1. Open the preview on the same origin used for a previous disposable save. Check the original shortcuts, removed cards and layout. Exercise the account backup export, inspect the JSON, change one note and restore the export.
+2. On a physical phone, try the software keyboard, touch reordering, portrait and landscape sizes, installation and offline reopening. Check keyboard navigation and a screen reader separately. Automated accessibility checks cannot cover every interaction.
+3. Use a short countdown and the alarm test control to check sound on the intended device. The suite checks scheduling with a simulated clock and renders three alarm pulses through the browser’s offline audio engine. Device speakers, autoplay permission and background suspension need a listening test.
+4. For live integrations, use a test account on an authorised OAuth origin. Check a read-only Calendar event, consent, expiry and sign-out. Upload only to a disposable Drive app folder. Verify that Sync shows the correct backup before accepting it.
+5. With a dedicated Gemini key, check model discovery, the first streamed words, Stop and a full reply. Remove the test key after use. Never put a personal key, access token, private backup or browser profile in a test fixture.
+
+The active app data uses browser storage scoped to the origin. Subdirectories on one origin have separate worker caches but share the dashboard save. Use different origins or browser profiles for independent dashboards.

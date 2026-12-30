@@ -1,0 +1,269 @@
+// Grid coordinates, not screen pixels, are the source of truth. Each page can
+// have independent arrangements at three widths. Changing window size alone
+// must never rewrite one of them.
+export const slices=['phone','tablet','desktop'];
+export const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+export const round=n=>Math.round(n*1000)/1000;
+export const columnCount={phone:12,tablet:30,desktop:60};
+export const hit=(a,b)=>a.x+.001<b.x+b.w && b.x+.001<a.x+a.w && a.y+.001<b.y+b.h && b.y+.001<a.y+a.h;
+
+// Some mobile browsers temporarily report the old overflowing canvas as
+// innerWidth on rotation. Match CSS breakpoints while retaining desktop gutters.
+export function gridWidth() {
+  const width=window.innerWidth;
+  if (matchMedia('(min-width:'+(width-1)+'px)').matches) return width;
+  const client=document.documentElement.clientWidth;
+  // Desktop WebKit subtracts its scrollbar from media queries. A gutter
+  // appearing in Edit must not move the grid or change its breakpoint.
+  return width-client<=32 && window.visualViewport?.scale===1?width:client;
+}
+export function gridFor(width,view={}) {
+  const slice=width<600?'phone':width<1060?'tablet':'desktop';
+  const cols=columnCount[slice];
+  const edge=slice==='phone'?14:Math.round(clamp(width*.017,16,46));
+  const gap=clamp(Number.isFinite(view.gap)?view.gap:Math.round(width*.009),6,slice==='phone'?16:28);
+  const dx=(width-edge*2+gap)/cols;
+  const dy=clamp(Math.round(dx),24,34);
+  return {width,cols,edge,gap,dx,dy,slice};
+}
+export function pixels(box,{dx,dy,gap,edge}) {
+  const left=Math.round(box.x*dx),top=Math.round(box.y*dy);
+  return {x:left+edge,y:top+edge,w:Math.round((box.x+box.w)*dx)-left-gap,h:Math.round((box.y+box.h)*dy)-top-gap};
+}
+function units(px,pitch,gap) { return Math.ceil((px+gap)/pitch-.001); }
+export function minimum(type,{cols,dx,dy,gap}) {
+  const [w,h]=({countdown:[228,211],alarm:[228,208],timer:[216,192],calculator:[227,294],
+    search:[138,47],time:[124,60],date:[115,57],weather:[100,59],app:[65,60],
+    analog:[82,82],text:[72,50],image:[78,72]})[type]||[84,76];
+  const width=Math.min(cols,Math.max(1,(w+gap)/dx));
+  return {w:Math.ceil(width*100)/100,h:Math.ceil((h+gap)/dy*100)/100};
+}
+const ideal={
+  app:[164,123],search:[690,60],time:[480,118],date:[360,74],analog:[228,228],
+  notes:[384,239],todo:[384,239],calendar:[430,372],ai:[454,408],text:[354,134],
+  timer:[290,235],countdown:[290,240],calculator:[288,363],image:[361,253],
+  weather:[346,216],alarm:[290,249],counter:[230,164],world:[280,147],progress:[315,174],
+  'page-previous':[110,80],'page-next':[110,80],'page-link':[200,95],'ai-launcher':[92,88],'calendar-launcher':[92,88],
+  'plex-recent':[454,337],'plex-streams':[448,320],'overseerr-requests':[446,378],'fileflows-queue':[427,290],
+  'top-processes':[520,350],storage:[436,302],agenda:[372,316],focus:[320,278],countdate:[293,159],
+  links:[377,278],habit:[372,236],converter:[346,286]
+};
+export function sizeFor(type,g) {
+  const [w,h]=ideal[type]||[300,186];
+  const cols=Math.min(g.cols,units(w,g.dx,g.gap));
+  return {w:g.slice==='phone' && w>215?g.cols:cols,h:units(h,g.dy,g.gap)};
+}
+export function constrain(box,g,type) {
+  const min=minimum(type,g);
+  const w=round(clamp(Number(box.w)||1,min.w,g.cols));
+  const h=round(clamp(Number(box.h)||1,min.h,1000));
+  return {...box,x:round(clamp(Number(box.x)||0,0,g.cols-w)),y:round(clamp(Number(box.y)||0,0,1000000)),w,h};
+}
+
+// Scan only the edges of occupied rectangles. Placement works on very tall
+// pages without walking the empty pixels between widely separated cards.
+export function vacant(input,map,cols,fromTop=false) {
+  const others=Object.values(map);
+  const free=target=>!others.some(o=>hit(target,o));
+  if (!fromTop && free(input)) return input;
+  const ys=new Set([fromTop?0:input.y]);
+  for (const box of others) if (fromTop||box.y+box.h>=input.y) ys.add(round(box.y+box.h));
+  for (const y of [...ys].sort((a,b)=>a-b)) {
+    const row=others.filter(o=>o.y+.001<y+input.h && o.y+o.h>y+.001).sort((a,b)=>a.x-b.x);
+    let x=0;
+    for (const other of row) {
+      if (x+input.w<=other.x+.001) break;
+      x=Math.max(x,other.x+other.w);
+    }
+    if (x+input.w<=cols+.001) return {...input,x:round(x),y};
+  }
+  return {...input,x:0,y:Math.max(0,...others.map(o=>o.y+o.h))};
+}
+
+// Preserve the user's destination. Swap equally sized cards or move only the
+// displaced cards down. Locked tiles have priority, even during group drags.
+export function displace(base,changes,policy='push') {
+  const fixed=new Set(Object.keys(changes));
+  const entries=Object.entries(base);
+  if ([...fixed].some(id=>base[id]?.locked)) return null;
+  const next={...base,...changes};
+  if (policy==='layer') return next;
+  if (fixed.size===1 && policy==='swap') {
+    const [id]=fixed;
+    const target=changes[id], old=base[id];
+    const matches=entries.filter(([key,box])=>key!==id && hit(box,target));
+    if (matches.length===1 && old) {
+      const [key,tile]=matches[0];
+      const dest={...tile,x:old.x,y:old.y};
+      if (!tile.locked && dest.w<=old.w && dest.h<=old.h &&
+          !hit(dest,target) && !entries.some(([k,b])=>k!==id && k!==key && hit(b,dest))) {
+        next[key]=dest;
+        return next;
+      }
+    }
+  }
+  const placed={...changes};
+  for (const [id,box] of entries) {
+    if (!box.locked) continue;
+    if (Object.values(changes).some(item=>hit(item,box))) return null;
+    placed[id]=box;
+  }
+  const ordered=entries.filter(([id,b])=>!fixed.has(id)&&!b.locked).sort((a,b)=>a[1].y-b[1].y||a[1].x-b[1].x);
+  for (const [id,original] of ordered) {
+    let box=original;
+    for (;;) {
+      let y=box.y;
+      for (const other of Object.values(placed)) if (hit(box,other)) y=Math.max(y,other.y+other.h);
+      if (y===box.y) break;
+      box={...box,y:round(y)};
+    }
+    placed[id]=next[id]=box;
+  }
+  return next;
+}
+
+// Shared by the inline, first-visit links and the full editor. It is
+// important that a link under the pointer never moves during startup.
+export function launcherRows(g,columns=5,focus=true) {
+  const {cols,dx,dy,gap,slice}=g;
+  const phone=slice==='phone';
+  const timeHeight=units(!phone && dx>=28?107:100,dy,gap);
+  const searchHeight=focus && !phone ? Math.ceil((51+gap)/dy*4)/4 : units(51,dy,gap);
+  const limit=phone?3:clamp(columns,2,10);
+  const count=Math.min(limit,Math.max(1,Math.floor(cols/units(phone?89:98,dx,gap))));
+  // Half-column widths keep five shortcuts close to 184×140 on a
+  // 1920px start page. Large monitors shouldn't round up a whole row.
+  const desired=g.width>1680?184:174;
+  const w=phone || !focus?cols/count:Math.min(Math.floor(cols/count),Math.max(1,Math.round((desired+gap)/dx*2)/2));
+  const height=clamp((w*dx-gap)*.73,83,143);
+  const h=focus&&!phone?Math.ceil((height+gap)/dy*2)/2:units(height,dy,gap);
+  const start=focus?(cols-w*count)/2:0;
+  return {timeHeight,searchHeight,offset:phone ? .5 : .75,count,start,w,h};
+}
+
+// Starter compositions are generated once per width class until a card is
+// moved. Every item, including the clock and search, becomes an ordinary tile.
+export function starter(items,g,preset='focus',columns=5) {
+  const boxes=Object.create(null), remaining=new Map(items.map(item=>[item.id,item]));
+  const {cols,dx,dy,gap,slice}=g;
+  const phone=slice==='phone',tablet=slice==='tablet';
+  const hFor=v=>units(v,dy,gap);
+  const wFor=v=>Math.min(cols,units(v,dx,gap));
+  const take=type=>items.find(item=>item.type===type && remaining.has(item.id));
+  function place(item,x,y,w,h) {
+    if (!item) return;
+    const box=constrain({x,y,w,h},g,item.type);
+    boxes[item.id]=box;
+    remaining.delete(item.id);
+    return box.y+box.h;
+  }
+  if (preset==='server' || preset==='plan') {
+    let y=0;
+    const line=(names,height,widths)=>{
+      const entries=names.map(take).filter(Boolean);
+      if (!entries.length) return;
+      const h=hFor(height);
+      let x=0;
+      for (const [i,item] of entries.entries()) {
+        const w=widths && entries.length===widths.length?widths[i]:cols/entries.length;
+        place(item,x,y,w,h);x+=w;
+      }
+      y+=h;
+    };
+    if (preset==='plan') {
+      if (phone) {
+        line(['calendar'],378);line(['todo'],245);line(['notes'],245);line(['agenda'],280);
+      } else if (tablet) {
+        line(['calendar'],370);line(['todo','notes'],255);line(['agenda'],235);
+      } else {
+        const h=hFor(246);
+        place(take('calendar'),0,0,31,h*2);
+        place(take('todo'),31,0,29,h);
+        place(take('notes'),31,h,29,h);
+        y=h*2;
+        line(['agenda'],245);
+      }
+    } else if (phone) {
+      line(['cpu','ram'],155);line(['gpu','uptime'],155);line(['network'],172);
+      line(['cpu-temp','power'],140);line(['storage'],345);line(['top-processes'],315);
+      for (const type of ['plex-recent','plex-streams','overseerr-requests','fileflows-queue']) line([type],320);
+    } else if (tablet || g.width<1280) {
+      line(['cpu','ram','gpu'],155);
+      line(['network','uptime'],164);
+      line(['cpu-temp','power'],144);
+      line(['storage','top-processes'],332);
+      line(['plex-recent','plex-streams'],300);
+      line(['overseerr-requests','fileflows-queue'],303);
+    } else {
+      line(['cpu','ram','gpu','network','uptime'],155,[11,11,11,15,12]);
+      const h=hFor(138);
+      place(take('storage'),0,y,19,2*h);
+      place(take('top-processes'),19,y,29,2*h);
+      place(take('cpu-temp'),48,y,12,h);
+      place(take('power'),48,y+h,12,h);
+      y+=h*2;
+      line(['plex-recent','plex-streams','overseerr-requests','fileflows-queue'],258,[16,13,17,14]);
+    }
+  } else if (preset!=='blank' && preset!=='pack') {
+    const focus=preset==='focus';
+    const {timeHeight,searchHeight,offset,count,start,w,h}=launcherRows(g,columns,focus);
+    const time=take('time'),search=take('search'),weather=take('weather');
+    let y=0;
+    if (time) {
+      const w=phone?cols:Math.min(Math.floor(cols*.56),wFor(575));
+      const x=focus?(cols-w)/2:0;
+      y=place(time,x,y,w,timeHeight);
+    }
+    if (weather && !phone) {
+      const w=Math.min(Math.floor(cols*.22),wFor(202));
+      y=Math.max(y,place(weather,cols-w,0,w,hFor(60)));
+    }
+    if (search) {
+      const w=phone?cols:focus?Math.round(cols*(tablet ? .86 : .63)):Math.round(cols*.6);
+      y=place(search,focus?(cols-w)/2:0,y,w,searchHeight);
+    }
+    const apps=items.filter(item=>item.type==='app');
+    if (apps.length) {
+      if (y) y+=offset;
+      apps.forEach((item,i)=>place(item,start+(i%count)*w,y+Math.floor(i/count)*h,w,h));
+      y=round(y+h*Math.ceil(apps.length/count));
+    }
+    const ordinary=[phone?weather:null,take('todo'),take('notes')].filter(Boolean);
+    if (ordinary.length) {
+      if (y) y+=phone ? .5 : 1;
+      const across=phone?1:ordinary.length;
+      const w=phone?cols:Math.min(cols/across,wFor(focus?432:550));
+      const start=focus?(cols-across*w)/2:0;
+      ordinary.forEach((item,i)=>{
+        const h=hFor(item.type==='weather'?174:215);
+        place(item,start+(i%across)*w,y,w,h);
+        if (phone) y+=h;
+      });
+    }
+  }
+  let bottom=Object.values(boxes).reduce((max,b)=>Math.max(max,b.y+b.h),0);
+  for (const item of remaining.values()) {
+    const size=sizeFor(item.type,g);
+    const target=constrain({x:0,y:bottom,...size},g,item.type);
+    boxes[item.id]=vacant(target,boxes,g.cols,preset==='pack'||preset==='blank');
+    if (preset!=='pack' && preset!=='blank') bottom=boxes[item.id].y;
+  }
+  return boxes;
+}
+
+export function arrange(items,g,view) {
+  const map=view[g.slice];
+  if (!map) return starter(items,g,view.preset,view.columns||5);
+  const output=Object.create(null);
+  const ordered=[...items].sort((a,b)=>Number(!!map[b.id]?.locked)-Number(!!map[a.id]?.locked));
+  for (const {id,type} of ordered) {
+    if (!map[id]) continue;
+    const box=constrain(map[id],g,type);
+    output[id]=view.policy==='layer'?box:vacant(box,output,g.cols);
+  }
+  for (const {id,type} of items) {
+    if (output[id]) continue;
+    output[id]=vacant(constrain({x:0,y:0,...sizeFor(type,g)},g,type),output,g.cols,true);
+  }
+  return output;
+}

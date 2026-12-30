@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp' };
 
 (async () => {
   let requests = [];
@@ -57,11 +57,12 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     });
     const measure = async label => {
       await page.waitForFunction(() => window.dashboardReady > 0);
-      await page.waitForTimeout(150);
+      await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0,
+        null, {timeout:2500}).catch(() => {});
       const result = await page.evaluate(() => ({
         readyMs: Math.round(window.dashboardReady),
         interactiveMs: Math.round(performance.getEntriesByName('dashboard-interactive')[0]?.startTime || 0),
-        firstPaintMs: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime || 0),
+        firstPaintMs: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime) || null,
         widgets: document.querySelectorAll('.one-button-widget').length,
       }));
       console.log(JSON.stringify({ label, cpuSlowdown, ...result, shellNetworkRequests: requests.filter(url => /^(\/|\/index.html|\/script[^/]*\.js.*|\/style[^/]*\.css.*)$/.test(url)) }));
@@ -81,10 +82,14 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
       'Optional Settings, widget editor and AI modules do not load during startup');
     assert.deepEqual(requests.filter(url => url === '/' || /\/(script|style)\./.test(url)), [], 'Cached shell does not wait for the server');
     assert.equal(await page.locator('.background-preview[src]').count(), 0, 'Wallpaper previews stay unloaded until Settings opens');
+    assert.deepEqual(await page.locator('#settings-panel,#widget-settings-modal,#widget-picker-modal')
+      .evaluateAll(elements => elements.map(el => getComputedStyle(el).display)), ['none','none','none'],
+      'Closed panels stay out of layout');
     await page.locator('#settings-icon').click();
     await assert.doesNotReject(() => page.locator('#settings-panel.open').waitFor());
     await page.waitForFunction(() => document.querySelector('.background-preview[src]'));
-    assert.match(await page.locator('.background-preview').first().getAttribute('src'), /w=360/);
+    assert.equal(await page.locator('.background-preview').first().getAttribute('src'), './assets/alpine.webp');
+    assert.match(await page.locator('.background-preview[src^="https"]').first().getAttribute('src'), /w=360/);
     await page.locator('#design-name-input').fill('Performance layout');
     await page.locator('#design-save-btn').click();
     await page.waitForFunction(() => document.querySelector('#designs-list')?.textContent.includes('Performance layout'));
@@ -129,6 +134,30 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     await page.locator('#settings-icon').click();
     await page.locator('#settings-panel.open').waitFor();
     await page.keyboard.press('Escape');
+    const offlinePage = await context.newPage();
+    offlinePage.setDefaultTimeout(8000);
+    for (const route of ['privacy/','terms/']) {
+      await offlinePage.goto(origin+'/'+route);
+      assert.ok(await offlinePage.locator('main h1').isVisible());
+      assert.equal(await offlinePage.evaluate(()=>getComputedStyle(document.body).fontFamily.includes('DM Sans')),true);
+    }
+    await offlinePage.goto(origin+'/?view=apps');
+    await offlinePage.locator('#app-filter').waitFor();
+    await offlinePage.goto(origin+'/?view=widgets');
+    await offlinePage.locator('.one-button-notes-editor').waitFor();
+    assert.equal(await offlinePage.locator('#main-search').isVisible(),false);
+    const installable = await offlinePage.evaluate(async()=>{
+      const manifest = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const icons = await Promise.all(manifest.icons.map(async icon=>{
+        const img = new Image();
+        img.src=icon.src;
+        await img.decode();
+        return img.width+'x'+img.height === icon.sizes;
+      }));
+      return icons.every(Boolean);
+    });
+    assert.ok(installable,'Manifest and install icons load offline');
+    await offlinePage.close();
     // Cache a response in real IndexedDB, then prove it survives a page reload.
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
@@ -151,6 +180,13 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     await page.waitForFunction(() => [...document.querySelectorAll('.weather-temp')].some(el => el.textContent.includes('19')));
     assert.ok((await page.locator('[data-id="widget-weather"]').innerText()).includes('Saved weather'));
     assert.equal(await page.locator('#fatal-error-overlay').count(), 0);
+    // A failed send is intentionally a draft. Check recovery after two offline
+    // reloads, then finish it before testing an idle, automatic update.
+    const draft = page.locator('.one-button-ai-input');
+    await page.waitForFunction(() => document.querySelector('.one-button-ai-input')?.value === 'Performance test');
+    assert.equal(await draft.inputValue(),'Performance test');
+    await draft.fill('');
+    await draft.blur();
     await page.waitForLoadState('load');
     await page.waitForTimeout(1000);
     await context.setOffline(false);
@@ -163,13 +199,19 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     const updatedNavigations = navigations;
     await page.waitForTimeout(500);
     assert.equal(navigations, updatedNavigations, 'Update reload settles');
+    await page.locator('#main-search').fill('unfinished search');
     upgrade = 60;
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await page.locator('#update-ready button').waitFor();
+    assert.equal(await page.locator('#main-search').inputValue(),'unfinished search');
+    assert.equal(navigations,updatedNavigations,'A live draft prevents an update reload');
+    await page.locator('#update-ready button').click();
     await page.waitForFunction(() => document.querySelector('script[src*="v=60"]') && window.dashboardReady > 0);
     assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
     await page.locator('#settings-icon').click();
     await page.locator('#settings-panel.open').waitFor();
     await page.locator('#import-settings-input').setInputFiles(path.join(__dirname, 'fixtures/custom-dashboard.json'));
+    await page.locator('#restore-backup .primary').click();
     await page.locator('[data-id="widget-text-audit"]').waitFor();
     assert.equal(await page.locator('.one-button-widget .searchbox').count(), 0, 'Imported removed search stays removed');
     assert.ok((await page.locator('[data-id="widget-text-audit"]').innerText()).includes('Restored dashboard'));

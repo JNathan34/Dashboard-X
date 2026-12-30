@@ -1,60 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
-  <title>Privacy Policy - Jacob Dashboard</title>
-  <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Privacy policy for Jacob Dashboard.">
-
-  <link rel="shortcut icon" href="../fav.png"/>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../style.css"/>
-
-  <style>
-    .legal-wrap { width: min(900px, 92vw); margin: 40px auto; padding: 0 1rem; }
-    .legal-back { display: inline-block; margin-bottom: 18px; opacity: 0.85; text-decoration: underline; }
-    .legal-card h1 { margin-bottom: 12px; font-size: clamp(1.6rem, 5vw, 2.2rem); }
-    .legal-card h2 { margin: 22px 0 10px; font-size: 1.2rem; }
-    .legal-card p { opacity: 0.9; line-height: 1.7; margin: 10px 0; }
-    .legal-card ul { margin: 10px 0 0 18px; opacity: 0.9; line-height: 1.7; }
-    .legal-card code { background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 6px; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a101e">
+  <title>Privacy Policy · Dashboard X</title>
+  <link rel="icon" href="../assets/dashboard.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/legal.css">
 </head>
-
 <body>
-  <div class="legal-wrap">
-    <a class="legal-back" href="../">Back to Dashboard</a>
+  <header>
+    <a href="../"><img src="../assets/dashboard.svg" width="32" height="32" alt="">Dashboard X</a>
+    <a href="../">Back to dashboard</a>
+  </header>
+  <main>
+    <h1>Privacy Policy</h1>
+    <small>Updated 30 December 2026</small>
+    <p>Dashboard X works without a Google account. You choose which connected features to use.</p>
 
-    <main class="widget legal-card">
-      <h1>Privacy Policy</h1>
-      <p><strong>Last updated:</strong> February 20, 2026</p>
+    <h2>What stays in this browser</h2>
+    <p>This browser saves your settings, shortcuts, pages, saved layouts, wallpapers, notes, tasks, local events, timer state, saved designs and chat history. It caches interface files for offline use and a small set of shortcut positions to speed up new tabs. Unsent chat text can survive a reload in this tab. Other people who use this browser profile may be able to see that information.</p>
+    <p>If you enter a Gemini API key, the dashboard stores it in this browser. If you sign in with Google, it stores a profile and a short-lived access token. Dashboard backups and Drive uploads exclude the key, access token and selected weather location.</p>
 
-      <p>
-        Jacob Dashboard is a personal dashboard that runs in your browser. Your settings are stored locally in your
-        browser by default. If you choose to connect Google, Jacob Dashboard can sync your settings to a file it creates
-        in your Google Drive <code>appDataFolder</code>.
-      </p>
+    <h2>What leaves the device</h2>
+    <ul>
+      <li><strong>Search.</strong> Submitting a search sends it to the selected engine. If you turn on web suggestions, Google receives text as you type. Local shortcut matching works without that option.</li>
+      <li><strong>Images and shortcuts.</strong> Opening links contacts the destination. Online wallpaper previews and images load from their providers, including Unsplash. Website icons can send the shortcut’s site address to Google’s favicon service. The three built-in looks and default app artwork are served with Dashboard X.</li>
+      <li><strong>Weather.</strong> A city search sends your search to Open-Meteo. Forecasts use the selected city’s coordinates or your device location if you allow it. The browser can reuse a saved forecast for up to 24 hours.</li>
+      <li><strong>Google.</strong> Choosing Sign in or Reconnect loads Google’s sign-in tools. Google may share your name, email address and profile image. Calendar access is read-only. You can review the permissions granted in the account panel. Events you create here stay on your dashboard. Upload writes a backup file to the app’s private folder in your Google Drive. Sync downloads that file.</li>
+      <li><strong>Gemini.</strong> Checking models sends your key to Google. Sending a message sends your key, prompt, recent conversation and any attached picture to Google. The dashboard prepares a JPEG in memory and leaves that attachment out of the saved conversation. Replies can describe the picture. Review the conversation before exporting it.</li>
+      <li><strong>Private server.</strong> Opening Server settings can check this site for a connection. When you choose Unlock, the site sends the admin code over HTTPS to its configured server. A connected site may relay requests to that server. Unlocking sets a secure session cookie on this site. The dashboard does not save the code in browser storage or backups.</li>
+    </ul>
+    <h2>Private widgets</h2>
+    <p>Anyone using an unlocked browser profile can see server activity, container names, media titles, playback status and request details. Depending on server settings they may also be able to approve or decline requests. The server contacts your configured services and can retrieve posters from TMDB. Live results and posters are excluded from the offline cache.</p>
+    <p>A standard session lasts up to 12 hours. Remembering this device allows up to 30 days. A server restart ends sessions. Use Lock on each connected site before sharing your device. If the server is offline, reconnect to finish signing out.</p>
+    <h2>Backups and shared designs</h2>
+    <p>Backups contain personal data, including notes, tasks, events and conversations. Keep downloaded JSON files somewhere private. Saved layouts can include page names, shortcut names, addresses and groups. Design exports can also include custom icons and wallpapers. They omit notes, tasks, events, conversations, text card contents and photo albums. Review exported files before sharing them.</p>
+    <p>We do not sell your data.</p>
 
-      <h2>Data We Store</h2>
-      <ul>
-        <li><strong>Local storage:</strong> dashboard settings, apps/sites, and optional chat history (stored in your browser).</li>
-        <li><strong>Google Drive (optional):</strong> a JSON file containing your dashboard settings and related data, stored in <code>appDataFolder</code>.</li>
-      </ul>
-
-      <h2>Google APIs</h2>
-      <p>
-        If you connect Google, the dashboard uses an OAuth access token in your browser to call Google APIs (Drive for
-        syncing settings and Calendar for read-only events if enabled). Tokens are short-lived and may require you to
-        sign in again.
-      </p>
-
-      <h2>Sharing</h2>
-      <p>We do not sell your data. Data is not shared with third parties except as required to use the Google APIs you enable.</p>
-
-      <h2>Contact</h2>
-      <p>If you have questions, contact the dashboard owner.</p>
-    </main>
-  </div>
+    <h2>Your controls</h2>
+    <p>Use Account &amp; backup to export your data or sign out. You can remove a saved Gemini key in AI settings. Clearing this site’s data removes browser storage and offline files. It leaves downloaded backups and files already uploaded to Drive in place.</p>
+    <p>For questions, contact the dashboard owner.</p>
+  </main>
+  <footer>
+    <span>Dashboard X by Jacob Nathan</span>
+    <a href="../privacy/">Privacy</a>
+    <a href="../terms/">Terms</a>
+    <a href="../assets/third-party.txt">Licences</a>
+  </footer>
 </body>
 </html>
-

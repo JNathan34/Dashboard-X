@@ -1,0 +1,182 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {brotliDecompressSync,gunzipSync}=require('node:zlib');
+const {fixture}=require('./server-fixture.cjs');
+const {readSite}=require('../scripts/site.cjs');
+
+async function setup(t,options) {
+  const env=await fixture(options);
+  t.after(()=>env.close());
+  return env;
+}
+const writeHeaders=origin=>({origin,'x-dashboard-action':'1','content-type':'application/json'});
+const asJSON=result=>JSON.parse(result.body.toString());
+
+test('the server snapshot only serves package files, compresses and limits cache lifetimes',async t=>{
+  const {call,config}=await setup(t);
+  const files=readSite();
+  const home=await call('/');
+  assert.equal(home.status,200);
+  assert.match(home.headers['cache-control'],/no-cache/);
+  assert.equal(home.headers['x-frame-options'],'DENY');
+  const html=home.body.toString();
+  assert.ok(html.includes('name="dashboard-server" content="'+config.origin+'"'));
+  assert.ok(html.includes('name="google-client" content="'+config.googleClientId+'"'));
+  assert.ok(html.includes('name="dashboard-drive-file" content="'+config.driveFile+'"'));
+  assert.ok(!html.includes(config.verifier.digest));
+  for (const path of ['/private.json','/server.mjs','/server/private.json','/script.js','/missing.js','/chunks/nothing.js']) {
+    assert.equal((await call(path)).status,404);
+  }
+  assert.equal((await call('/healthz')).status,200);
+  const script='/'+html.match(/src="(script\.min\.js\?v=[^"]+)"/)[1];
+  for (const format of ['br','gzip']) {
+    const result=await call(script,{headers:{'accept-encoding':format}});
+    assert.ok(result.body.length<files['script.min.js'].length);
+    assert.equal(result.headers['content-encoding'],format);
+    assert.match(result.headers['cache-control'],/immutable/);
+    assert.ok((format==='br'?brotliDecompressSync:gunzipSync)(result.body).equals(files['script.min.js']));
+    assert.equal((await call(script,{headers:{'if-none-match':result.headers.etag}})).status,304);
+  }
+  assert.equal((await call('/sw.js',{headers:{'accept-encoding':'br;q=0, gzip;q=0.0'}})).headers['content-encoding'],undefined);
+  assert.equal((await call(script,{method:'HEAD'})).body.length,0);
+  assert.equal((await call(script.split('?')[0])).headers['cache-control'],'no-cache');
+  assert.equal((await call('/sw.js')).headers['cache-control'],'no-cache');
+});
+
+test('server sessions protect charts, posters, requests and private actions throughout login and logout',async t=>{
+  const {call,origin,code,requests}=await setup(t);
+  const headers=writeHeaders(origin);
+  const session=(data,extra={})=>call('/api/session',{method:'POST',headers:{...headers,...extra},body:JSON.stringify(data)});
+  assert.deepEqual(asJSON(await call('/api/session')),{service:'dashboard',unlocked:false});
+  for (const path of ['/api/dashboard','/api/media/recent','/api/media/queue','/api/media/streams','/api/media/requests','/api/plex-art','/api/tmdb-art']) {
+    const denied=await call(path);
+    assert.equal(denied.status,401);
+    assert.match(denied.headers['cache-control'],/no-store/);
+    assert.equal(denied.headers['access-control-allow-origin'],undefined);
+  }
+  assert.equal((await session({code},{origin:'https://other.example.test'})).status,403);
+  assert.equal((await call('/api/session',{headers:{'x-forwarded-proto':'http'}})).status,403);
+  assert.equal((await session({code},{'content-type':'text/plain'})).status,403);
+  assert.equal((await session({code:''})).status,401);
+  const login=await session({code,remember:true});
+  assert.equal(login.status,200);
+  const cookie=login.headers['set-cookie'][0];
+  assert.match(cookie,/^__Host-dashboard=[a-f0-9]{64}; Secure; HttpOnly; Path=\/; SameSite=Strict; Max-Age=2592000$/);
+  headers.cookie=cookie.split(';')[0];
+  assert.ok(asJSON(await call('/api/session',{headers})).unlocked);
+  for (const path of ['/api/dashboard','/api/media/recent','/api/plex-art?path=saved','/api/media/queue']) {
+    const response=await call(path,{headers});
+    assert.equal(response.status,200);
+    assert.match(response.headers['cache-control'],/no-store/);
+    assert.equal(response.headers['cross-origin-resource-policy'],'same-origin');
+  }
+  const action={headers,method:'POST',body:'{}'};
+  assert.equal((await call('/api/media-request/2/approve',action)).status,200);
+  assert.deepEqual(requests,[['2','approve']]);
+  assert.equal((await call('/api/session/logout',action)).status,200);
+  assert.equal((await call('/api/dashboard',{headers})).status,401);
+  assert.equal((await call('/api/media-request/2/decline',action)).status,401);
+  assert.equal(requests.length,1);
+});
+test('attempt limits and session expiry work without a client clock',async t=>{
+  const {call,origin,code}=await setup(t);
+  const headers=writeHeaders(origin);
+  const post=value=>call('/api/session',{method:'POST',headers,body:JSON.stringify({code:value})});
+  const clock=Date.now();
+  t.mock.method(Date,'now',()=>clock);
+  for(let i=0;i<6;i++) assert.equal((await post(null)).status,401);
+  const wait=await post(code);
+  assert.equal(wait.status,429);
+  assert.equal(wait.headers['retry-after'],'60');
+  Date.now.mock.mockImplementation(()=>clock+61000);
+  const success=await post(code);
+  assert.equal(success.status,200);
+  assert.doesNotMatch(success.headers['set-cookie'][0],/Max-Age/);
+  headers.cookie=success.headers['set-cookie'][0].split(';')[0];
+  Date.now.mock.mockImplementation(()=>clock+13*3600000);
+  assert.equal((await call('/api/dashboard',{headers})).status,401);
+});
+
+test('Pages forwards only a same-origin widget request and never forwards other credentials',async t=>{
+  const {edge,origin,code,upstreamHeaders}=await setup(t,{pages:true});
+  const headers={...writeHeaders(origin),authorization:'local-test',cookie:'other=unrelated'};
+  const post=()=>new Request(origin+'/api/session',{headers,method:'POST',body:JSON.stringify({code})});
+  assert.equal((await edge(post(),{})).status,404);
+  assert.equal((await edge(new Request('https://other.example.test/api/dashboard'))).status,404);
+  assert.equal((await edge(new Request(origin+'/healthz'))).status,404);
+  assert.equal((await edge(new Request(origin+'/api/media/requests',{headers:{'sec-fetch-site':'cross-site'}}))).status,403);
+  assert.equal(upstreamHeaders.length,0);
+  const result=await edge(post());
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('set-cookie'),/HttpOnly/);
+  assert.deepEqual(upstreamHeaders[0],['accept','content-type','origin','x-dashboard-action']);
+  headers.cookie=result.headers.get('set-cookie').split(';')[0]+'; extra=other';
+  const data=await edge(new Request(origin+'/api/dashboard',{headers}));
+  assert.equal(data.status,200);
+  assert.match(data.headers.get('cache-control'),/private, no-store/);
+  assert.ok((await data.json()).history.length);
+  assert.deepEqual(upstreamHeaders[1],['accept','cookie']);
+});
+test('host metrics report actual counter deltas and omit missing samples',async()=>{
+  const {cpuTicks,cpuBusy,memory}=await import('../server/metrics.mjs');
+  const before=cpuTicks('cpu 100 0 20 5000 10 0 0 0 0 0\ncpu0 3 0 4 5');
+  const after=cpuTicks('cpu 120 0 30 5050 30 0 0 0 0 0');
+  assert.equal(cpuBusy(before,after),30);
+  assert.equal(cpuBusy(null,after),null);
+  assert.equal(cpuBusy(after,before),null);
+  assert.equal(memory(''),null);
+  assert.deepEqual(memory('MemTotal: 8388608 kB\nMemAvailable: 2097152 kB'),{percent:75,usedGb:6,totalGb:8});
+});
+
+test('first-run setup creates a private config once and verifies the issued code',async t=>{
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const {spawnSync}=require('node:child_process');
+  const privateDir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dx-config-'));
+  t.after(()=>fs.rmSync(privateDir,{recursive:true,force:true}));
+  const configFile=path.join(privateDir,'private.json');
+  const origin='https://start.example.test';
+  function generate(url) {
+    return spawnSync(process.execPath,[path.resolve(__dirname,'../server/server.mjs'),'init',url],{
+      windowsHide:true,encoding:'utf8',env:{...process.env,DASHBOARD_CONFIG:configFile}
+    });
+  }
+  for (const url of ['http://start.example.test',origin+'/path','https://name@start.example.test']) {
+    assert.notEqual(generate(url).status,0);
+    assert.ok(!fs.existsSync(configFile));
+  }
+  const result=generate(origin);
+  assert.equal(result.status,0);
+  const code=result.stdout.trim().split('\n').at(-1);
+  assert.ok(/^[\w-]{32}$/.test(code));
+  const raw=fs.readFileSync(configFile,'utf8');
+  assert.ok(!raw.includes(code));
+  const config=JSON.parse(raw);
+  assert.equal(config.origin,origin);
+  assert.equal(config.manageRequests,false);
+  assert.equal(config.verifier.algorithm,'scrypt');
+  const {createGate}=await import('../server/session.mjs');
+  const gate=createGate(config);
+  const req=require('node:stream').Readable.from([JSON.stringify({code})]);
+  Object.assign(req,{headers:{host:new URL(origin).host,...writeHeaders(origin)},method:'POST',socket:{encrypted:true}});
+  let status;
+  await gate.authorize(req,{writeHead(value){status=value;},end(){}},'/api/session');
+  assert.equal(status,200);
+  const again=generate(origin);
+  assert.notEqual(again.status,0);
+  assert.equal(again.stdout,'');
+  assert.equal(fs.readFileSync(configFile,'utf8'),raw);
+});
+
+test('an upgraded dashboard keeps its existing admin code and issues a fresh server-side session',async t=>{
+  const {call,origin,config,code}=await setup(t,{legacy:true});
+  assert.ok(!(await call('/')).body.includes(config.verifier.digest));
+  assert.equal((await call('/api/session')).status,200);
+  const headers=writeHeaders(origin);
+  const response=await call('/api/session',{method:'POST',headers,body:JSON.stringify({code:'  '+code+'  '})});
+  assert.equal(response.status,200);
+  const cookie=response.headers['set-cookie'][0].split(';')[0];
+  assert.equal((await call('/api/dashboard',{headers:{cookie}})).status,200);
+  await call('/api/session/logout',{method:'POST',headers:{...headers,cookie},body:'{}'});
+  assert.equal((await call('/api/dashboard',{headers:{cookie}})).status,401);
+});

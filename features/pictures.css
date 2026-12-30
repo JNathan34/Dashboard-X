@@ -1,0 +1,53 @@
+/* Keep the photograph unobstructed until the user interacts with the card. */
+body.one-button-mode #apps .one-button-image-widget {padding:0;isolation:isolate}
+body.one-button-mode #apps .one-button-image-frame {border:0;border-radius:inherit}
+body.one-button-mode #apps .one-button-image-frame [hidden],
+#widget-settings-body :is(.picture-library,.icon-preview,[data-image-carousel],[data-setting=customIcon])[hidden],
+#widget-settings-body .picture-library [hidden] {display:none!important}
+body.one-button-mode #apps .one-button-image-widget.fullscreen {background:#090d15fa!important}
+body.one-button-mode #apps .one-button-image-widget.fullscreen img {object-fit:contain!important;opacity:1!important}
+.picture-expand,.picture-controls {
+  display:flex;align-items:center;justify-content:center;position:absolute;border:1px solid #ffffff38;
+  border-radius:30px;background:#090f20c9;color:white;backdrop-filter:blur(14px);transition:opacity .18s;
+}
+.picture-expand {right:10px;top:10px}
+.picture-controls {bottom:10px;left:50%;transform:translateX(-50%);max-width:95%}
+.picture-expand,.picture-controls button {
+  width:38px;height:38px;display:inline-flex;justify-content:center;align-items:center;
+  font-size:1.25rem;color:white;cursor:pointer;border-radius:50%
+}
+.picture-controls button {border:none;background:none}
+.picture-count {font-size:.9rem;min-width:48px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.picture-controls button:hover,.picture-expand:hover {background:#1a2940}
+@media (hover:hover) {
+  .one-button-image-widget:not(:hover,:focus-within,.fullscreen) :is(.picture-controls,.picture-expand) {opacity:0}
+}
+body.one-button-edit .one-button-image-widget :is(.picture-controls,.picture-expand) {display:none}
+.picture-library {grid-column:1/-1;min-width:0}
+.picture-library :is(.library-heading,.picture-link,.picture-feedback),.icon-preview {
+  display:flex;justify-content:space-between;align-items:center;gap:10px
+}
+.picture-library .picture-link input {flex:1;min-width:0}
+.picture-library .settings-btn {flex:none;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+.picture-feedback {font-size:.9rem;color:#d0e4ff}
+.picture-feedback button {border:0;background:none;text-decoration:underline;color:white;font:inherit;cursor:pointer}
+.picture-feedback:has(span:empty) {display:none}
+.picture-list {display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));max-height:220px;overflow:auto;padding:4px}
+.picture-thumb {position:relative;aspect-ratio:1.25;min-width:0}
+.picture-thumb button {
+  display:flex;align-items:center;justify-content:center;cursor:pointer;background:#0e1423;border:none;color:white;
+  overflow:hidden;border-radius:12px;padding:0;
+}
+.picture-thumb button:first-child,.picture-thumb img {width:100%;height:100%;object-fit:cover}
+.picture-thumb button[aria-pressed=true] {outline:2px solid white;outline-offset:2px}
+.picture-thumb button[aria-pressed=true]::after {
+  content:"Cover";position:absolute;bottom:4px;left:4px;border-radius:7px;color:white;background:#11182ed9;padding:3px 6px;font-size:.76rem;
+}
+.picture-thumb .picture-remove {position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;font-size:1rem}
+.picture-thumb .picture-remove:hover {background:#9c2a48}
+.icon-preview {font-size:.9rem}
+.icon-preview img {object-fit:contain;border-radius:8px}
+
+
+body.one-button-mode #apps .one-button-image-widget:not(.fullscreen) .picture-expand.load-error {display:none}
+body.one-button-mode #apps .one-button-image-widget.fullscreen .one-button-image-empty {pointer-events:none}

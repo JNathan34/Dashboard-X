@@ -1,1 +1,10 @@
 node_modules/
+dist/
+server/private.json
+server/public/
+server/.env*
+.wrangler/
+.dev.vars*
+.env*
+private.json
+dashboard-private.json

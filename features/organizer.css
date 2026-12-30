@@ -1,0 +1,166 @@
+/* Tasks keep quick entry visible on the shelf. Filters belong to the expanded list. */
+body.one-button-mode #apps .one-button-todo-widget :is(.one-button-todo-item,.one-button-todo-label) {align-items:center}
+body.one-button-mode #apps .one-button-todo-widget .one-button-todo-list {gap:3px;overscroll-behavior:contain}
+body.one-button-mode #apps .one-button-todo-widget .one-button-todo-item {
+  flex:none;padding:4px 6px 4px 1px;min-height:38px;gap:5px;border:none; border-radius:9px;background:transparent;
+}
+body.one-button-mode #apps .one-button-todo-label {cursor:pointer;min-height:30px;gap:11px}
+body.one-button-mode #apps .one-button-todo-widget .one-button-todo-checkbox,.calendar-task input {
+  margin:0;width:18px;height:18px;accent-color:#bfb2ff;flex:none;cursor:pointer
+}
+.task-copy {min-width:0;display:flex;flex-direction:column;gap:1px;overflow-wrap:anywhere}
+.task-copy time {color:#cbd9ff; font-size:.8rem}
+.task-copy .due-late {color:#ffb4b4}
+body.one-button-mode #apps .one-button-todo-widget .one-button-todo-text {font-size:calc(.96rem * var(--todo-scale) * var(--todo-font-scale))}
+body.one-button-mode #apps .one-button-todo-item .one-button-todo-item-actions {gap:2px}
+body.one-button-mode #apps .one-button-todo-item .one-button-todo-item-actions button {
+  width:32px; height:32px; border:0;background:transparent;color:#cfd7e7;cursor:pointer;
+}
+body.one-button-mode #apps .one-button-todo-item .one-button-todo-item-actions button:hover {background:#ffffff1a;color:white}
+body.one-button-mode #apps .one-button-todo-form {flex-direction:row;align-items:center;gap:6px}
+body.one-button-mode #apps .one-button-todo-form button {height:42px;width:42px;cursor:pointer;flex:none}
+body.one-button-mode #apps .one-button-todo-form .task-date {
+  border:var(--line);color:white;background:#ffffff0a;border-radius:14px;display:grid;place-items:center;font-size:1.12rem;
+}
+body.one-button-mode #apps .one-button-todo-form .task-date:hover {background:#ffffff21}
+.task-filter-row,.task-status {display:none}
+.fullscreen .task-filter-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+.fullscreen .task-status {display:block;color:#c1cde3;font-size:.92rem}
+.task-filter-row :is(input,select) {
+  font:inherit;color:white;background:#ffffff0d;border:var(--line);border-radius:14px;padding:0 12px;
+  height:42px;min-width:0;width:100%;color-scheme:dark;
+}
+.task-filter-row input::placeholder {color:#c5d1e4}
+.task-filter-row option {background-color:#1a253c}
+.task-presets {display:flex;gap:6px;flex-wrap:wrap;margin-top:-10px}
+.task-presets button {padding:0 14px;font-size:.9rem;background:#ffffff12;height:36px}
+@media(max-width:600px){
+  .fullscreen .task-filter-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fullscreen .task-filter-row input {grid-column:1/-1}
+  .dashboard-dialog .task-presets button {padding-inline:10px}
+}
+
+/* Exact week count, including months with six rows. Small cells show a dot. */
+body.one-button-mode #apps .one-button-calendar-widget .calendar-grid {
+  grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto repeat(var(--weeks,6),minmax(0,1fr));
+  min-height:0;gap:6px;
+}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-day {
+  min-height:0;container-type:size;gap:4px;overflow:hidden;cursor:pointer
+}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-day.other-month {
+  cursor:default;pointer-events:none;opacity:0;
+}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-day:focus-visible {outline-offset:-3px}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-day-header {color:#c9d3e4}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day.has-events::after {
+  content:"";width:5px;height:5px;position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
+  background:var(--calendar-user-accent);border-radius:50%;
+}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-header {flex:none;min-height:0;flex-wrap:wrap}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-container {gap:7px}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-header .calendar-view-title>span {display:none}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day-header {padding:0}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-day-number {font-size:clamp(.77rem,54cqh,1rem)}
+body.one-button-mode #apps .one-button-calendar-widget:not(.fullscreen) .calendar-empty-state {padding:10px;gap:6px}
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day {padding:6px}
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day.has-events:after {content:none}
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-number {flex:none}
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events {overflow:hidden}
+body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events>* {flex:none}
+@container (max-height:84px) {
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events>:nth-child(n+2) {display:none}
+}
+@container (max-height:54px) or (max-width:76px) {
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-events {display:none}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day.has-events .calendar-day-number::after {
+    content:"";position:absolute;width:5px;height:5px;border-radius:50%;background:var(--calendar-user-accent);bottom:3px;left:calc(50% - 2.5px)
+  }
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-number {margin:auto;height:min(26px,86cqh);width:min(26px,86cqw)}
+}
+.calendar-event-heading,.calendar-event-title {display:flex;align-items:center;gap:10px}
+.calendar-event-heading {justify-content:space-between;margin-bottom:6px}
+.calendar-event-heading .calendar-event-time {font-size:.88rem;letter-spacing:0; margin:0; text-transform:none}
+.external-event {font-size:.8rem;color:#bac9df;white-space:nowrap}
+.calendar-event-meta,.calendar-event-description,.calendar-event-title {overflow-wrap:anywhere;white-space:pre-wrap}
+.calendar-event-meta i {flex:none}
+.completed-event .calendar-event-title,.calendar-day-events .completed-event {text-decoration:line-through;opacity:.66}
+body.one-button-mode #apps .one-button-calendar-widget .calendar-events-list {padding-inline:1px;overscroll-behavior:contain}
+body.one-button-mode #apps .calendar-event-item {flex:none}
+body.one-button-mode #apps .calendar-task {border-left-color:#beafff}
+body.one-button-mode #apps .calendar-task .calendar-event-time {color:#d4c7ff}
+body.one-button-mode #apps .event-edit {font-size:.91rem;min-height:32px}
+body.one-button-mode #apps .event-edit:hover {background:#ffffff30}
+body.one-button-mode #apps .calendar-back-btn {white-space:nowrap}
+.dashboard-dialog .event-times label {min-width:0;grid-template-columns:minmax(0,1fr)}
+.dashboard-dialog :is(input[type=date], input[type=time]) {color-scheme:dark;min-width:0;width:100%;max-width:100%}
+.dashboard-dialog .event-more {display:grid;gap:12px}
+.dashboard-dialog .event-more summary {cursor:pointer;color:#cadcff}
+.dashboard-dialog .event-more label {margin-top:10px}
+.dashboard-dialog .event-more textarea.settings-input {height:90px;padding-block:12px;resize:vertical}
+.event-dialog.dashboard-dialog form {gap:14px;grid-template-columns:minmax(0,1fr)}
+@media (max-width:620px), (max-height:540px) {
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-grid {gap:3px}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day {padding:1px}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-view-title strong {font-size:1.08rem}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-view-title span {display:none}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-container {gap:10px}
+  body.one-button-mode #apps .one-button-calendar-widget .calendar-detail-heading .calendar-view-title {width:100%;order:-1}
+  body.one-button-mode #apps .one-button-calendar-widget .calendar-nav-btn {width:32px;height:32px}
+}
+@media (min-width:961px) and (max-height:900px) {
+  body.flow-layout[data-view=home] #apps .time-tool:is(.one-button-timer-widget,.one-button-alarm-widget,.one-button-countdown-widget) {
+    padding:10px 14px; gap:5px;
+  }
+  .time-tool .one-button-countdown-stepper input {height:38px}
+}
+
+
+@media(max-width:420px) {
+  .dashboard-dialog .event-times:has([name=date]) {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px) {
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day.has-events::after {
+    content:"";width:5px;height:5px;left:calc(50% - 2.5px);bottom:10%;opacity:1;background:var(--calendar-user-accent)
+  }
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day.has-events .calendar-day-number::after {content:none}
+}
+@media(max-height:480px) {
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen {padding:10px!important}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .widget-header {padding-bottom:4px;margin:0;min-height:30px}
+  body.one-button-mode #apps .fullscreen .calendar-day-header {padding:0}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-grid {min-height:185px}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-container {overflow:auto;gap:4px}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day-number {font-size:.85rem}
+  body.one-button-mode #apps .one-button-calendar-widget.fullscreen .calendar-day.has-events .calendar-day-number::after {right:2px;left:auto}
+  body.one-button-mode #apps .one-button-todo-widget.fullscreen {inset:6px 8px!important;gap:6px;padding:10px}
+}
+
+
+/* Keep whole task rows in the compact card. The expanded list retains
+   full titles, dates and the user's text size. */
+body.flow-layout #apps .one-button-todo-widget:not(.fullscreen) {
+  padding-block:14px;gap:8px;--todo-scale:1!important
+}
+body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .one-button-todo-list {
+  container:task-rows / size;flex:1 1 0;gap:0;scroll-snap-type:y mandatory;scrollbar-width:thin;
+}
+body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .one-button-todo-item {
+  padding:0 0 0 1px;min-height:0;scroll-snap-align:start;
+}
+body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .task-copy {
+  flex:1;align-items:center;flex-direction:row;gap:8px;
+}
+body.one-button-mode #apps .one-button-todo-widget:not(.fullscreen) .one-button-todo-text {
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.22;
+}
+.one-button-todo-widget:not(.fullscreen) .task-copy time {white-space:nowrap;margin-left:auto;font-size:.77rem}
+.one-button-todo-widget:not(.fullscreen) .one-button-todo-title[data-count]::after {
+  content:attr(data-count);display:inline-block;min-width:21px;margin-left:9px;padding:2px 6px;
+  vertical-align:2px;border-radius:12px;background:#c3b8ff22;text-align:center;
+  font-size:.75rem;color:#d7d0ff;letter-spacing:0;line-height:1.3;font-weight:600;
+}
+@container task-rows (height < 64px) { .one-button-todo-item {height:100%} }
+@container task-rows (64px <= height < 96px) { .one-button-todo-item {height:50%} }
+@container task-rows (96px <= height < 136px) { .one-button-todo-item {height:calc(100% / 3)} }
+@container task-rows (136px <= height < 180px) { .one-button-todo-item {height:25%} }

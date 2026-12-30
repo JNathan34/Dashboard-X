@@ -1,13 +1,30 @@
 {
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "node scripts/build.cjs",
-    "test": "node --test tests/regressions.cjs",
+    "test": "node --test tests/regressions.cjs tests/grid.cjs tests/server.cjs",
+    "test:startup": "node tests/startup.cjs",
     "test:performance": "node tests/performance.cjs",
-    "test:performance:slow": "node tests/performance.cjs --slow"
+    "test:performance:slow": "node tests/performance.cjs --slow",
+    "test:browser": "node --test tests/browser.cjs",
+    "test:package": "npm run package && node --test tests/package.cjs",
+    "test:upgrade": "node --test tests/upgrade.cjs",
+    "test:all": "npm run test:package && npm test && npm run test:browser && npm run test:performance && npm run test:performance:slow && npm run test:startup",
+    "package": "npm run build && node scripts/package.cjs",
+    "preview": "node scripts/site.cjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@fontsource-variable/dm-sans": "^6.0.1",
+    "@iconify-json/logos": "^1.2.21",
+    "@iconify-json/lucide": "^1.2.170",
+    "@iconify-json/simple-icons": "^1.2.108",
+    "dompurify": "^3.5.2",
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "highlight.js": "^11.13.0",
+    "marked": "^18.4.5",
     "playwright": "^1.64.1"
   }
 }

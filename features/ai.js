@@ -1,5 +1,88 @@
+import {addMessageActions,clearDrafts,finishDraft,getAttachment,starters,syncComposer} from './chat.js';
+import { readGeminiReply } from './gemini.js';
+import { marked } from 'marked';
+
 export function createFeature(runtime) {
 const methods = {
+    clearChatDrafts:clearDrafts,
+    getChatImage:getAttachment,
+    renderAiMarkdown(content,{partial=false}={}) {
+      let source=String(content||'');
+      if ((source.match(/```/g)||[]).length%2===1) source+='\n```';
+      const html=marked.parse(source,{gfm:true,breaks:true});
+      const fragment=runtime.DOMPurify.sanitize(html,{
+        RETURN_DOM_FRAGMENT:true,
+        ALLOWED_TAGS:['p','br','em','strong','b','i','s','del','blockquote','pre','code','span','ul','ol','li','hr',
+          'h1','h2','h3','h4','h5','h6','table','thead','tbody','tfoot','tr','th','td','details','summary','kbd','mark','sub','sup',
+          ...partial?[]:['a','img']],
+        ALLOWED_ATTR:['href','src','class','title','alt','align','start','colspan','rowspan'],
+        ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false
+      });
+      // No dashboard classes, actions or network requests from model-supplied markup.
+      for (const el of fragment.querySelectorAll('[class]')) {
+        if (!el.matches('code')||!/^language-[\w.+#-]+$/.test(el.className)) el.removeAttribute('class');
+      }
+      for (const link of fragment.querySelectorAll('a')) {
+        if (!/^https?:\/\//i.test(link.getAttribute('href')||'')) link.replaceWith(...link.childNodes);
+      }
+      for (const image of fragment.querySelectorAll('img')) {
+        const src=image.getAttribute('src')||'';
+        if (/^\.\/assets\/[\w-]+\.(?:webp|png|svg)$/.test(src)) continue;
+        let url;
+        try {url=new URL(src);} catch { /* Untrusted relative URL */ }
+        if (url?.protocol!=='https:'||url.username||url.password) {
+          image.replaceWith(image.alt||'');
+          continue;
+        }
+        const link=document.createElement('a');
+        link.textContent=(image.alt||'View image')+' · '+url.hostname;
+        link.href=url.href;
+        image.replaceWith(link);
+      }
+      return fragment;
+    },
+    renderAiWidgetHistory(widgetEl,pending=null) {
+      const widgetId=widgetEl?.dataset.id;
+      const messages=widgetEl?.querySelector('.one-button-ai-messages');
+      if (!widgetId||!messages) return;
+      const {state,conversation}=this.getAiActiveConversation(widgetId);
+      const {field}=syncComposer(widgetEl,this,runtime,conversation);
+      this.setAiHistoryOpen(widgetEl,widgetEl.dataset.aiHistoryOpen==='true',state);
+      const entries=pending||conversation.messages;
+      const rows=document.createDocumentFragment();
+      if (!entries.length) {
+        const empty=document.createElement('div');
+        empty.className='one-button-ai-empty';
+        empty.innerHTML=`<span class="one-button-ai-empty-icon"><i class="uil uil-robot" aria-hidden="true"></i></span>
+          <strong>How can I help?</strong><span>Start with a question or attach a screenshot.</span>`;
+        starters(widgetEl,runtime,empty);
+        rows.append(empty);
+      }
+      for (const [i,message] of entries.entries()) {
+        const row=document.createElement('article');
+        const isUser=message.role==='user';
+        row.className='one-button-ai-msg '+(isUser?'is-user':'is-assistant');
+        row.setAttribute('aria-label',isUser?'You':'Assistant');
+        const bubble=document.createElement('div');
+        bubble.className='one-button-ai-msg-bubble';
+        if (isUser) bubble.textContent=message.content;
+        else {
+          bubble.append(this.renderAiMarkdown(message.content));
+          this.enhanceAiRenderedMessage(bubble);
+        }
+        row.append(bubble);
+        if (!pending) addMessageActions(this,widgetEl,row,conversation,i);
+        rows.append(row);
+      }
+      const keepPosition=messages.dataset.chat===conversation.id && messages.dataset.updated===conversation.updatedAt
+        && !pending && !runtime.isScrollNearBottom(messages,28);
+      const top=messages.scrollTop;
+      messages.dataset.chat=conversation.id;
+      messages.dataset.updated=conversation.updatedAt;
+      messages.replaceChildren(rows);
+      messages.scrollTop=keepPosition?top:messages.scrollHeight;
+      if (document.activeElement===field) this.fitAiInputHeight(widgetEl);
+    },
     enhanceAiRenderedMessage(containerEl) {
       if (!(containerEl instanceof HTMLElement)) return;
 
@@ -38,12 +121,12 @@ const methods = {
         wrapper.appendChild(preEl);
       });
 
-      containerEl.querySelectorAll('pre code').forEach((codeEl) => {
+      containerEl.querySelectorAll('pre code').forEach(async codeEl => {
         try {
-          if (typeof hljs !== 'undefined') hljs.highlightElement(codeEl);
-        } catch (error) {
-          // ignore highlight errors
-        }
+          const {default:hljs}=await import('highlight.js/lib/common');
+          if (!codeEl.isConnected) return;
+          if (codeEl.textContent.length<50000) hljs.highlightElement(codeEl);
+        } catch { /* Plain code remains readable. */ }
 
         // Keep code copyable as plain text while making any complete web URLs
         // inside syntax-highlighted spans directly clickable.
@@ -56,7 +139,7 @@ const methods = {
         }
         textNodes.forEach((textNode) => {
           const source = String(textNode.nodeValue || '');
-          const urlPattern = /https?:\/\/[^\s<>"'`\]\)]+/gi;
+          const urlPattern = /https?:\/\/[^\s<>"'`\])]+/gi;
           if (!urlPattern.test(source)) return;
           urlPattern.lastIndex = 0;
           const fragment = document.createDocumentFragment();
@@ -127,7 +210,8 @@ const methods = {
               copyBtn.textContent = originalText;
             }, 1200);
           } catch (error) {
-            // ignore clipboard errors
+            copyBtn.textContent = 'Could not copy';
+            setTimeout(()=>copyBtn.textContent='Copy',1600);
           }
         });
       });
@@ -205,18 +289,18 @@ const methods = {
           if (!source) return;
 
           document.querySelector('.one-button-ai-image-lightbox')?.remove();
-          const lightbox = document.createElement('div');
+          const lightbox = document.createElement('dialog');
           lightbox.className = 'one-button-ai-image-lightbox';
           lightbox.setAttribute('role', 'dialog');
           lightbox.setAttribute('aria-modal', 'true');
           lightbox.setAttribute('aria-label', 'Image preview');
           lightbox.innerHTML = `
             <div class="one-button-ai-image-lightbox-actions">
-              <button type="button" class="one-button-ai-lightbox-download"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
+              <button type="button" class="one-button-ai-lightbox-download" aria-label="Download image"><i class="uil uil-download-alt" aria-hidden="true"></i><span>Download</span></button>
               <button type="button" class="one-button-ai-lightbox-zoom-out" aria-label="Zoom out" title="Zoom out"><i class="uil uil-minus" aria-hidden="true"></i></button>
               <button type="button" class="one-button-ai-lightbox-zoom-reset" aria-label="Reset zoom" title="Reset zoom"><span>100%</span></button>
               <button type="button" class="one-button-ai-lightbox-zoom-in" aria-label="Zoom in" title="Zoom in"><i class="uil uil-plus" aria-hidden="true"></i></button>
-              <button type="button" class="one-button-ai-lightbox-close"><i class="uil uil-times" aria-hidden="true"></i><span>Close</span></button>
+              <button type="button" class="one-button-ai-lightbox-close" aria-label="Close image preview"><i class="uil uil-times" aria-hidden="true"></i><span>Close</span></button>
             </div>
             <div class="one-button-ai-image-lightbox-viewport"><img alt="${this.escapeAiHtml(imageEl.alt || 'AI response image')}"></div>
           `;
@@ -269,13 +353,11 @@ const methods = {
           };
           previewImage?.addEventListener('pointerup', endImagePan);
           previewImage?.addEventListener('pointercancel', endImagePan);
-          const handleLightboxKey = (keyEvent) => {
-            if (keyEvent.key === 'Escape') closeLightbox();
-          };
-          const closeLightbox = () => {
+          const closeLightbox=()=>lightbox.close();
+          lightbox.onclose=()=>{
             lightbox.remove();
             document.body.classList.remove('ai-image-lightbox-open');
-            window.removeEventListener('keydown', handleLightboxKey);
+            if (fullscreenBtn.isConnected) fullscreenBtn.focus({preventScroll:true});
           };
           lightbox.querySelector('.one-button-ai-lightbox-close')?.addEventListener('click', closeLightbox);
           lightbox.querySelector('.one-button-ai-lightbox-download')?.addEventListener('click', () => {
@@ -285,37 +367,66 @@ const methods = {
           lightbox.addEventListener('click', (lightboxEvent) => {
             if (lightboxEvent.target === lightbox || lightboxEvent.target === viewport) closeLightbox();
           });
-          window.addEventListener('keydown', handleLightboxKey);
           document.body.appendChild(lightbox);
+          lightbox.showModal();
           document.body.classList.add('ai-image-lightbox-open');
           lightbox.querySelector('.one-button-ai-lightbox-close')?.focus();
         });
       });
     },
-    async sendAiWidgetPrompt(widgetEl, prompt) {
+    async sendAiWidgetPrompt(widgetEl, prompt, {retry=false}={}) {
       if (!(widgetEl instanceof HTMLElement)) return;
       const widgetId = String(widgetEl.dataset.id || '').trim();
       if (!widgetId || !prompt) return;
 
       const apiKey = String(runtime.currentSettings.geminiApiKey || '').trim();
+      const input = widgetEl.querySelector('.one-button-ai-input');
+      const messages = widgetEl.querySelector('.one-button-ai-messages');
+      const feedback = (text, setup = false) => {
+        messages.querySelector('.ai-feedback')?.remove();
+        const row = document.createElement('div');
+        row.className = 'ai-feedback';
+        row.setAttribute('role','status');
+        row.textContent = text;
+        if (setup) {
+          const button = document.createElement('button');
+          button.textContent = 'AI settings';
+          button.onclick = async () => {
+            if (widgetEl.classList.contains('fullscreen')) widgetEl.querySelector('.one-button-ai-fullscreen-btn').click();
+            await runtime.openSettings();
+            document.querySelector('[data-settings-target="settings-ai-section"]')?.click();
+          };
+          row.append(button);
+        }
+        messages.append(row);
+        messages.scrollTop = messages.scrollHeight;
+      };
       if (!apiKey) {
-        const history = this.getAiWidgetHistory(widgetId);
-        this.setAiWidgetHistory(widgetId, [...history, { role: 'assistant', content: 'Add your Gemini API key in settings first.' }]);
+        if (!retry) input.value = prompt;
+        feedback('Add your Gemini API key in settings first.',true);
         return;
       }
-
+      if (this.aiRequests.has(widgetId)) return;
+      const controller = new AbortController();
+      let failure = '';
+      let timedOut = false;
       const selectedModel = this.getAiSelectedModel(widgetId);
       const settings = this.getWidgetSettings(widgetId, 'ai');
       const typingSpeed = Math.max(8, Math.min(60, Number(settings.typingSpeed) || 16));
-      const { state, conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
+      const { conversation } = this.getAiActiveConversation(widgetId, { createIfMissing: true });
       if (!conversation) return;
       const conversationId = conversation.id;
-
-      conversation.messages = this.normalizeAiMessages([...conversation.messages, { role: 'user', content: prompt }], 140);
-      conversation.updatedAt = new Date().toISOString();
-      conversation.title = this.buildAiConversationPreview(conversation);
-      this.saveAiConversationState(widgetId, state);
-      this.renderAiWidgetHistory(widgetEl);
+      const attachment = retry?null:getAttachment(widgetEl);
+      const turn = {role:'user',content:prompt,...(attachment?{hasImage:true}:{})};
+      // Render pending turns in memory. A stopped or failed response never
+      // replaces the previous reply or leaves a lone user message in Drive.
+      const pending=retry?conversation.messages.slice(0,-1):[...conversation.messages,turn];
+      if (!retry) {
+        input.value='';
+        this.fitAiInputHeight(widgetEl);
+        widgetEl.querySelector('.chat-preview').hidden=true;
+      }
+      this.renderAiWidgetHistory(widgetEl,pending);
 
       const messagesEl = widgetEl.querySelector('.one-button-ai-messages');
       const sendBtn = widgetEl.querySelector('.one-button-ai-send');
@@ -324,7 +435,17 @@ const methods = {
       const newBtn = widgetEl.querySelector('.one-button-ai-new-btn');
       const historyBtn = widgetEl.querySelector('.one-button-ai-history-btn');
       const modelSelectEl = widgetEl.querySelector('.one-button-ai-model-select');
-      if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = true;
+      const attachBtn=widgetEl.querySelector('.chat-attach');
+      attachBtn.disabled=true;
+      this.aiRequests.set(widgetId, controller);
+      let timeout;
+      const keepAlive=()=>{
+        clearTimeout(timeout);
+        timeout=setTimeout(()=>{timedOut=true; controller.abort();},90000);
+      };
+      keepAlive();
+      sendBtn.setAttribute('aria-label','Stop response');
+      sendBtn.innerHTML = '<i class="uil uil-square"></i>';
       if (inputEl instanceof HTMLTextAreaElement) inputEl.disabled = true;
       if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = true;
       if (newBtn instanceof HTMLButtonElement) newBtn.disabled = true;
@@ -359,28 +480,21 @@ const methods = {
       }
 
       try {
-        const conversationForApi = conversation.messages.slice(-20).map((entry) => ({
+        const conversationForApi = pending.slice(-19).map((entry) => ({
           role: entry.role === 'user' ? 'user' : 'model',
           parts: [{ text: entry.content }],
         }));
+        if (attachment) conversationForApi.at(-1).parts.push({inlineData:attachment});
 
-        const makeRequest = async (modelName) => fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:streamGenerateContent?alt=sse`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: conversationForApi,
-              generationConfig: { temperature: 0.7 },
-            }),
+            signal: controller.signal,
+            headers: { 'Content-Type':'application/json', 'x-goog-api-key':apiKey },
+            body: JSON.stringify({contents:conversationForApi}),
           }
         );
-
-        let response = await makeRequest(selectedModel);
-        if (!response.ok && (response.status === 404 || response.status === 400) && selectedModel !== 'gemini-2.0-flash') {
-          response = await makeRequest('gemini-2.0-flash');
-        }
-
         if (!response.ok) {
           let errorText = `Request failed (${response.status})`;
           try {
@@ -389,39 +503,28 @@ const methods = {
           } catch (error) {
             // ignore parsing error
           }
+          if (response.status === 404) errorText = 'This model is unavailable. Check available models in AI settings.';
+          if (response.status === 429) errorText = 'Gemini usage limit reached. Try again later.';
           throw new Error(errorText);
         }
 
-        const data = await response.json();
-        const assistantText = String(
-          data?.candidates?.[0]?.content?.parts
-            ?.map((part) => String(part?.text || ''))
-            .join('\n')
-            .trim()
-          || 'No response received.'
-        );
-
-        if (messagesEl instanceof HTMLElement && typingBubble instanceof HTMLElement) {
-          typingBubble.innerHTML = '';
-          let cursor = 0;
-          const step = Math.max(1, Math.min(14, Math.ceil(assistantText.length / 120)));
-          while (cursor < assistantText.length && this.aiTypingTokens[widgetId] === typingToken) {
-            const preservedScrollTop = messagesEl.scrollTop;
-            cursor = Math.min(assistantText.length, cursor + step);
-            const partial = assistantText.slice(0, cursor);
-            // Use the same Markdown pipeline for every frame. Alternating
-            // renderers changes line metrics and causes the chat to flicker.
-            typingBubble.innerHTML = this.renderAiMarkdown(partial);
-            if (autoFollowTyping) {
-              messagesEl.scrollTop = messagesEl.scrollHeight;
-            } else {
-              // Respect manual scrolling while the response continues below.
-              messagesEl.scrollTop = preservedScrollTop;
-            }
-            await new Promise((resolve) => setTimeout(resolve, typingSpeed));
-          }
-        }
-
+        const reduced = runtime.currentSettings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let lastPaint = -Infinity;
+        const result = await readGeminiReply(response,controller.signal,partial=>{
+          keepAlive();
+          if (reduced || !typingBubble || !messagesEl || this.aiTypingTokens[widgetId]!==typingToken) return;
+          // Limit Markdown work as a response grows, without delaying the
+          // first words or animating a second copy after the network ends.
+          const now = performance.now();
+          if (now-lastPaint < Math.max(typingSpeed,Math.min(200,partial.length/100))) return;
+          lastPaint = now;
+          const top = messagesEl.scrollTop;
+          typingBubble.replaceChildren(this.renderAiMarkdown(partial,{partial:true}));
+          messagesEl.scrollTop = autoFollowTyping ? messagesEl.scrollHeight : top;
+        });
+        const assistantText=result.text;
+        if (result.truncated) failure='Gemini reached its response limit. Ask it to continue.';
+        clearTimeout(timeout);
         if (typingRow instanceof HTMLElement) typingRow.remove();
 
         if (this.aiTypingTokens[widgetId] !== typingToken) return;
@@ -429,36 +532,40 @@ const methods = {
         const latestState = this.getAiConversationState(widgetId);
         const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
         if (targetConversation) {
-          targetConversation.messages = this.normalizeAiMessages(
-            [...targetConversation.messages, { role: 'assistant', content: assistantText }],
-            140
-          );
+          if (retry) {
+            const prior=targetConversation.messages.at(-1);
+            if (prior?.role!=='assistant') return;
+            prior.versions=[...new Set([...(prior.versions || [prior.content]),assistantText])];
+            prior.content=assistantText;
+          } else {
+            targetConversation.messages.push(turn,{role:'assistant',content:assistantText});
+            finishDraft(widgetEl,conversationId);
+          }
           targetConversation.updatedAt = new Date().toISOString();
-          targetConversation.title = this.buildAiConversationPreview(targetConversation);
+          if (targetConversation.titleMode!=='custom') targetConversation.title = this.buildAiConversationPreview(targetConversation);
           this.saveAiConversationState(widgetId, latestState);
         }
       } catch (error) {
         if (this.aiTypingTokens[widgetId] !== typingToken) return;
-        const message = String(error?.message || 'AI request failed.');
-        const latestState = this.getAiConversationState(widgetId);
-        const targetConversation = latestState.conversations.find((item) => item.id === conversationId);
-        if (targetConversation) {
-          targetConversation.messages = this.normalizeAiMessages(
-            [...targetConversation.messages, { role: 'assistant', content: `Error: ${message}` }],
-            140
-          );
-          targetConversation.updatedAt = new Date().toISOString();
-          targetConversation.title = this.buildAiConversationPreview(targetConversation);
-          this.saveAiConversationState(widgetId, latestState);
+        failure = timedOut ? 'The request timed out. Try again.' : controller.signal.aborted ? 'Response stopped.'
+          : String(error.message || 'Could not reach Gemini.').replaceAll(apiKey, '[redacted]');
+        if (!retry) {
+          input.value = prompt;
+          if (attachment) widgetEl.querySelector('.chat-preview').hidden=false;
         }
       } finally {
+        clearTimeout(timeout);
+        this.aiRequests.delete(widgetId);
+        attachBtn.disabled=false;
+        sendBtn.setAttribute('aria-label','Send message');
+        sendBtn.innerHTML = '<i class="uil uil-message"></i>';
         if (this.aiTypingTokens[widgetId] === typingToken) {
           delete this.aiTypingTokens[widgetId];
         }
         if (sendBtn instanceof HTMLButtonElement) sendBtn.disabled = false;
         if (inputEl instanceof HTMLTextAreaElement) {
           inputEl.disabled = false;
-          inputEl.focus();
+          if (widgetEl.isConnected && document.activeElement === document.body) inputEl.focus({preventScroll:true});
         }
         if (clearBtn instanceof HTMLButtonElement) clearBtn.disabled = false;
         if (newBtn instanceof HTMLButtonElement) newBtn.disabled = false;
@@ -473,637 +580,13 @@ const methods = {
           messagesEl.removeEventListener('pointerdown', disableTypingAutoFollow);
         }
         this.renderAiWidgetHistory(widgetEl);
-        if (preserveManualScroll && messagesEl instanceof HTMLElement) {
+        this.fitAiInputHeight(widgetEl);
+        if (failure) feedback(failure,/model|key/i.test(failure));
+        if (!failure && preserveManualScroll && messagesEl instanceof HTMLElement) {
           messagesEl.scrollTop = preservedScrollTop;
         }
       }
     }
 };
-const AI_Chat = {
-    chatHistories: [],
-    currentChatIndex: 0,
-    isHistoryView: false,
-    isGenerating: false,
-    abortController: null,
-    typingTimer: null,
-    typingDoneResolver: null,
-    autoScrollLocked: false,
-
-    init() {
-      if (!runtime.aiChatForm) return; // Don't initialize if widget is disabled
-      const alreadyBound = runtime.aiChatWidget?.dataset.aiBound === 'true';
-
-      this.bindAutoScrollLock();
-
-      if (!alreadyBound) {
-        // Auto-resize textarea
-        runtime.aiChatInput.addEventListener('input', () => {
-          runtime.aiChatInput.style.height = 'auto';
-          const maxHeight = 220; // Limit to approx 10 lines
-          if (runtime.aiChatInput.scrollHeight > maxHeight) {
-            runtime.aiChatInput.style.height = maxHeight + 'px';
-            runtime.aiChatInput.style.overflowY = 'auto';
-          } else {
-            runtime.aiChatInput.style.height = runtime.aiChatInput.scrollHeight + 'px';
-            runtime.aiChatInput.style.overflowY = 'hidden';
-          }
-        });
-
-        // Handle Enter to submit, Shift+Enter for new line
-        runtime.aiChatInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (typeof runtime.aiChatForm.requestSubmit === 'function') {
-              runtime.aiChatForm.requestSubmit();
-            } else {
-              runtime.aiChatForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-            }
-          }
-        });
-
-        runtime.aiChatForm.addEventListener('submit', (e) => {
-          e.preventDefault();
-          if (this.isGenerating) {
-            this.stopGeneration();
-            return;
-          }
-
-          const userInput = runtime.aiChatInput.value.trim();
-          if (userInput) {
-            this.sendMessage(userInput);
-            runtime.aiChatInput.value = '';
-            runtime.aiChatInput.style.height = 'auto';
-            runtime.aiChatInput.style.overflowY = 'hidden';
-          }
-        });
-
-        if (runtime.aiChatWidget) runtime.aiChatWidget.dataset.aiBound = 'true';
-      }
-
-      try {
-        this.loadHistories();
-        this.renderCurrentChat();
-      } catch (e) {
-        console.error('Error initializing chat history:', e);
-        this.startNewChat();
-      }
-    },
-    bindAutoScrollLock() {
-      if (!(runtime.aiChatMessages instanceof HTMLElement)) return;
-      if (runtime.aiChatMessages.dataset.scrollLockBound === 'true') return;
-
-      this.autoScrollLocked = false;
-
-      runtime.aiChatMessages.addEventListener('scroll', () => {
-        this.autoScrollLocked = !runtime.isScrollNearBottom(runtime.aiChatMessages, 2);
-      }, { passive: true });
-
-      runtime.aiChatMessages.dataset.scrollLockBound = 'true';
-    },
-    scrollToBottom({ forceUnlock = false } = {}) {
-      if (!(runtime.aiChatMessages instanceof HTMLElement)) return;
-      if (forceUnlock) this.autoScrollLocked = false;
-      runtime.aiChatMessages.scrollTop = runtime.aiChatMessages.scrollHeight;
-    },
-    stopGeneration() {
-      if (this.abortController) {
-        this.abortController.abort();
-        this.abortController = null;
-      }
-      if (this.typingTimer) {
-        clearTimeout(this.typingTimer);
-        this.typingTimer = null;
-      }
-      if (typeof this.typingDoneResolver === 'function') {
-        try { this.typingDoneResolver(); } catch (e) { /* ignore */ }
-      }
-      this.typingDoneResolver = null;
-      this.isGenerating = false;
-      this.updateSubmitButtonState(false);
-      if (runtime.aiChatMessages) {
-        const typingIndicator = runtime.aiChatMessages.querySelector('.typing-indicator');
-        if (typingIndicator) typingIndicator.remove();
-      }
-    },
-    updateSubmitButtonState(isGenerating) {
-      const btn = runtime.aiChatForm?.querySelector('button[type="submit"]');
-      if (!btn) return;
-      btn.innerHTML = isGenerating ? '<i class="uil uil-stop-circle"></i>' : '<i class="uil uil-message"></i>';
-    },
-    escapeHtml(value) {
-      return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    },
-    formatInlineMarkdown(segment) {
-      let html = this.escapeHtml(segment);
-      html = html.replace(/`([^`\n]+)`/g, '<code class="chat-inline-code">$1</code>');
-      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-      html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-      html = html.replace(/\n/g, '<br>');
-      return html;
-    },
-    loadHistories() {
-      let savedHistories;
-      try {
-        savedHistories = JSON.parse(localStorage.getItem('dashboard_chat_histories'));
-      } catch (e) { savedHistories = []; }
-
-      if (Array.isArray(savedHistories) && savedHistories.length > 0) {
-        this.chatHistories = savedHistories;
-        this.currentChatIndex = this.chatHistories.length - 1;
-      } else {
-        this.chatHistories = [];
-        // Start with a fresh conversation
-        this.startNewChat();
-      }
-    },
-    saveHistories() {
-      localStorage.setItem('dashboard_chat_histories', JSON.stringify(this.chatHistories));
-      runtime.CloudManager.scheduleSave();
-    },
-    startNewChat() {
-      const newConversation = {
-        id: Date.now(),
-        createdAt: new Date().toISOString(),
-        messages: [{ role: 'system', content: 'You are a helpful assistant integrated into a personal dashboard.' }]
-      };
-      this.chatHistories.push(newConversation);
-      this.currentChatIndex = this.chatHistories.length - 1;
-      this.isHistoryView = false;
-
-      const deleteAllBtn = runtime.aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
-
-      this.renderCurrentChat();
-      this.saveHistories();
-    },
-    deleteChat(index) {
-      this.chatHistories.splice(index, 1);
-      if (this.chatHistories.length === 0) {
-        this.startNewChat();
-      } else if (this.currentChatIndex >= index) {
-        // If we deleted the current chat or one before it, adjust the index
-        this.currentChatIndex = Math.max(0, this.currentChatIndex - 1);
-      }
-      this.saveHistories();
-      this.renderHistoryList();
-    },
-    deleteAllChats() {
-      if (confirm('Are you sure you want to delete ALL chat histories? This cannot be undone.')) {
-        this.chatHistories = [];
-        this.startNewChat();
-        if (this.isHistoryView) this.renderHistoryList();
-      }
-    },
-    toggleHistoryView() {
-      this.isHistoryView = !this.isHistoryView;
-      if (this.isHistoryView) {
-        this.renderHistoryList();
-      } else {
-        this.renderCurrentChat();
-      }
-      // Toggle visibility of the delete all button
-      const deleteAllBtn = runtime.aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) {
-        deleteAllBtn.classList.toggle('hidden', !this.isHistoryView);
-      }
-    },
-    renderHistoryList() {
-      if (!runtime.aiChatMessages) return;
-      runtime.aiChatMessages.innerHTML = '';
-      runtime.aiChatMessages.classList.add('ai-history-view');
-
-      const chats = Array.isArray(this.chatHistories) ? this.chatHistories : [];
-      chats.slice().reverse().forEach((chat, revIndex) => {
-        const originalIndex = chats.length - 1 - revIndex;
-        const firstUserMessage = Array.isArray(chat?.messages)
-          ? chat.messages.find((m) => m && m.role === 'user')
-          : null;
-        const previewText = String(firstUserMessage?.parts?.[0]?.text || firstUserMessage?.content || '').trim() || 'New Chat';
-        const createdAt = chat?.createdAt || chat?.updatedAt || Date.now();
-
-        const item = document.createElement('div');
-        item.className = `history-item${originalIndex === this.currentChatIndex ? ' active' : ''}`;
-
-        const content = document.createElement('div');
-        content.className = 'history-item-content';
-
-        const preview = document.createElement('div');
-        preview.className = 'history-item-preview';
-        preview.textContent = previewText;
-
-        const date = document.createElement('div');
-        date.className = 'history-item-date';
-        date.textContent = new Date(createdAt).toLocaleString();
-
-        content.appendChild(preview);
-        content.appendChild(date);
-
-        const deleteBtn = document.createElement('button');
-        deleteBtn.type = 'button';
-        deleteBtn.className = 'delete-chat-btn';
-        deleteBtn.title = 'Delete Chat';
-        deleteBtn.innerHTML = '<i class="uil uil-trash-alt"></i>';
-
-        content.addEventListener('click', () => this.loadChat(originalIndex));
-        deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); this.deleteChat(originalIndex); });
-
-        item.appendChild(content);
-        item.appendChild(deleteBtn);
-        runtime.aiChatMessages.appendChild(item);
-      });
-    },
-    loadChat(index) {
-      this.currentChatIndex = index;
-      this.isHistoryView = false;
-
-      const deleteAllBtn = runtime.aiChatWidget.querySelector('.delete-all-history-btn');
-      if (deleteAllBtn) deleteAllBtn.classList.add('hidden');
-
-      this.renderCurrentChat();
-    },
-    renderCurrentChat() {
-      if (!runtime.aiChatMessages) return;
-      runtime.aiChatMessages.innerHTML = '';
-      runtime.aiChatMessages.classList.remove('ai-history-view');
-      const currentConversation = this.chatHistories[this.currentChatIndex];
-      let hasMessages = false;
-      if (currentConversation) {
-        currentConversation.messages.forEach(msg => {
-          if (msg.role !== 'system') {
-            const text = String(msg?.parts?.[0]?.text || msg?.content || '');
-            if (!text) return;
-            this.addMessage(msg.role, text);
-            hasMessages = true;
-          }
-        });
-      }
-
-      if (!hasMessages) {
-        const emptyState = document.createElement('div');
-        emptyState.className = 'ai-empty-state';
-        emptyState.textContent = 'What can I help with?';
-        emptyState.style.cssText = 'height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-sub, #888); font-size: 1.2rem; opacity: 0.7;';
-        runtime.aiChatMessages.appendChild(emptyState);
-      }
-    },
-    addMessage(role, content) {
-      const emptyState = runtime.aiChatMessages.querySelector('.ai-empty-state');
-      if (emptyState) emptyState.remove();
-
-      const wasAtBottom = !this.autoScrollLocked && runtime.isScrollNearBottom(runtime.aiChatMessages, 2);
-
-      const messageEl = document.createElement('div');
-      messageEl.className = `chat-message ${role}`;
-      messageEl.style.position = 'relative';
-
-      const contentEl = document.createElement('div');
-      contentEl.className = 'message-content';
-      messageEl.appendChild(contentEl);
-
-      // Add message copy button
-      const actionsEl = document.createElement('div');
-      actionsEl.className = 'message-actions';
-      actionsEl.style.cssText = 'display: flex; justify-content: flex-end; margin-top: 5px; opacity: 0; transition: opacity 0.2s;';
-
-      const copyBtn = document.createElement('button');
-      copyBtn.className = 'copy-message-btn';
-      copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
-      copyBtn.title = 'Copy Message';
-      copyBtn.style.cssText = 'background: transparent; border: none; color: inherit; cursor: pointer; padding: 5px; opacity: 0.7;';
-
-      copyBtn.addEventListener('click', () => {
-        const text = contentEl.dataset.rawContent || contentEl.innerText;
-        navigator.clipboard.writeText(text).then(() => {
-          const original = copyBtn.innerHTML;
-          copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-          setTimeout(() => copyBtn.innerHTML = original, 2000);
-        });
-      });
-
-      actionsEl.appendChild(copyBtn);
-      messageEl.appendChild(actionsEl);
-
-      // Show actions on hover
-      messageEl.addEventListener('mouseenter', () => actionsEl.style.opacity = '1');
-      messageEl.addEventListener('mouseleave', () => actionsEl.style.opacity = '0');
-
-      runtime.aiChatMessages.appendChild(messageEl);
-      this.updateMessage(contentEl, content);
-      if (wasAtBottom) this.scrollToBottom();
-
-      return contentEl;
-    },
-    updateMessage(messageEl, content, options = {}) {
-      const isStreaming = options?.isStreaming === true;
-      const progressiveMarkdown = options?.progressiveMarkdown === true;
-      const markdownThrottleMs = Number(options?.markdownThrottleMs || 0);
-      const forceMarkdown = options?.forceMarkdown === true;
-      const rawText = String(content ?? '');
-
-      // Store raw content for copy-message button
-      messageEl.dataset.rawContent = rawText;
-
-      const hasMarked = typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined';
-      const wantsMarked = hasMarked && (!isStreaming || progressiveMarkdown);
-      let allowMarkedNow = wantsMarked;
-
-      if (wantsMarked && isStreaming && markdownThrottleMs > 0 && !forceMarkdown) {
-        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-        const last = Number(messageEl.dataset.lastMarkedRenderAt || 0);
-        if (Number.isFinite(last) && now - last < markdownThrottleMs) {
-          allowMarkedNow = false;
-        } else {
-          messageEl.dataset.lastMarkedRenderAt = String(now);
-        }
-      }
-
-      if (allowMarkedNow) {
-        let markdownText = rawText;
-        const fenceCount = (markdownText.match(/```/g) || []).length;
-        if (fenceCount % 2 === 1) markdownText += '\n```';
-
-        const dirtyHtml = marked.parse(markdownText, {
-          gfm: true,
-          breaks: true,
-          headerIds: false,
-          mangle: false,
-        });
-
-        messageEl.innerHTML = DOMPurify.sanitize(dirtyHtml, {
-          ADD_ATTR: ['target', 'rel', 'class', 'align'],
-          ADD_TAGS: ['table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'blockquote', 'del'],
-        });
-
-        if (!isStreaming) {
-          messageEl.querySelectorAll('a').forEach((link) => {
-            if (!(link instanceof HTMLAnchorElement)) return;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-          });
-
-          messageEl.querySelectorAll('pre').forEach((pre) => {
-            if (!(pre instanceof HTMLElement)) return;
-            if (pre.querySelector('.copy-code-btn')) return;
-            const codeEl = pre.querySelector('code');
-            if (!codeEl) return;
-
-            const copyBtn = document.createElement('button');
-            copyBtn.type = 'button';
-            copyBtn.className = 'copy-code-btn';
-            copyBtn.title = 'Copy code';
-            copyBtn.setAttribute('aria-label', 'Copy code');
-            copyBtn.innerHTML = '<i class="uil uil-copy"></i>';
-
-            copyBtn.addEventListener('click', async () => {
-              const codeText = String(codeEl.textContent || '');
-              if (!codeText) return;
-              try {
-                await navigator.clipboard.writeText(codeText);
-                const original = copyBtn.innerHTML;
-                copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-                setTimeout(() => { copyBtn.innerHTML = original; }, 1200);
-              } catch (e) {
-                // ignore clipboard errors
-              }
-            });
-
-            pre.insertBefore(copyBtn, pre.firstChild);
-          });
-
-          messageEl.querySelectorAll('pre code').forEach((block) => {
-            try {
-              if (typeof hljs !== 'undefined') hljs.highlightElement(block);
-            } catch (e) {
-              console.warn('Syntax highlighting error:', e);
-            }
-          });
-        }
-
-        return;
-      }
-
-      const parts = rawText.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
-      let html = '';
-
-      parts.forEach((part) => {
-        if (part.startsWith('```')) {
-          let blockBody = part.slice(3);
-          if (blockBody.endsWith('```')) {
-            blockBody = blockBody.slice(0, -3);
-          }
-
-          let lang = 'plaintext';
-          const firstLineBreak = blockBody.indexOf('\n');
-          if (firstLineBreak > -1) {
-            const possibleLang = blockBody.slice(0, firstLineBreak).trim();
-            if (possibleLang && /^[\w+-]+$/.test(possibleLang)) {
-              lang = possibleLang.toLowerCase();
-              blockBody = blockBody.slice(firstLineBreak + 1);
-            }
-          }
-
-          const codeHtml = this.escapeHtml(blockBody.replace(/\n$/, ''));
-          html += `<pre><button type="button" class="copy-code-btn" title="Copy code" aria-label="Copy code"><i class="uil uil-copy"></i></button><code class="language-${lang}">${codeHtml}</code></pre>`;
-          return;
-        }
-
-        html += this.formatInlineMarkdown(part);
-      });
-
-      messageEl.innerHTML = html;
-
-      // Bind code-copy buttons
-      messageEl.querySelectorAll('.copy-code-btn').forEach((copyBtn) => {
-        if (!(copyBtn instanceof HTMLButtonElement) || copyBtn.dataset.bound === 'true') return;
-        copyBtn.dataset.bound = 'true';
-        copyBtn.addEventListener('click', async () => {
-          const pre = copyBtn.closest('pre');
-          const codeEl = pre ? pre.querySelector('code') : null;
-          const codeText = String(codeEl?.textContent || '');
-          if (!codeText) return;
-          try {
-            await navigator.clipboard.writeText(codeText);
-            const original = copyBtn.innerHTML;
-            copyBtn.innerHTML = '<i class="uil uil-check"></i>';
-            setTimeout(() => {
-              copyBtn.innerHTML = original;
-            }, 1200);
-          } catch (e) {
-            // ignore clipboard errors
-          }
-        });
-      });
-
-      if (isStreaming) return;
-
-      // Highlight code blocks after final render
-      messageEl.querySelectorAll('pre code').forEach((block) => {
-        try {
-          if (typeof hljs !== 'undefined') hljs.highlightElement(block);
-        } catch (e) {
-          console.warn('Syntax highlighting error:', e);
-        }
-      });
-    },
-    async sendMessage(userInput) {
-      const apiKey = runtime.currentSettings.geminiApiKey;
-      if (!apiKey) {
-        const errorEl = this.addMessage('error', 'Google Gemini API key is not set. Please add it in the settings.');
-        const link = document.createElement('a');
-        link.href = 'https://aistudio.google.com/app/api-keys';
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'Get API Key';
-        link.style.cssText = 'color: inherit; text-decoration: underline; margin-left: 5px; font-weight: bold;';
-        errorEl.appendChild(link);
-        return;
-      }
-
-      this.isGenerating = true;
-      this.updateSubmitButtonState(true);
-      this.abortController = new AbortController();
-      let typingIndicator = null;
-
-      try {
-        if (!Array.isArray(this.chatHistories)) this.chatHistories = [];
-
-        if (!this.chatHistories[this.currentChatIndex]) {
-          this.startNewChat();
-        }
-
-        // Ensure messages array exists
-        const currentChat = this.chatHistories[this.currentChatIndex];
-        if (!currentChat.messages) currentChat.messages = [];
-
-        this.addMessage('user', userInput);
-        currentChat.messages.push({ role: 'user', parts: [{ text: userInput }] });
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Show "thinking" indicator while waiting for the API response
-        typingIndicator = document.createElement('div');
-        typingIndicator.className = 'typing-indicator';
-        typingIndicator.setAttribute('role', 'status');
-        typingIndicator.setAttribute('aria-live', 'polite');
-        typingIndicator.innerHTML = `<span class="typing-indicator__label">AI is thinking</span><span class="typing-indicator__dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
-        runtime.aiChatMessages.appendChild(typingIndicator);
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Gemini uses a different role structure and doesn't have a 'system' role in the main chat.
-        // We filter it out and will add it as a system instruction if needed.
-        const chatHistoryForApi = this.chatHistories[this.currentChatIndex].messages
-            .filter(msg => msg.role !== 'system')
-            .map(msg => ({
-                role: msg.role === 'assistant' ? 'model' : 'user', // Gemini uses 'model' for assistant
-                parts: msg.parts || [{ text: msg.content || '' }],
-            }));
-
-        const makeRequest = async (model) => {
-            return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: this.abortController.signal,
-                body: JSON.stringify({ contents: chatHistoryForApi })
-            });
-        };
-
-        let response = await makeRequest(runtime.currentSettings.aiModel);
-
-        // Fallback: If the chosen model doesn't exist (404/400), try a stable one so it still works
-        if (!response.ok && (response.status === 404 || response.status === 400)) {
-            if (runtime.currentSettings.aiModel !== 'gemini-2.0-flash') {
-                response = await makeRequest('gemini-2.0-flash');
-            }
-        }
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error?.message || 'An unknown API error occurred. Check your API key and billing status.');
-        }
-
-        const data = await response.json();
-        const assistantReply = data.candidates[0].content.parts[0].text;
-
-        if (typingIndicator && runtime.aiChatMessages.contains(typingIndicator)) {
-          runtime.aiChatMessages.removeChild(typingIndicator);
-          typingIndicator = null;
-        }
-
-        // Create message element for typing effect
-        const contentEl = this.addMessage('assistant', '');
-        this.scrollToBottom({ forceUnlock: true });
-
-        // Simulate typing with progressive markdown rendering
-        let i = 0;
-        const stepChars = 10;
-        const stepDelayMs = 18;
-
-        await new Promise((resolve) => {
-          this.typingDoneResolver = resolve;
-
-          const typeWriter = () => {
-            if (!this.isGenerating) {
-              this.typingDoneResolver = null;
-              resolve();
-              return;
-            }
-
-            if (i < assistantReply.length) {
-              i = Math.min(assistantReply.length, i + stepChars);
-              const chunk = assistantReply.slice(0, i);
-              const isDone = i >= assistantReply.length;
-              const shouldStickToBottom = !this.autoScrollLocked;
-              this.updateMessage(contentEl, chunk, {
-                isStreaming: true,
-                progressiveMarkdown: true,
-                markdownThrottleMs: 90,
-                forceMarkdown: isDone,
-              });
-              if (shouldStickToBottom) this.scrollToBottom();
-              if (isDone) {
-                this.typingDoneResolver = null;
-                resolve();
-                return;
-              }
-              this.typingTimer = setTimeout(typeWriter, stepDelayMs);
-              return;
-            }
-
-            this.typingDoneResolver = null;
-            resolve();
-          };
-
-          typeWriter();
-        });
-
-        if (!this.isGenerating) return;
-
-        // Final render (adds code-copy buttons, link targets, highlighting, etc.)
-        this.updateMessage(contentEl, assistantReply, { isStreaming: false });
-        this.chatHistories[this.currentChatIndex].messages.push({ role: 'assistant', parts: [{ text: assistantReply }] });
-        this.saveHistories();
-        this.isGenerating = false;
-        this.updateSubmitButtonState(false);
-
-      } catch (error) {
-        if (typingIndicator && runtime.aiChatMessages?.contains(typingIndicator)) {
-          runtime.aiChatMessages.removeChild(typingIndicator);
-          typingIndicator = null;
-        }
-        if (error.name !== 'AbortError') {
-          this.addMessage('error', `Error: ${error.message}`);
-          console.error('AI Chat Error:', error);
-        }
-        this.isGenerating = false;
-        this.updateSubmitButtonState(false);
-      }
-    }
-  };
-return { methods, AI_Chat };
+return { methods };
 }
