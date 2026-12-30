@@ -1,3 +1,5 @@
+import websites from './website-icons.json';
+
 const homeIcons=new Set('immich overseerr seerr home-assistant tautulli nextcloud pi-hole uptime-kuma fileflows sonarr radarr prowlarr qbittorrent paperless-ngx vaultwarden'.split(' '));
 
 // The name may come from an imported layout. Only generated local filenames
@@ -8,8 +10,20 @@ export function localIcon(value) {
   const attrs='data-artwork="'+id+'" class="apps-favicon local-art" aria-hidden="true"';
   if (id.startsWith('mark-')) return '<img '+attrs+' src="./assets/'+name+'.svg" alt="">';
   if (id==='site-zimaos'||id==='site-plexpoint') return '<img '+attrs+' src="./assets/'+name+'.png" alt="">';
-  const sprite=id.startsWith('site-')?(homeIcons.has(name)?'home-server':'site-icons'):'shortcut-art';
-  return '<svg '+attrs+' viewBox="0 0 24 24"><use href="./assets/'+sprite+'.svg#'+name+'" width="24" height="24"/></svg>';
+  // These marks use masks and filters that some browsers drop when
+  // resolved through <use> in another document.
+  if (id==='site-lovable'||id==='site-google-ai-studio') {
+    return '<img '+attrs+' src="./assets/'+(id==='site-lovable'?'lovable':'google-gemini-icon')+'.svg" alt="">';
+  }
+  // Bitmap-only favicons share one horizontal strip of square cells. The
+  // caller controls the icon size, so this scales with both zoom and tiles.
+  const cell=id.startsWith('site-') ? websites.indexOf(name) : -1;
+  if (cell>=0) {
+    const position=100*cell/(websites.length-1);
+    return '<img '+attrs+' src="./assets/website-icons.webp" style="object-fit:cover;object-position:'+position+'% center" alt="">';
+  }
+  const sprite=id.startsWith('site-')?(homeIcons.has(name)?'home-server':'site-icons'):'assets/shortcut-art';
+  return '<svg '+attrs+' viewBox="0 0 24 24"><use href="./'+sprite+'.svg#'+name+'" width="24" height="24"/></svg>';
 }
 
 // The original editor defaulted shortcuts with no saved image to a search

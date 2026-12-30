@@ -49,16 +49,20 @@ function shortcutSprite() {
 // Pinned, locally served artwork from homarr-labs/dashboard-icons at
 // d48edaaa9ee9ba390294d558e30497944d43532a. The source file names are kept
 // with each drawing. SVGs were optimised, styles inlined and IDs namespaced.
-const art=require('./brand-icons.json');
+const art={...require('./brand-icons.json'),...require('./site-vectors.json')};
 function checkedDrawing(name) {
   const value=art[name].svg;
   if (!value.includes('viewBox="') || /<(?:[a-z]*:)?(?:script|image|foreignObject|link|iframe|animate|style|audio|video|set|embed|object)\b|\son[a-z]+\s*=|(?:href|src)="(?!#)|url\((?!#)|[a-z]+script:/i.test(value)) {
     throw Error('Invalid drawing for '+name);
   }
-  return value;
+  return name==='portainer'?value.replaceAll('fill="#000"','fill="#e4f5ff"'):value;
 }
 function siteSprite() {
   const sites=Object.values(require('../features/sites.json')).flat();
+  const strip=require('../features/website-icons.json');
+  if (new Set(strip).size!==strip.length || strip.some(id=>!sites.some(site=>site.id===id))) {
+    throw Error('Unexpected entry in the website icon strip');
+  }
   const ids=new Set();
   const symbols=sites.map(({id,symbol,tint})=>{
     const set=symbol[0]==='@'?lucide:symbol[0]==='!'?logos:simple;
@@ -74,7 +78,10 @@ function siteSprite() {
     }
     return '<symbol id="'+id+'" viewBox="0 0 '+(item.width||set.width)+' '+(item.height||set.height)+'">'+drawing+'</symbol>';
   });
-  fs.writeFileSync('assets/site-icons.svg','<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n'+symbols.join('\n')+'\n</svg>\n');
+  // WebKit can lose gradients when an external <use> has only a fragment.
+  // Chrome and Firefox resolve paint URLs against different documents.
+  // A sibling of index.html works in both, even at a nested install path.
+  fs.writeFileSync('site-icons.svg','<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n'+symbols.join('\n').replaceAll('url(#','url(site-icons.svg#')+'\n</svg>\n');
 }
 
 exports.visuals = () => {
@@ -94,8 +101,8 @@ exports.visuals = () => {
   });
   const services = require('../features/catalog.json').map(item=>item.logo).filter(Boolean);
   const small=Object.values(require('../features/compact-logos.json'));
-  for (const name of new Set(['google-icon','bing','duckduckgo','claude-icon',...small,...services])) {
-    const alternate={steam:'steam',twitch:'twitch','netflix-icon':'netflix'}[name];
+  for (const name of new Set(['google-icon','bing','duckduckgo','claude-icon','lovable',...small,...services])) {
+    const alternate={steam:'steam',twitch:'twitch','netflix-icon':'netflix',lovable:'lovable'}[name];
     const image=alternate?'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '+checkedDrawing(alternate)+'</svg>':svg(logos,name);
     fs.writeFileSync('assets/'+name+'.svg',image);
   }

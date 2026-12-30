@@ -263,23 +263,31 @@ function deploymentBrowser() {
   return chromium.launch(engine==='chromium'?{}:{channel:engine});
 }
 
-test('a rolling deployment cannot mix old HTML, stale entry files or a fallback page into a new offline cache',{timeout:40000},async t=>{
+test('a rolling deployment cannot mix old HTML, icons, stale entry files or a fallback page into a new offline cache',{timeout:40000},async t=>{
   const files=readSite();
   const version=String(files['sw.js']).match(/const APP_CACHE_VERSION = '([^']+)'/)[1];
   const next='dashboard-x-v99-9adecade0123';
   const later={...files};
   for (const file of ['sw.js','index.html']) later[file]=Buffer.from(String(files[file]).replace(version,next));
+  const icon='assets/twitch.svg';
+  const before=createHash('sha256').update(files[icon]).digest('hex').slice(0,12);
+  later[icon]=Buffer.from(String(files[icon])+'\n<!-- updated logo -->');
+  const after=createHash('sha256').update(later[icon]).digest('hex').slice(0,12);
+  later['sw.js']=Buffer.from(String(later['sw.js']).replace(before,after)
+    .replace(/art-[0-9a-f]{12}/,'art-9adecade0123'));
   const settings='/'+Object.keys(files).find(path=>path.startsWith('chunks/settings-'));
   const previous=serveSite(files),current=serveSite(later);
-  const hits=new Map([['/',0],['/script.min.js',0],['/style.min.css',0],[settings,0]]);
+  const hits=new Map([['/',0],['/script.min.js',0],['/style.min.css',0],[settings,0],['/'+icon,0]]);
+  const redownloaded=[];
   let upgrading=false;
   const server=http.createServer((req,res)=>{
     if (!upgrading) return previous(req,res);
     const path=new URL(req.url,'http://localhost').pathname;
+    if (path.startsWith('/assets/') && path.endsWith('.svg') && path!=='/'+icon) redownloaded.push(path);
     if (hits.has(path)) {
       hits.set(path,hits.get(path)+1);
       if (hits.get(path)===1) {
-        if(path==='/') return previous(req,res);
+        if(path==='/' || path==='/'+icon) return previous(req,res);
         if(path===settings) return res.writeHead(200,{'Content-Type':'text/html'}).end(files['index.html']);
         const type=path.endsWith('.js')?'application/javascript':'text/css';
         return res.writeHead(200,{'Content-Type':type}).end('/* stale */');
@@ -303,12 +311,14 @@ test('a rolling deployment cannot mix old HTML, stale entry files or a fallback 
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
   await page.locator('#update-ready button').waitFor();
   for (const [path,count] of hits) assert.ok(count>=2,'Bad file was not retried: '+path);
+  assert.deepEqual(redownloaded,[],'An artwork update can reuse verified icons from the previous install');
   assert.equal(await page.locator('#main-search').inputValue(),'unfinished');
   // Firefox's offline emulation can block navigation before the worker
   // receives it. Stop the actual origin for the same check in every engine.
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   await page.locator('#update-ready button').click();
   await page.waitForFunction(v=>document.querySelector('meta[name=dashboard-version]')?.content===v,next);
+  assert.equal(await page.evaluate(async name=>(await fetch(name)).text(),icon),String(later[icon]));
   await page.locator('body:not(.dashboard-layout-pending) #settings-icon').click();
   await page.locator('#settings-panel.open').waitFor();
   assert.equal(await page.locator('#startup-error[open]').count(),0);

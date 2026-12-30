@@ -11,11 +11,12 @@
     "test:performance": "node tests/performance.cjs",
     "test:performance:slow": "node tests/performance.cjs --slow",
     "test:remember": "node --test tests/remember.cjs",
+    "test:logos": "node --test tests/logos.cjs",
     "test:displays": "node --test tests/displays.cjs",
     "test:browser": "node --test tests/browser.cjs",
     "test:package": "npm run package && node --test tests/package.cjs",
     "test:upgrade": "node --test tests/upgrade.cjs",
-    "test:all": "npm run test:package && npm test && npm run test:browser && npm run test:displays && npm run test:remember && npm run test:performance && npm run test:performance:slow && npm run test:startup && npm run test:reopen",
+    "test:all": "npm run test:package && npm test && npm run test:browser && npm run test:logos && npm run test:displays && npm run test:remember && npm run test:performance && npm run test:performance:slow && npm run test:startup && npm run test:reopen",
     "package": "npm run build && node scripts/package.cjs",
     "preview": "node scripts/site.cjs"
   },

@@ -4187,6 +4187,42 @@ test('wallpaper gallery keeps the page scope, indicates the active photo and con
   assert.deepEqual(external,[]);
 });
 
+test('website icons stay local and show the correct square of artwork across viewport sizes',async t=>{
+  const {page,$,click,reload,resize,external}=await dashboard(t,1390,830);
+  const strip=require('../features/website-icons.json');
+  await click('#edit-shortcut');
+  await click('#browse-apps');
+  await $('#site-category:enabled').waitFor();
+  const icon='[data-artwork="site-currys"]';
+  const inspect=async selector=>{
+    const el=$(selector+' '+icon);
+    await el.waitFor();
+    const box=await el.evaluate(async img=>{
+      await img.decode();
+      const style=getComputedStyle(img);
+      return {slots:img.naturalWidth/img.naturalHeight,fit:style.objectFit,
+        x:parseFloat(style.objectPosition),square:style.width===style.height};
+    });
+    assert.equal(box.fit,'cover');
+    assert.ok(box.square);
+    assert.equal(box.slots,strip.length);
+    assert.equal(Math.round(box.x*(strip.length-1)/100),strip.indexOf('currys'));
+  };
+  await $('#filter-popular').fill('mydcg');
+  await page.waitForFunction(()=>document.querySelector('#app-suggestions svg[data-artwork="site-mydcg"]')?.getBBox().width>0);
+  await $('#filter-popular').fill('currys');
+  await inspect('#app-suggestions');
+  await click('#app-suggestions [aria-label="Currys"]');
+  await click('#shortcut-form .primary');
+  await click('#single-button-edit-btn');
+  await inspect('#apps-loop');
+  await resize(390,844);
+  await inspect('#apps-loop');
+  await reload();
+  await inspect('#apps-loop');
+  assert.deepEqual(external,[]);
+});
+
 test('home server shortcuts use private addresses, local artwork and exact path matching',async t=>{
   const {page,$,click,reload,resize,external}=await dashboard(t,360,740);
   const browse=async()=>{

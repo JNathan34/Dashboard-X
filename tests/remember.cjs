@@ -55,6 +55,10 @@ async function dashboard(t){
       req.headers=await r.allHeaders();
       req.method=r.method();
       session.requests.push(u.pathname.split('/').pop());
+      if (u.pathname==='/api/google/config' && session.oldResponses>0) {
+        session.oldResponses--;
+        return route.fulfill({status:404,json:{available:false}});
+      }
       let status,headers,body;
       const res={writeHead(n,h){status=n;headers=h;},end(data){body=data;}};
       await google(req,res,u.pathname);
@@ -86,6 +90,30 @@ async function dashboard(t){
 }
 const marker=p=>p.evaluate(()=>localStorage.getItem('google_session_id'));
 const connected=p=>p.waitForSelector('#cloud-permissions [data-access=drive][data-ready=true]');
+test('opening Account during a rolling update retries discovery without reusing a Google code',async t=>{
+  const {session,open,signIn}=await dashboard(t);
+  session.oldResponses=1;
+  const p=await open();
+  await signIn(p);
+  await connected(p);
+  assert.deepEqual(session.requests,['config','config','exchange']);
+  assert.deepEqual(session.grants,['authorization_code']);
+  assert.ok(await marker(p));
+});
+
+test('a temporary outage does not hide the 30 day choice for the rest of the tab',async t=>{
+  const {session,open,signIn}=await dashboard(t);
+  session.oldResponses=2;
+  const p=await open();
+  await p.waitForResponse(r=>r.url()===site+'/api/google/config' && session.oldResponses===0);
+  assert.ok(await p.isHidden('#cloud-session-choice'));
+  await p.click('[data-settings-target=settings-apps-section]');
+  await p.click('[data-settings-target=settings-backup-section]');
+  await signIn(p);
+  await connected(p);
+  assert.deepEqual(session.requests,['config','config','config','exchange']);
+});
+
 test('remembered Google access renews after a browser reload, survives a network failure and signs out across tabs',async t=>{
   const {session,open,signIn,ctx}=await dashboard(t);
   const p=await open();

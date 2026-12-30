@@ -131,20 +131,28 @@ function fitScreens(items,map,g) {
 
 export function measureBoard(items,view,{width,height,multiple,groups,editing,gutter=0,banner=0,editingHeight=0}) {
   const narrow=width<620;
-  const landscape=height<=440 && width>=540;
+  const short=height<=360;
+  const landscape=short || (height<=440 && width>=540);
   function measure(arrows) {
     const g=gridFor(width,view,arrows,gutter);
     g.height=height;
     // A maximised video, browser zoom or split-screen can leave a very short
     // window. Keep both corner buttons to the sides instead of losing a row.
     if (landscape) {
-      g.left=Math.max(64,g.left);
-      g.dx=(width-2*g.left+g.gap)/g.cols;
+      const side=short?(editing?32:56):64;
+      g.left=Math.max(side,g.left);
+      g.dx=Math.max(g.gap+1,width-2*g.left+g.gap)/g.cols;
     }
     const profile=narrow?66:88;
     const controls=narrow?106:125;
     let top=view.simple?banner+(narrow?114:106)+(groups?48:0):Math.max(g.edge,banner);
     let footer=editing?Math.max(narrow?120:86,editingHeight+25):height<480?16:narrow?70:84;
+    // Reserve the measured toolbar, even if selection or Undo adds a row.
+    // The one-line app filter is only used outside the editor at high zoom.
+    if (short) {
+      top=view.simple && !editing?banner+50+(groups?42:0):Math.max(8,banner);
+      footer=editing?(editingHeight || (narrow?96:72))+13:8;
+    }
     let available,map,screens;
     // Check actual painted positions, including the first row of *each*
     // overflow screen. A centred layout can use the spaces between controls.

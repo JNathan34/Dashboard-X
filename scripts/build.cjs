@@ -10,7 +10,8 @@ const notices = [
   'SVG Logos by Gil Barbara via Iconify (CC0). Product names and logos belong to their respective owners.',
   'https://github.com/gilbarbara/logos',
   'Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons',
-  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
+  'Website icons and product names are used to identify their respective destinations. The website-icons.webp strip bundles site and app icons in the order listed in features/website-icons.json, including FilePoint. Additional vector adaptations of tab icons and the MyDCG mark are in scripts/site-vectors.json. Logos and trademarks belong to their respective owners. No affiliation or endorsement is implied.',
+  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, lovable.svg, netflix-icon.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
   ...['assets/dm-sans-LICENSE.txt','assets/lucide-LICENSE.txt','node_modules/dompurify/LICENSE',
     'node_modules/marked/LICENSE','node_modules/highlight.js/LICENSE'].map(file=>
       file+'\n'+require('node:fs').readFileSync(file,'utf8').replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim())
@@ -65,11 +66,20 @@ Promise.all([
   const versionMarker=/<meta name="dashboard-version" content="[^"]*">/;
   if (!versionMarker.test(updated)) throw Error('Missing dashboard version in index.html');
   const assets = (await fs.readdir('assets')).filter(file => /\.(?:svg|webp|woff2|png)$/.test(file)).map(file=>'assets/'+file);
+  assets.push('home-server.svg','site-icons.svg');
   const shell = [...chunks, ...assets].sort();
   const art = createHash('sha256');
-  for (const file of assets.sort()) art.update(file).update(await fs.readFile(file));
-  const worker=versionEntries(originalWorker).replace(/const VISUAL_CACHE = cachePrefix\+'art-[a-f0-9]{12}';/,
-    `const VISUAL_CACHE = cachePrefix+'art-${art.digest('hex').slice(0,12)}';`);
+  const fingerprints={};
+  for (const file of assets.sort()) {
+    const bytes=await fs.readFile(file);
+    art.update(file).update(bytes);
+    fingerprints['./'+file]=createHash('sha256').update(bytes).digest('hex').slice(0,12);
+  }
+  const worker=versionEntries(originalWorker)
+    .replace(/const VISUAL_CACHE = cachePrefix\+'art-[a-f0-9]{12}';/,
+      `const VISUAL_CACHE = cachePrefix+'art-${art.digest('hex').slice(0,12)}';`)
+    .replace(/const VISUAL_DIGESTS = \{.*\};/, 'const VISUAL_DIGESTS = '+JSON.stringify(fingerprints)+';');
+  if (!worker.includes(JSON.stringify(fingerprints))) throw Error('Missing visual fingerprints in sw.js');
   const revision = createHash('sha256');
   revision.update(worker.replace(/const APP_CACHE_VERSION = '[^']+';/, '')
     .replace(/\/\/ BEGIN GENERATED CHUNKS[\s\S]*?\/\/ END GENERATED CHUNKS/, ''));

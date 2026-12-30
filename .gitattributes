@@ -10,4 +10,4 @@ chunks/*.js linguist-generated=true whitespace=-blank-at-eol
 script.min.js linguist-generated=true
 style.min.css linguist-generated=true
 assets/shortcut-art.svg linguist-generated=true
-assets/site-icons.svg linguist-generated=true
+site-icons.svg linguist-generated=true

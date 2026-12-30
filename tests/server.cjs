@@ -40,7 +40,7 @@ test('the server snapshot only serves package files, compresses and limits cache
   assert.equal((await call('/sw.js',{headers:{'accept-encoding':'br;q=0, gzip;q=0.0'}})).headers['content-encoding'],undefined);
   assert.equal((await call(script,{method:'HEAD'})).body.length,0);
   assert.equal((await call(script.split('?')[0])).headers['cache-control'],'no-cache');
-  assert.equal((await call('/sw.js')).headers['cache-control'],'no-cache');
+  assert.equal((await call('/sw.js')).headers['cache-control'],'private, no-cache, no-store, max-age=0');
 });
 
 test('server sessions protect charts, posters, requests and private actions throughout login and logout',async t=>{

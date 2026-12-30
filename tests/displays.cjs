@@ -59,6 +59,10 @@ async function inspect(p,label='') {
     for (const [i,t] of tiles.entries()) {
       for (const other of tiles.slice(i+1).concat(controls)) if (hit(t,other)) problems.push(['overlap',t,other]);
     }
+    const actions=visible('#edit-tools,#dock-actions button,#user-profile-pic,#page-arrows button,#app-filter,#shelf-actions button,#app-groups').map(rect);
+    for (const [i,action] of actions.entries()) {
+      for (const other of actions.slice(i+1)) if (hit(action,other)) problems.push(['controls overlap',action,other]);
+    }
     const viewport=document.scrollingElement;
     if (viewport.scrollHeight>innerHeight+1||viewport.scrollWidth>innerWidth+1||scrollX||scrollY) problems.push(['scroll',viewport.scrollWidth,viewport.scrollHeight,scrollX,scrollY]);
     const hot=visible('#edit-tools')[0];
@@ -93,6 +97,24 @@ async function swap(p){
   await p.mouse.move(1,1);
   await settled(p);
 }
+test('high zoom keeps the arrows clear of the profile, settings and wrapped toolbar',async t=>{
+  const p=await context(t,2);
+  for (const preset of ['home','simple','plan']) {
+    if (preset!=='home') await addPage(p,preset);
+    for (const mode of ['view','edit']) {
+      if (mode==='edit') await edit(p);
+      const saved=await state(p);
+      for (const size of [[768,320],[600,300],[540,266],[460,218],[384,195],[320,240],[320,180],[273,184],[640,146],desktop]) {
+        await resize(p,size);
+        const board=await inspect(p,preset+' '+mode);
+        assert.ok(board.tiles.length);
+        assert.equal(await state(p),saved);
+      }
+      if (mode==='edit') await edit(p);
+    }
+  }
+});
+
 test('the same tab preserves an edited grid across monitor, zoom and orientation changes',async t=>{
   const p=await context(t,1.25);
   const home=await inspect(p);

@@ -574,7 +574,9 @@ export function createSettings(runtime) {
         section.setAttribute('aria-label',item.textContent.trim());
         if (section.hidden) continue;
         if (item===lookup('server')) runtime.OneButtonEditor.server?.show();
-        if (item===lookup('backup') && !section.dataset.connected) {
+        if (item===lookup('backup') && section.dataset.connected==='true') {
+          runtime.CloudManager.checkRemember();
+        } else if (item===lookup('backup') && !section.dataset.connected) {
           section.dataset.connected='pending';
           runtime.CloudManager.ensureLoaded().then(manager => {
             manager.init();

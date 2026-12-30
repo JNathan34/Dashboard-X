@@ -137,6 +137,46 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
   body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {height:37px;width:37px;min-width:0;padding:0;font-size:0;gap:0}
   body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {font-size:19px}
 }
+/* High browser zoom can leave less than a phone's landscape height. Keep
+   the controls beside the board and centre arrows above a wrapped toolbar. */
+@media(max-height:360px) {
+  :root {--corner-bottom:max(7px,env(safe-area-inset-bottom));--corner-right:max(8px,env(safe-area-inset-right))}
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic {top:7px;left:8px}
+  body.one-button-mode .launcher-header #page-arrows button {height:36px;top:min(calc(50% - 18px),calc(100dvh - 129px))}
+  body.one-button-mode.one-button-edit .launcher-header #page-arrows button {top:calc(var(--board-middle) - 18px)}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools {max-width:calc(100vw - 12px);gap:2px;padding:4px;border-radius:20px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:32px;min-width:32px;padding:0 6px;gap:4px;font-size:.82rem}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:32px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-edit-btn {padding-inline:9px}
+  body.board-layout.simple-page .apps-heading {top:6px;left:var(--board-left);right:var(--board-left);height:36px;gap:5px}
+  body.board-layout.simple-page .apps-heading #app-filter {position:static;margin:0 auto 0 0;width:0;height:36px;padding:0 10px}
+  body.board-layout.simple-page .apps-heading #shelf-actions {gap:5px}
+  body.board-layout.simple-page .apps-heading #shelf-actions button {height:34px;width:34px;font-size:17px}
+  body.board-layout.simple-page #app-groups:not([hidden]) {top:46px}
+  body.board-layout.simple-page .apps-heading h2,
+  body.board-layout.simple-page.one-button-edit .apps-heading,
+  body.board-layout.simple-page.one-button-edit #app-groups:not([hidden]) {display:none}
+}
+@media(max-height:200px) {
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic,
+  body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn,
+  body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {height:30px;width:30px}
+  body.one-button-mode .launcher-header #page-arrows button {top:min(calc(50% - 18px),calc(100dvh - 113px))}
+}
+@media(max-height:160px) {
+  :root {--corner-bottom:4px}
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic {top:4px}
+  body.one-button-mode.board-layout .launcher-header #dock-actions {gap:3px}
+  body.one-button-mode.board-layout .launcher-header button#user-profile-pic,
+  body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn,
+  body.one-button-mode.board-layout .launcher-header #dock-actions #settings-icon {height:26px;width:26px}
+  body.one-button-mode .launcher-header #page-arrows button {height:26px;top:min(calc(50% - 13px),calc(100dvh - 90px))}
+  body.one-button-mode.one-button-edit .launcher-header #page-arrows button {top:calc(var(--board-middle) - 13px)}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools {padding:2px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:26px;min-width:26px;padding-inline:4px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:26px}
+  body.one-button-mode.one-button-edit .launcher-header #edit-tools button i {font-size:16px}
+}
 #settings-panel #page-appearance {display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;align-items:center}
 #settings-panel .scope-picker {background:#0b102337;padding:4px;border-radius:28px;display:flex;border:1px solid #fff2}
 #settings-panel .scope-picker button {color:white;cursor:pointer;font:550 .93rem 'DM Sans',sans-serif;background:transparent;border:0;border-radius:24px;padding:9px 16px}

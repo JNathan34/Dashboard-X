@@ -54,7 +54,7 @@ For a five-column launcher, choose **Centred** in **Layouts**. Change the number
 
 ## Apps, widgets and search
 
-**Shortcut → Browse all** opens a searchable collection of 479 apps and sites. Choose a name like Immich or Overseerr and supply your own server address. You can also paste a website address directly. **Edit → Designs → Simple apps** makes a separate page with its own searchable shortcuts and optional groups. Adding a shortcut there leaves your other pages alone. Import a browser bookmarks file under **Settings → Shortcuts**.
+**Shortcut → Browse all** opens a searchable collection of 479 apps and sites. Their icons come with the dashboard and work offline after the first visit. Choose a name like Immich or Overseerr and supply your own server address. You can also paste a website address directly. **Edit → Designs → Simple apps** makes a separate page with its own searchable shortcuts and optional groups. Adding a shortcut there leaves your other pages alone. Import a browser bookmarks file under **Settings → Shortcuts**.
 
 ![Choose a shortcut by category or search for it by name](docs/directory.webp)
 

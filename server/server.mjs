@@ -51,7 +51,12 @@ function sendFile(files,req,res,url) {
   if (!file) return reply(res,404,{error:'File not found.'});
   const hashed=/^\/chunks\/[\w-]+-[A-Z0-9]{8}\.js$/.test(name);
   const versioned=/^\/(?:script\.min\.js|style\.min\.css)$/.test(name)&&/^\d+-[a-f0-9]{12}$/.test(url.searchParams.get('v')||'');
-  res.setHeader('Cache-Control',hashed||versioned?'public, max-age=31536000, immutable':/\.(html|js)$/.test(name)?'no-cache':'public, max-age=1800, must-revalidate');
+  // An edge can replace plain "no-cache" on .js with its browser TTL.
+  // Keep the worker update check fresh even when bundles live for a year.
+  const cache=hashed||versioned?'public, max-age=31536000, immutable'
+    :name==='/sw.js'?'private, no-cache, no-store, max-age=0'
+    :/\.(html|js)$/.test(name)?'no-cache':'public, max-age=1800, must-revalidate';
+  res.setHeader('Cache-Control',cache);
   res.setHeader('Content-Type',file.mime);
   res.setHeader('ETag',file.etag);
   res.setHeader('Vary','Accept-Encoding');

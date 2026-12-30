@@ -7,7 +7,7 @@ const driveFile=/^[\w-]{1,80}\.json$/.test(runtime.CONFIG.GOOGLE.DRIVE_FILE)?run
 const markerKey='google_session_id';
 async function accountRequest(action,data={}) {
   const response=await fetch('/api/google/'+action,{
-    method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(13500),
+    method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(action==='config'?4000:13500),
     headers:{'Content-Type':'application/json','X-Requested-With':'XmlHttpRequest','X-Dashboard-Action':'1'},
     body:JSON.stringify(data)
   });
@@ -17,7 +17,13 @@ async function accountRequest(action,data={}) {
 const CloudManager = {
     checkRemember() {
       if (location.protocol!=='https:' || localStorage.temporary) return;
-      this.checkingSession??=accountRequest('config').then(result=>{
+      // A new dashboard can reach an edge that is still serving the previous
+      // API. Only retry the capability check, never a one-use sign-in code.
+      this.checkingSession??=accountRequest('config').catch(async error=>{
+        if (!navigator.onLine || (error.status && ![404,408,500,502,503,504].includes(error.status))) throw error;
+        await new Promise(resolve=>setTimeout(resolve,650));
+        return accountRequest('config');
+      }).then(result=>{
         this.canRemember=!!result.available && result.clientId===runtime.CONFIG.GOOGLE.CLIENT_ID.trim();
         this.showPermissions();
       }).catch(()=>{this.checkingSession=null;});
@@ -177,6 +183,9 @@ const CloudManager = {
           if (!this.accessToken || Date.now()>=this.accessUntil-60000) this.restoreSession();
         };
         window.addEventListener('online',resume);
+        window.addEventListener('online',()=>{
+          if (this.btnEl?.offsetWidth) this.checkRemember();
+        });
         window.addEventListener('pageshow',resume);
         document.addEventListener('visibilitychange',resume);
         window.addEventListener('storage',event=>{
@@ -388,7 +397,7 @@ const CloudManager = {
         const button = action==='switch'?this.switchBtn:action==='grant'?this.grantBtn:this.btnEl;
         if (button) button.disabled = true;
         this.log('Connecting to Google…');
-        return Promise.all([this.prepareSignIn(),this.checkingSession]).then(() => {
+        return Promise.all([this.prepareSignIn(),this.checkRemember()]).then(() => {
           if (revision!==this.authRevision || !this.tokenClient || !button?.offsetWidth) return;
           // A slow download can outlast the browser's popup permission.
           if (navigator.userActivation?.isActive === false) {

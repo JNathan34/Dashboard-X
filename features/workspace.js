@@ -330,6 +330,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     body.style.setProperty('--board-left',g.left+'px');
     body.style.setProperty('--board-gap',g.gap+'px');
     body.style.setProperty('--board-height',innerHeight+'px');
+    body.style.setProperty('--board-middle',Math.round(board.top+board.available/2)+'px');
     let changed=false;
     for (const {id,type} of list) {
       const tile=elements.get(id);
