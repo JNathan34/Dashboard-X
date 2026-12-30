@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Your favourite apps, search, weather, tasks, notes and calendar in one place.">
   <meta name="theme-color" content="#0a101e">
-  <meta name="dashboard-version" content="dashboard-x-v59-c7a3479e9416">
+  <meta name="dashboard-version" content="dashboard-x-v59-a535755d6345">
   <meta name="color-scheme" content="dark">
 
   <link rel="manifest" href="manifest.webmanifest">
@@ -585,12 +585,56 @@
           prompt.hidden = false;
           prompt.querySelector('button').onclick = () => location.reload();
         });
-        service.addEventListener('controllerchange', () => {
-          service.controller?.postMessage({type:'dashboard-version'});
-        });
-        service.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
-          // Caching is an enhancement; the dashboard still works without it.
-        });
+        // An update can finish while a tab is suspended. Ask the active
+        // worker again on return, without fetching anything on a warm start.
+        const readVersion = () => {
+          if (!refreshing) service.controller?.postMessage({type:'dashboard-version'});
+        };
+        service.addEventListener('controllerchange', readVersion);
+        let current, retry, retried = false, checkedAt = Date.now();
+        const checkUpdate = () => {
+          if (refreshing || !navigator.onLine || current?.installing) return;
+          clearTimeout(retry);
+          checkedAt = Date.now();
+          if (current?.active) current.update().catch(tryLater);
+          else register();
+        };
+        // A CDN may still be publishing files when the first install runs.
+        // Make one delayed attempt, then wait for a reconnect or a later visit.
+        function tryLater() {
+          if (retried || refreshing || !navigator.onLine) return;
+          retried = true;
+          retry = setTimeout(checkUpdate, 12000);
+        }
+        function register() {
+          service.register('./sw.js', { updateViaCache: 'none' }).then(registration => {
+            if (current === registration) return;
+            current = registration;
+            let watched;
+            const watch = () => {
+              const next = registration.installing;
+              if (!next || next === watched) return;
+              watched = next;
+              const changed = () => {
+                if (next.state === 'installing') return;
+                next.removeEventListener('statechange', changed);
+                if (next.state === 'redundant' && current === registration) tryLater();
+              };
+              next.addEventListener('statechange', changed);
+            };
+            registration.addEventListener('updatefound', watch);
+            watch();
+          }).catch(tryLater);
+        }
+        function resume() {
+          if (document.hidden || refreshing) return;
+          readVersion();
+          if (Date.now() - checkedAt > 15 * 60 * 1000) checkUpdate();
+        }
+        window.addEventListener('online', checkUpdate);
+        window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
+        document.addEventListener('visibilitychange', resume);
+        register();
       };
       window.addEventListener('dashboard-ready', prepareCache);
       window.addEventListener('load', prepareCache);

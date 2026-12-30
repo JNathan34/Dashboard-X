@@ -343,3 +343,68 @@ test('a deployment that never finishes leaves the last working release available
   await page.locator('#settings-icon').click();
   await page.locator('#settings-panel.open').waitFor();
 });
+
+test('an open dashboard recovers after reconnecting mid-deployment and missing the first update message',{timeout:55000},async t=>{
+  const files=readSite();
+  const version=String(files['sw.js']).match(/const APP_CACHE_VERSION = '([^']+)'/)[1];
+  const next='dashboard-x-v99-22deee12abcd';
+  const later={...files};
+  for (const file of ['sw.js','index.html']) later[file]=Buffer.from(String(files[file]).replace(version,next));
+  const old=serveSite(files),current=serveSite(later);
+  let publish=false,ready=false,attempts=0;
+  const server=http.createServer((req,res)=>{
+    if (!publish) return old(req,res);
+    const path=new URL(req.url,'http://localhost').pathname;
+    if (path==='/sw.js') attempts++;
+    if (path==='/' && !ready) return old(req,res);
+    current(req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const browser=await deploymentBrowser();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.route(/^https:/,r=>r.abort());
+  page.setDefaultTimeout(12000);
+  await page.addInitScript(target=>{
+    // Reproduce a suspended tab that misses its controller's first reply.
+    navigator.serviceWorker.addEventListener('message',e=>{
+      if (e.data?.version===target && !window.resumed) {
+        window.missedVersion=true;
+        e.stopImmediatePropagation();
+      }
+    });
+  },next);
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  const draft=page.locator('.one-button-todo-input').first();
+  await draft.fill('Keep this draft open');
+  await page.evaluate(async()=>{
+    const registration=await navigator.serviceWorker.ready;
+    registration.addEventListener('updatefound',()=>{
+      const worker=registration.installing;
+      worker.addEventListener('statechange',()=>{
+        if(worker.state==='redundant') window.failedInstall=true;
+      });
+    },{once:true});
+  });
+  publish=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(()=>window.failedInstall);
+  assert.equal(await page.locator('meta[name="dashboard-version"]').getAttribute('content'),version);
+  assert.equal(await draft.inputValue(),'Keep this draft open');
+  ready=true;
+  await page.waitForFunction(()=>window.missedVersion,null,{timeout:26500});
+  assert.ok(attempts>=2,'The page should retry the failed update once');
+  assert.ok(await page.locator('#update-ready').isHidden());
+  await page.evaluate(()=>{
+    window.resumed=true;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.locator('#update-ready button').waitFor();
+  assert.equal(await draft.inputValue(),'Keep this draft open');
+  await draft.press('Enter');
+  await page.locator('#update-ready button').click();
+  await page.waitForFunction(v=>document.querySelector('meta[name="dashboard-version"]')?.content===v,next);
+  await page.getByText('Keep this draft open',{exact:true}).first().waitFor();
+});

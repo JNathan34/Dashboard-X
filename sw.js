@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v59-c7a3479e9416';
+const APP_CACHE_VERSION = 'dashboard-x-v59-a535755d6345';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
