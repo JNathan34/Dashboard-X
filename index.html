@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Your favourite apps, search, weather, tasks, notes and calendar in one place.">
   <meta name="theme-color" content="#0a101e">
-  <meta name="dashboard-version" content="dashboard-x-v59-26d59a817b2b">
+  <meta name="dashboard-version" content="dashboard-x-v59-25f2973c6f7a">
   <meta name="color-scheme" content="dark">
 
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/app-180.png">
-  <script src="script.min.js?v=59-39e5101b2095" type="module" fetchpriority="high"></script>
+  <script src="script.min.js?v=59-1c790e6ba05a" type="module" fetchpriority="high"></script>
   <link rel="icon" href="assets/dashboard.svg" type="image/svg+xml">
   <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Styles -->
@@ -554,7 +554,12 @@
         dialog.querySelector('button').onclick = () => location.reload();
         dialog.addEventListener('cancel', event => event.preventDefault());
         dialog.showModal();
-      }, 0);
+      }, 200);
+    }, { once: true });
+    // Late stylesheet or module recovery can finish after the retry prompt.
+    window.addEventListener('dashboard-ready', () => {
+      const dialog = document.getElementById('startup-error');
+      if (dialog.open) dialog.close();
     }, { once: true });
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       // Begin caching once the dashboard works, even if a slow third-party

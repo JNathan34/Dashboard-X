@@ -125,11 +125,16 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await page.locator('.one-button-ai-input').fill('Performance test');
     await page.locator('.one-button-ai-form').evaluate(form => form.requestSubmit());
     await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Google Gemini API key'));
+    const openMobileSettings=async()=>{
+      assert.ok(await page.locator('#settings-icon').isHidden(),'A phone leaves only the corner arrow visible');
+      await page.locator('#dock-toggle').click();
+      await page.locator('#settings-icon').click();
+      await page.locator('#settings-panel.open').waitFor();
+    };
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Mobile has no horizontal overflow');
-    await page.locator('#settings-icon').click();
-    await page.locator('#settings-panel.open').waitFor();
+    await openMobileSettings();
     assert.ok(await page.locator('.settings-sections').evaluate(el => el.getBoundingClientRect().width > 250), 'Mobile Settings keeps a usable content column');
     await page.click('[data-settings-target=settings-interface-section]');
     await page.click('[data-settings-target=settings-designs-section]');
@@ -139,8 +144,7 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await measure('offline');
     assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
     assert.ok((await page.evaluate(() => localStorage.getItem('dashboard_single_widget_settings'))).includes('Saved notes'));
-    await page.locator('#settings-icon').click();
-    await page.locator('#settings-panel.open').waitFor();
+    await openMobileSettings();
     await page.keyboard.press('Escape');
     const offlinePage = await context.newPage();
     offlinePage.setDefaultTimeout(8000);
@@ -166,7 +170,10 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     });
     assert.ok(installable,'Manifest and install icons load offline');
     await offlinePage.close();
-    // Cache a response in real IndexedDB, then prove it survives a page reload.
+    // With permission to confirm the same location, a stale forecast must
+    // survive an offline reload. Denying location intentionally forgets it.
+    await context.setGeolocation({latitude:51.5,longitude:-0.1});
+    await context.grantPermissions(['geolocation'],{origin});
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open('dashboard-cache', 1);
@@ -176,7 +183,7 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
       });
       await new Promise((resolve, reject) => {
         const tx = db.transaction('responses', 'readwrite');
-        tx.objectStore('responses').put({ savedAt: Date.now(), data: {
+        tx.objectStore('responses').put({ savedAt: Date.now()-20*60000, source:{device:true,latitude:51.5,longitude:-0.1}, data: {
           latitude: 51.5, longitude: -0.1, current_weather: { temperature: 19, weathercode: 0, is_day: 1, windspeed: 4 }
         } }, 'weather');
         tx.oncomplete = resolve;
@@ -185,7 +192,7 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
       db.close();
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => [...document.querySelectorAll('.weather-temp')].some(el => el.textContent.includes('19')));
+    await page.waitForFunction(() => [...document.querySelectorAll('[aria-busy=false] .weather-temp')].some(el => el.textContent.includes('19')));
     assert.ok((await page.locator('[data-id="widget-weather"]').innerText()).includes('Saved weather'));
     assert.equal(await page.locator('#fatal-error-overlay').count(), 0);
     // A failed send is intentionally a draft. Check recovery after two offline
@@ -216,8 +223,7 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await page.locator('#update-ready button').click();
     await page.waitForFunction(v=>document.querySelector('script[src*="v='+v+'-"]') && window.dashboardReady>0,upgrade);
     assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
-    await page.locator('#settings-icon').click();
-    await page.locator('#settings-panel.open').waitFor();
+    await openMobileSettings();
     await page.locator('#import-settings-input').setInputFiles(path.join(__dirname, 'fixtures/custom-dashboard.json'));
     await page.locator('#restore-backup .primary').click();
     await page.locator('[data-id="widget-text-audit"]').waitFor();

@@ -141,6 +141,29 @@ test('failed startup files offer a retry without changing saved content', async 
   }
 });
 
+test('a delayed startup clears the retry dialog and restores usable shortcuts', async t=>{
+  const context=await browser.newContext({serviceWorkers:'block'});
+  let resume;
+  const held=new Promise(resolve=>{resume=resolve;});
+  t.after(async()=>{resume();await context.close();});
+  await context.route(/^https:/,route=>route.abort());
+  const page=await context.newPage();
+  page.setDefaultTimeout(6000);
+  // Hold the real module until after the fallback has appeared.
+  await page.route(url=>url.pathname==='/script.min.js',async route=>{
+    if (new URL(route.request().url()).searchParams.has('late')) {
+      await held;
+      return route.continue();
+    }
+    return route.fulfill({contentType:'application/javascript',body:'import("./script.min.js?late");'});
+  });
+  await page.goto(origin,{waitUntil:'domcontentloaded'});
+  await page.locator('#startup-error[open]').waitFor();
+  resume();
+  await page.locator('body:not(.dashboard-layout-pending) a.apps-item[href]').first().click({trial:true});
+  assert.equal(await page.locator('#startup-error').isVisible(),false);
+});
+
 test('responsive home, app filter, keyboard navigation and local suggestions work privately',async t=>{
   const {page,$,click,key,resize,external,reload}=await dashboard(t,1440,900,automatic);
   assert.equal(await page.locator('.app-mark').count(),5);
@@ -4423,4 +4446,75 @@ test('a narrow clock replaces its long date with a single compact date in both v
   await click('#single-button-edit-btn');
   await style.evaluate(el=>el.remove());
   assert.ok(await date.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>14 && getComputedStyle(el,'::after').content==='none'));
+});
+
+test('a failed forecast after travelling cannot label the last city as current',async t=>{
+  let failed=false;
+  const calls=[];
+  const {page,$,click,reload}=await dashboard(t,1366,768,{},{
+    geolocation:{latitude:52.235,longitude:-1.685},permissions:['geolocation'],
+    beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
+      const url=new URL(route.request().url());
+      const latitude=Number(url.searchParams.get('latitude')),longitude=Number(url.searchParams.get('longitude'));
+      calls.push(latitude);
+      if(failed) return route.abort();
+      return route.fulfill({json:{latitude,longitude,current_weather:{is_day:1,temperature:latitude>50?9:26,weathercode:2,windspeed:10}}});
+    })
+  });
+  const value=$('.one-button-weather-widget[aria-busy=false] .weather-temp');
+  await value.waitFor();
+  assert.equal(await value.textContent(),'9°C');
+  await reload();
+  await value.waitFor();
+  assert.equal(calls.length,1);
+  failed=true;
+  await page.context().setGeolocation({latitude:41.15,longitude:-8.62});
+  const failure=page.waitForEvent('requestfailed',r=>r.url().startsWith('https://api.open-meteo.com/'));
+  await reload();
+  await failure;
+  await $('.one-button-weather-widget[aria-busy=false]').waitFor();
+  assert.ok(await value.isHidden(),'A new location must never show the old reading');
+  assert.equal(calls.at(-1),41.15);
+  assert.ok(await $('.weather-setup').isVisible());
+  failed=false;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await value.waitFor();
+  assert.equal(await value.textContent(),'26°C');
+  await click('.weather-temp');
+  await $('#weather-panel[open]').waitFor();
+  assert.equal(await $('#weather-panel h2').textContent(),'Current location');
+});
+
+test('a pending or denied location prompt never exposes the previous device forecast',async t=>{
+  let calls=0;
+  const {page,$,reload}=await dashboard(t,1440,900,{},{
+    geolocation:{latitude:53.38,longitude:-1.47},permissions:['geolocation'],
+    beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
+      calls++;
+      return route.fulfill({json:{latitude:53.38,longitude:-1.47,current_weather:{temperature:17,weathercode:3,is_day:1}}});
+    })
+  });
+  const weather=$('.weather-temp');
+  await weather.waitFor();
+  await reload();
+  await weather.waitFor();
+  assert.equal(calls,1,'the device reading is now cached');
+  await page.addInitScript(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+    getCurrentPosition(_ok,deny) {window.refuseLocation=()=>deny({code:1});}
+  }}));
+  await reload();
+  await page.waitForFunction(()=>window.refuseLocation!=null);
+  assert.ok(await weather.isHidden());
+  await page.evaluate(()=>window.refuseLocation());
+  await $('.weather-setup:has-text("Choose a city")').waitFor();
+  assert.ok(await weather.isHidden());
+  await page.waitForFunction(()=>new Promise(resolve=>{
+    const request=indexedDB.open('dashboard-cache',1);
+    request.onsuccess=()=>{
+      const db=request.result;
+      const read=db.transaction('responses').objectStore('responses').get('weather');
+      read.onsuccess=()=>{db.close();resolve(!read.result);};
+    };
+  }));
+  assert.equal(calls,1);
 });

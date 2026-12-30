@@ -369,6 +369,10 @@ export function createWeather(editor,getTimeFormat) {
     if ((!city && !device) || (fresh && !checkDevice)) {
       return render();
     }
+    // A new tab can open after a journey or after location permission was
+    // revoked. Keep the old reading out of the card until the device replies.
+    const unverified=checkDevice && !useDevice ? cached : null;
+    if (unverified) cached=null;
     loading=true;
     render();
     const controller=new AbortController();
@@ -377,10 +381,17 @@ export function createWeather(editor,getTimeFormat) {
     try {
       coords=city || await locateDevice();
       if (generation!==request) return;
-      // A new tab can open somewhere else while the saved forecast is
-      // still fresh. Reuse it only after checking the approximate location.
-      if (fresh && checkDevice && coords.latitude===cached.source?.latitude &&
-          coords.longitude===cached.source?.longitude) {
+      if (unverified) cached=unverified;
+      if (device && !useDevice && cached && !matches(cached,coords)) {
+        // Even a failed network request must not bring back the weather
+        // for a previous location under the current location label.
+        cached=null;
+        status='';
+        panel?.close();
+        clearWeatherCache().catch(()=>{});
+        render();
+      }
+      if (fresh && checkDevice && cached) {
         status='';
         return;
       }
@@ -399,6 +410,7 @@ export function createWeather(editor,getTimeFormat) {
       writeWeatherCache(data,source).catch(()=>{});
     } catch (error) {
       if (generation!==request) return;
+      if (!coords && unverified) cached=unverified;
       const reason=coords?'Forecast unavailable':error?.code===1?'Location blocked. Choose a city.':'Location unavailable. Choose a city.';
       if (error?.code===1 && !coords && cached && !cached.source?.name && !pinnedCity()) {
         cached=null;

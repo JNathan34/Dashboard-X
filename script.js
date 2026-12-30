@@ -7096,4 +7096,7 @@ function startDashboard() {
   }
 }
 
-startDashboard();
+// Let the browser paint native shortcuts before measuring and binding the grid.
+// Empty boards and background tabs can initialise immediately.
+if (!document.hidden && document.querySelector('a.instant-link')) setTimeout(startDashboard, 0);
+else startDashboard();
