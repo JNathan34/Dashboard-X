@@ -8,7 +8,7 @@ body.one-button-mode #apps .one-button-ai-widget.fullscreen {
   --chat-text:calc(1.01rem * var(--ai-font-scale));
   padding:clamp(14px,2.2vw,30px);
   gap:12px;
-  background:radial-gradient(ellipse at 28% -30%,rgba(var(--brand-rgb),.14),transparent 68%),linear-gradient(148deg,#192338fa,#0a111ffa);
+
 }
 body.one-button-mode #apps .one-button-ai-title {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0;flex:1;text-align:left}
 body.one-button-mode #apps .fullscreen .one-button-ai-toolbar {flex-shrink:0}

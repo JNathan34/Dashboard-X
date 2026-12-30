@@ -211,7 +211,7 @@ body .widget-picker-item:is(:hover,:focus-visible) {background:#ffffff1d;border-
 }
 body.reduce-motion,body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after {
   animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;
-  transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important
+  transition-duration:0s!important;transition-delay:0s!important;scroll-behavior:auto!important
 }
 
 
@@ -316,7 +316,7 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 .dashboard-guide small {color:#c3d0e6}
 
 
-/* Service artwork uses the same rules in the launcher and shortcut picker. */
+/* The first six suggestions work offline. Expand into a searchable directory. */
 #app-suggestions {
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:5px;gap:10px;margin:0 -5px -5px;
   max-height:min(230px,35dvh);overflow-y:auto;scrollbar-width:thin
@@ -326,10 +326,22 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 #browse-apps {color:#c9e2ff;font-size:.9rem;height:28px;padding:0 8px}
 #browse-apps[hidden],#filter-popular[hidden],#popular-empty[hidden] {display:none}
 #shortcut-form.browsing > :is(label,.shortcut-fields,.dialog-actions,.form-error) {display:none}
-#filter-popular {margin:4px 0 14px;width:100%}
-#shortcut-form.browsing #app-suggestions {height:min(370px,48dvh);max-height:none;align-content:start;overscroll-behavior:contain}
+#shortcut-dialog {width:min(528px,94vw)}
+#shortcut-dialog:has(.browsing) {width:min(910px,94vw)}
+#shortcut-form, #shortcut-form > *, .quick-apps {min-width:0}
+#directory-filters:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) minmax(138px,32%);gap:10px;margin:10px 0 16px}
+#directory-filters :is(select,input) {grid-column:auto;margin:0;width:100%;min-width:0}
+#directory-status {font-size:.9rem;color:#d6e6f8;margin:10px 0}
+#site-category {cursor:pointer;appearance:auto;padding-right:9px}
+#site-category option {background:#202b39;color:white}
+#directory-filters[hidden],#directory-status[hidden] {display:none}
+#shortcut-form.browsing #app-suggestions {
+  grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));
+  height:min(500px,55dvh);max-height:none;align-content:start;overscroll-behavior:contain;
+  scrollbar-color:#ffffff57 transparent;scrollbar-gutter:stable
+}
 #shortcut-form.browsing #app-suggestions:empty {display:none}
-#popular-empty {height:min(365px,48dvh);font-size:.94rem;line-height:1.55;color:#d0dbed;padding:16px 0}
+#popular-empty {height:min(500px,55dvh);font-size:.94rem;line-height:1.55;color:#d0dbed;padding:16px 0}
 body.one-button-mode [data-brand="plex"] .app-mark {
   color:white;font-size:calc(var(--tile-size,100cqw)*.214);line-height:1;letter-spacing:-.055em
 }
@@ -338,22 +350,45 @@ body.one-button-mode :is([data-brand="telegram"],[data-brand="onedrive"],[data-b
   font-size:calc(var(--tile-size,100cqw)*.108)
 }
 #app-suggestions button {
-  width:100%;min-width:0;aspect-ratio:1.78;height:auto;border-radius:12px;padding:0;
-  background:#fcfcfc;container-type:inline-size;transition:transform .15s;
+  position:relative;width:100%;min-width:0;aspect-ratio:1.88;height:auto;border-radius:16px;padding:0;
+  container-type:inline-size;transition:background .16s,transform .16s;
+  background:none;border:none;box-shadow:none;--tile-size:100cqw;
 }
-#app-suggestions button:hover {transform:scale(1.035)}
-#app-suggestions button[aria-pressed=true] {outline:2px solid #9fd1ff;outline-offset:2px}
-#app-suggestions [data-brand=facebook] {background:#1474e9}
-#app-suggestions [data-brand=amazon] {background:#1c2b3d}
-#app-suggestions .dark-logo-tile,body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item.dark-logo-tile {background:#101013!important}
+#app-suggestions button:is(:hover,:focus-visible) {background:#ffffff14;transform:translateY(-1px)}
+#app-suggestions button[aria-pressed=true] {background:#ffffff17;outline:2px solid #cae5ff;outline-offset:1px}
+#app-suggestions button[data-added]::after {
+  content:"✓";position:absolute;right:5px;top:1px;font-size:.78rem;color:#dcf5ff;
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item.dark-logo-tile {background:#101013!important}
 body.one-button-mode .app-mark.mark-with-label {font-size:calc(var(--tile-size,100cqw)*.124);gap:5%;letter-spacing:-.045em;color:#222a3a}
 body.one-button-mode .dark-logo-tile .app-mark.mark-with-label {color:#fff}
 .mark-with-label img {width:27%;max-height:calc(var(--tile-size,100cqw)*.27)}
 .mark-with-label b {font-weight:620;white-space:nowrap}
 [data-brand="google calendar"] .app-mark.mark-with-label {font-size:calc(var(--tile-size,100cqw)*.116)}
-#app-suggestions .app-mark {width:80%}
-#app-suggestions :is([data-brand=facebook],[data-brand=amazon]) .app-mark {color:white}
-#app-suggestions .app-mark img {max-height:40cqw}
+body.one-button-mode #app-suggestions .app-mark {width:80%;color:#fff;max-height:92%}
+#app-suggestions .app-mark img {max-height:36cqw}
+#app-suggestions :is([data-brand=github],[data-brand=instagram],[data-brand=chatgpt],[data-brand=steam]) img {filter:brightness(0) invert(1)}
+#app-suggestions [data-brand=netflix] img {filter:brightness(1.23) saturate(1.2)}
+#app-suggestions [data-brand=discord] img {filter:brightness(1.35)}
+body.one-button-mode #app-suggestions .mark-with-label {font-size:11cqw;gap:5cqw}
+body.one-button-mode #app-suggestions .mark-with-label b {white-space:normal}
+#app-suggestions .app-mark.mark-with-label img {width:24cqw;max-height:25cqw}
+body.one-button-mode #app-suggestions .site-logo {
+  width:96%;height:100%;flex-direction:column;gap:5cqw;letter-spacing:-.025em;
+  text-align:center;justify-content:center;font-size:clamp(.72rem,9cqw,1rem);
+}
+#app-suggestions .site-logo .local-art {width:22cqw;height:22cqw;flex:none;border-radius:0}
+#app-suggestions .site-logo b {font-weight:580;line-height:1.12;overflow-wrap:anywhere;text-wrap:balance}
+@media(max-width:620px) {
+  #shortcut-form.browsing #app-suggestions {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #app-suggestions button {aspect-ratio:1.48}
+}
+@media(max-width:470px) {
+  #shortcut-form.browsing #app-suggestions {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #directory-filters:not([hidden]) {grid-template-columns:minmax(0,1fr) minmax(0,43%);gap:7px}
+  #directory-filters .settings-input {padding:0 9px;font-size:.9rem}
+  #app-suggestions button {min-height:62px}
+}
 body.one-button-mode .app-mark img {object-fit:contain}
 @media(max-height:650px){
   #shortcut-form {gap:12px}

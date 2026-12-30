@@ -102,19 +102,63 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 
 
 /* Server access and live readings. */
-#server-settings {display:grid;gap:16px;margin-top:18px;max-width:580px}
-#server-settings .access-indicator {display:flex;align-items:center;gap:12px;background:#fff1;padding:16px;border-radius:16px;border:var(--line)}
-.access-indicator strong {font-weight:590}
-.access-indicator i {font-size:1.28rem;color:#fad797}
-.access-indicator[data-open=true] i {color:#9cebc3}
-.access-indicator span {font-size:.9rem;overflow-wrap:anywhere;margin-left:auto;color:#d1e0f5}
-.server-error {color:#ffb7b7}
-.server-form {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:13px}
-#server-settings :is(.button-group,.settings-inline-toggle) {display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+#server-settings {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-top:18px;container:server-panel / inline-size
+}
+#server-settings .access-indicator {
+  display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:20px;border:var(--glass-line);
+  background:linear-gradient(125deg,#ffffff16,#ffffff06);min-width:0
+}
+.access-indicator strong {
+  display:flex;align-items:center;gap:7px;font-size:.87rem;font-weight:570;color:#ffe3aa;
+  background:#161a233d;border-radius:16px;padding:6px 12px;white-space:nowrap
+}
+.access-indicator strong::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.access-indicator i {font-size:1.6rem;color:#ffe3aa}
+.access-indicator[data-open=true] :is(i,strong) {color:#a3f6d4}
+.access-indicator span {font-size:1.04rem;font-weight:540;overflow-wrap:anywhere;min-width:0;flex:1}
+#server-settings [role=status] {line-height:1.45}
+#server-settings [role=status]:empty {display:none}
+.server-error {color:#ffbaba}
+.server-form,#server-online {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:13px}
+#server-settings :is(.button-group,.settings-inline-toggle) {display:flex;gap:11px;align-items:center;margin:0}
+#server-settings .button-group {flex-wrap:wrap}
 #server-settings .settings-btn {width:auto;max-width:100%;margin:0;display:flex;justify-content:center;align-items:center;gap:8px}
-#server-settings :is(#server-add,[type=submit]) {background:#edf6ff;color:#1a263a}
-#server-settings #server-lock {background:#612831;color:white}
-#server-settings input[type=checkbox] {width:18px;height:18px;accent-color:var(--brand-color)}
+#server-settings [type=submit] {background:#f8f9ff;color:#141824;min-height:47px}
+#server-settings [type=submit]:hover {background:#dce8ff}
+#server-settings button:disabled {opacity:.65;cursor:wait}
+#server-settings #server-lock {justify-self:start;margin-top:8px}
+#server-settings .server-form > .settings-subtitle {margin:0;color:#d7dfeb}
+#server-settings input[type=checkbox] {flex:none}
+.server-features {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.server-features > div,.server-action {
+  display:grid;border:1px solid #ffffff15;background:#ffffff0d;color:white;border-radius:18px;
+  gap:8px;padding:18px;text-align:left;min-width:0;align-content:start
+}
+.server-features i {font-size:1.4rem;color:#c7ddff;margin-bottom:6px}
+.server-features > div:nth-child(2) i {color:#f6d4a7}
+.server-features > div:nth-child(3) i {color:#cfbfff}
+.server-features strong,.server-action span {font-size:1rem;font-weight:550}
+.server-features span,.server-action small {font-weight:420;color:#dbe2ef;font-size:.9rem;line-height:1.45}
+#server-settings .server-action {
+  grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:15px;color:white;cursor:pointer;
+  min-height:86px;width:100%;font:inherit;border:var(--glass-line);border-radius:18px;transition:background .18s;
+}
+#server-settings .server-action:hover {background:#ffffff1a}
+#server-settings .server-action i:first-child {
+  display:grid;place-items:center;border-radius:50%;background:#f5f8ff;color:#141b2b;width:42px;height:42px;font-size:1.23rem
+}
+.server-action small {display:block;margin-top:4px}
+@container server-panel (max-width:490px) {
+  .server-features {grid-template-columns:1fr;gap:5px}
+  .server-features > div {grid-template-columns:auto 1fr;align-items:center;column-gap:14px;row-gap:2px;padding:12px 14px}
+  .server-features i {grid-row:1/3;margin:0}
+  #server-settings .access-indicator {display:grid;grid-template-columns:auto 1fr;gap:7px 12px;padding:13px}
+  .access-indicator i {grid-row:1/3}
+  .access-indicator strong {justify-self:start;padding:0;background:none}
+  #server-settings .server-action {padding:12px;gap:10px}
+  #server-settings .server-action i:first-child {width:34px;height:34px}
+}
 .live-widget .tool-content {justify-content:start}
 .live-widget .tool-content>.metric-body {flex:1 0 auto}
 .live-widget .tool-heading>i {position:relative}

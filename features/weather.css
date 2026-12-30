@@ -46,8 +46,10 @@
 }
 @container (height < 94px){
   .weather-info .forecast-heading,.weather-error,.weather-info .weather-feels {display:none}
-  .weather-info .forecast-now {font-size:min(4.9cqw,.79em);gap:.7em}
-  .weather-info .forecast-now > i {font-size:2.8em}
+  .weather-info .forecast-now {font-size:min(9.3cqw,25cqh,.87em);gap:.8em}
+  .weather-info .forecast-now > i {font-size:min(3em,24cqw)}
+  .weather-info .forecast-now .weather-temp {font-size:2.1em;font-weight:650}
+  .weather-info .weather-desc {max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 }
 .hour-strip {
   display:flex;overflow-x:auto;min-height:0;align-items:stretch;padding:2px 2px 7px;gap:8px;

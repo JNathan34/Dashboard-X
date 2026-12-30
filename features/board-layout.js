@@ -17,24 +17,35 @@ export function gridWidth() {
   // appearing in Edit must not move the grid or change its breakpoint.
   return width-client<=32 && window.visualViewport?.scale===1?width:client;
 }
-export function gridFor(width,view={}) {
+export function gridFor(width,view={},multiple=false,gutter=0) {
   const slice=width<600?'phone':width<1060?'tablet':'desktop';
   const cols=columnCount[slice];
   const edge=slice==='phone'?14:Math.round(clamp(width*.017,16,46));
   const gap=clamp(Number.isFinite(view.gap)?view.gap:Math.round(width*.009),6,slice==='phone'?16:28);
-  const dx=(width-edge*2+gap)/cols;
+  // Navigation occupies side gutters on multi-page dashboards. Keep the
+  // same number of columns and vertical origin when opening the editor.
+  const left=multiple?Math.max(edge,width<=800?31:50):edge;
+  // A classic scrollbar sits outside the fixed right-hand arrow. Keep
+  // the same width class, but stop the grid before that reserved space.
+  const dx=(width-left*2+gap-(multiple?clamp(gutter,0,32):0))/cols;
   const dy=clamp(Math.round(dx),24,34);
-  return {width,cols,edge,gap,dx,dy,slice};
+  return {width,cols,edge,left,gap,dx,dy,slice};
 }
-export function pixels(box,{dx,dy,gap,edge}) {
+export function pixels(box,{dx,dy,gap,edge,left:origin=edge}) {
   const left=Math.round(box.x*dx),top=Math.round(box.y*dy);
-  return {x:left+edge,y:top+edge,w:Math.round((box.x+box.w)*dx)-left-gap,h:Math.round((box.y+box.h)*dy)-top-gap};
+  return {x:left+origin,y:top+edge,w:Math.round((box.x+box.w)*dx)-left-gap,h:Math.round((box.y+box.h)*dy)-top-gap};
 }
 function units(px,pitch,gap) { return Math.ceil((px+gap)/pitch-.001); }
 export function minimum(type,{cols,dx,dy,gap}) {
   const [w,h]=({countdown:[228,211],alarm:[228,208],timer:[216,192],calculator:[227,294],
-    search:[138,47],time:[124,60],date:[115,57],weather:[100,59],app:[65,60],
-    analog:[82,82],text:[72,50],image:[78,72]})[type]||[84,76];
+    search:[244,51],time:[194,86],date:[150,72],weather:[145,60],app:[94,82],
+    analog:[104,104],text:[104,80],image:[96,88],todo:[218,164],notes:[192,142],
+    calendar:[254,276],ai:[264,240],agenda:[198,166],world:[157,102],counter:[132,108],
+    habit:[185,140],progress:[166,113],links:[188,126],converter:[218,190],focus:[197,152],
+    countdate:[164,122],'page-link':[96,80],'page-previous':[94,76],'page-next':[94,76],
+    'calendar-launcher':[94,76],'ai-launcher':[94,76],storage:[196,151],'top-processes':[204,167],
+    'plex-recent':[190,170],'plex-streams':[190,170],'overseerr-requests':[190,170],
+    'fileflows-queue':[190,170]})[type]||[120,96];
   const width=Math.min(cols,Math.max(1,(w+gap)/dx));
   return {w:Math.ceil(width*100)/100,h:Math.ceil((h+gap)/dy*100)/100};
 }
@@ -130,7 +141,7 @@ export function launcherRows(g,columns=5,focus=true) {
   const timeHeight=units(!phone && dx>=28?107:100,dy,gap);
   const searchHeight=focus && !phone ? Math.ceil((51+gap)/dy*4)/4 : units(51,dy,gap);
   const limit=phone?3:clamp(columns,2,10);
-  const count=Math.min(limit,Math.max(1,Math.floor(cols/units(phone?89:98,dx,gap))));
+  const count=Math.min(limit,Math.max(1,Math.floor(cols/units(phone?94:98,dx,gap))));
   // Half-column widths keep five shortcuts close to 184×140 on a
   // 1920px start page. Large monitors shouldn't round up a whole row.
   const desired=g.width>1680?184:174;
@@ -162,10 +173,16 @@ export function starter(items,g,preset='focus',columns=5) {
     const line=(names,height,widths)=>{
       const entries=names.map(take).filter(Boolean);
       if (!entries.length) return;
+      const sizes=widths && entries.length===widths.length ? widths : entries.map(()=>cols/entries.length);
+      if (entries.length>1 && entries.some((item,i)=>minimum(item.type,g).w>sizes[i])) {
+        // Split a row before minimum-size clamping can push two cards together.
+        for (const item of entries) line([item.type],height);
+        return;
+      }
       const h=hFor(height);
       let x=0;
       for (const [i,item] of entries.entries()) {
-        const w=widths && entries.length===widths.length?widths[i]:cols/entries.length;
+        const w=sizes[i];
         place(item,x,y,w,h);x+=w;
       }
       y+=h;
@@ -210,8 +227,9 @@ export function starter(items,g,preset='focus',columns=5) {
     const time=take('time'),search=take('search'),weather=take('weather');
     let y=0;
     if (time) {
-      const w=phone?cols:Math.min(Math.floor(cols*.56),wFor(575));
-      const x=focus?(cols-w)/2:0;
+      const reserve=weather?minimum('weather',g).w:0;
+      const w=phone?cols:Math.max(minimum('time',g).w,Math.min(Math.floor(cols*.56),cols-2*reserve,wFor(575)));
+      const x=focus?Math.min((cols-w)/2,cols-w-reserve):0;
       y=place(time,x,y,w,timeHeight);
     }
     if (weather && !phone) {

@@ -1,9 +1,38 @@
 import {confirmAction, localStorage, writeTransaction} from './shared.js';
 export function createFeature(runtime) {
 const permissions={drive:'https://www.googleapis.com/auth/drive.appdata',calendar:'https://www.googleapis.com/auth/calendar.events.readonly'};
+const calendarChoice='google_calendar_enabled';
+const driveScopes=permissions.drive+' https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
 const driveFile=/^[\w-]{1,80}\.json$/.test(runtime.CONFIG.GOOGLE.DRIVE_FILE)?runtime.CONFIG.GOOGLE.DRIVE_FILE:'dashboard_save.json';
 const CloudManager = {
+    readCalendarChoice() {
+      const saved=localStorage.getItem(calendarChoice);
+      // Keep an existing Calendar connection on an upgraded dashboard.
+      // A new sign-in starts with profile and Drive access only.
+      return saved==null ? !!(this.accessToken && runtime.currentSettings.showCalendarSearchLauncher &&
+        (this.scopes==null || this.scopes.includes('/auth/calendar'))) : saved==='1';
+    },
+    setCalendarEnabled(enabled,fromOtherTab=false) {
+      if (!fromOtherTab) {
+        try {localStorage.setItem(calendarChoice,enabled?'1':'0');}
+        catch {
+          this.showPermissions();
+          this.log('Could not save the Calendar choice. Check browser storage.',true);
+          return;
+        }
+      }
+      this.calendarEnabled=enabled;
+      this.showPermissions();
+      if (!enabled) {
+        runtime.CalendarManager.disconnect();
+        if(this.accessToken) this.log('Google Calendar is off. Local events stay on your dashboard.');
+      } else if (this.allows('calendar')) {
+        runtime.CalendarManager.init();
+        this.log('Google Calendar is connected.');
+      } else if (this.accessToken && !fromOtherTab) this.handleAuthClick('grant');
+    },
     allows(service) {
+      if (service==='calendar' && !this.calendarEnabled) return false;
       if (!this.accessToken || this.denied?.has(service)) return false;
       if (this.scopes==null) return true; // Legacy sessions have no grant metadata.
       const list=new Set(this.scopes.split(/\s+/));
@@ -11,6 +40,10 @@ const CloudManager = {
       return list.has(permissions[service]);
     },
     showPermissions() {
+      if (this.calendarToggle) {
+        this.calendarToggle.checked=!!this.calendarEnabled;
+        this.calendarToggle.disabled=false;
+      }
       if (this.switchBtn) this.switchBtn.hidden=!(this.profile||this.accessToken);
       if (!this.permissionsEl) return;
       this.permissionsEl.hidden=!this.accessToken;
@@ -20,8 +53,9 @@ const CloudManager = {
         const field=this.permissionsEl.querySelector('[data-access="'+service+'"]');
         const allowed=this.allows(service);
         field.dataset.ready=String(allowed);
-        field.textContent=allowed?service==='calendar'?'Read only':'Enabled':'Permission needed';
-        if (!allowed) missing.push(service);
+        const off=service==='calendar' && !this.calendarEnabled;
+        field.textContent=off?'Off':allowed?service==='calendar'?'Read only':'Enabled':'Permission needed';
+        if (!allowed && !off) missing.push(service);
       }
       this.grantBtn.hidden=!missing.length;
       for (const btn of [this.syncBtnEl,this.uploadBtnEl]) if (btn) btn.style.display=this.allows('drive')?'flex':'none';
@@ -73,7 +107,12 @@ const CloudManager = {
         this.initialized=true;
         this.restoreSession();
         window.addEventListener('storage',event=>{
-          if (event.storageArea!==localStorage || (event.key && !['google_user_info','google_access_token','google_token_expiry','google_access_scopes'].includes(event.key))) return;
+          if (event.storageArea!==localStorage) return;
+          if (event.key===calendarChoice) {
+            this.setCalendarEnabled(this.readCalendarChoice(),true);
+            return;
+          }
+          if (event.key && !['google_user_info','google_access_token','google_token_expiry','google_access_scopes'].includes(event.key)) return;
           // Tabs can receive the token and its expiry in separate events.
           // Never clear the writing tab's credentials while processing them.
           clearTimeout(this.sessionRead);
@@ -102,6 +141,7 @@ const CloudManager = {
       this.sessionOnly=false;
       this.accessToken=valid?token:null;
       this.scopes=valid?localStorage.getItem('google_access_scopes'):null;
+      this.calendarEnabled=this.readCalendarChoice();
       const user=this.profile=this.readProfile();
       this.updateUI(!!(valid || user),user);
       this.expired=Boolean(!valid && token);
@@ -178,8 +218,8 @@ const CloudManager = {
       };
       this.tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: runtime.CONFIG.GOOGLE.CLIENT_ID.trim(),
-        scope: 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events.readonly',
-        include_granted_scopes:true,
+        scope: driveScopes,
+        include_granted_scopes:false,
         error_callback: error=>{
           if (!finish()) return;
           this.log(error?.type==='popup_failed_to_open'
@@ -202,7 +242,7 @@ const CloudManager = {
           this.setUploadState();
           this.expired=false;
           this.denied=new Set();
-          this.scopes=typeof resp.scope==='string' ? resp.scope : null;
+          this.scopes=typeof resp.scope==='string' ? resp.scope : this.requestedScopes;
           this.accessToken=resp.access_token;
           this.profile=null;
           this.saveFileId=null;
@@ -261,7 +301,8 @@ const CloudManager = {
         this.log('Google did not respond. Select the Google button to retry.',true);
       },120000);
       try {
-        this.tokenClient.requestAccessToken({prompt,...(hint?{login_hint:hint}:{})});
+        this.requestedScopes=driveScopes+(this.calendarEnabled?' '+permissions.calendar:'');
+        this.tokenClient.requestAccessToken({scope:this.requestedScopes,include_granted_scopes:false,prompt,...(hint?{login_hint:hint}:{})});
       } catch {
         this.cancelAuthorization();
         this.log('Google sign-in could not start. Allow pop-ups and retry.',true);
@@ -290,7 +331,7 @@ const CloudManager = {
       this.setUploadState();
       if (this.forgetBtn) this.forgetBtn.hidden = !localStorage.getItem('google_user_info');
       if (this.statusEl) {
-        this.statusEl.textContent = 'Google access expired — reconnect to use Calendar and Drive';
+        this.statusEl.textContent = 'Google access expired. Reconnect to continue.';
         this.statusEl.style.color = '#ffcc80';
       }
       if (this.btnEl) {
@@ -339,7 +380,7 @@ const CloudManager = {
         }
         localStorage.removeItem(runtime.LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
         if (this.sessionOnly) this.log('Connected in this tab only. Browser storage is unavailable or full.',true);
-        else if (!this.allows('drive')||!this.allows('calendar')) this.log('Connected. Review permissions to enable more features.');
+        else if (!this.allows('drive')||(this.calendarEnabled && !this.allows('calendar'))) this.log('Connected. Review permissions to enable more features.');
         else this.log('Connected. Choose Upload or Sync.');
         return true;
       } catch (error) {
@@ -436,7 +477,7 @@ const CloudManager = {
       if (runtime.dashboardStore.unsaved) return this.log('Save pending dashboard changes before uploading.',true);
       if (!this.allows('drive')) return this.log('Connect Google Drive to use backups.',true);
       const token = this.accessToken;
-      if (!await confirmAction('Upload to Google Drive?', 'This replaces your Drive copy with this dashboard, including notes, photos, events and chats. Your API key and weather location stay on this device.', 'Upload')) return;
+      if (!await confirmAction('Upload to Google Drive?', 'This replaces your Drive copy with this dashboard, including notes, photos, events and chats. AI keys and weather location stay on this device.', 'Upload')) return;
       if (token !== this.accessToken || runtime.dashboardStore.unsaved) return;
       this.setUploadState('busy', 'Preparing your dashboard…');
       const uploaded = await this.saveToCloud();

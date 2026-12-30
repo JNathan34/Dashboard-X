@@ -7,11 +7,11 @@ The optional Node service serves the [same dashboard](../README.md) and a small 
 ## Connect in the dashboard
 
 1. Open the HTTPS site that hosts the service or its configured Pages front end.
-2. In **Settings → Server**, enter the dashboard admin code. This code is separate from an operating system or media account password.
+2. In **Settings → Private server**, enter the dashboard admin code. This code is separate from an operating system or media account password.
 3. Choose **Unlock widgets**, then **New server page** for an editable overview or **Add server widget** to choose individual cards.
 4. Use **Lock** to hide those cards and end the current session. If you use more than one address, lock each site separately.
 
-Ordinary sessions expire within 12 hours. **Keep me connected** allows up to 30 days. Restarting the service ends all sessions. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
+Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. Restarting the service ends all sessions. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
 
 The static build also lets you save a server address and open it. HTTP access on a LAN can show the ordinary start page. Unlocking requires the configured HTTPS origin.
 

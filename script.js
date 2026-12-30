@@ -1,3 +1,4 @@
+import {namedAppIcon} from './features/local-icon.js';
 import {defaultApps} from './features/first-apps.js';
 import {cacheLaunch} from './features/launch-cache.js';
 import {
@@ -38,6 +39,14 @@ const DEFAULTS = {
     "./assets/alpine.webp",
     "./assets/aurora.webp",
     "./assets/dunes.webp",
+    "./assets/scene-the-night-is-coming.webp",
+    "./assets/scene-tufa-at-night.webp",
+    "./assets/scene-bonzai-rock-sunset.webp",
+    "./assets/scene-golden-gate-afternoon.webp",
+    "./assets/scene-horseshoe-bend-sunset.webp",
+    "./assets/scene-sierra-heavens.webp",
+    "./assets/scene-lone-pine-sunset.webp",
+    "./assets/scene-ripples.webp",
     "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1482192596544-9eb780fc7f66?auto=format&fit=crop&w=1920&q=80",
     "https://images.unsplash.com/photo-1499346030926-9a72daac6c63?auto=format&fit=crop&w=1920&q=80",
@@ -97,6 +106,7 @@ const CONFIG = {
     homeAppRows: 0,
     openNewTab: true,
     compactDock: false,
+    panelStyle: 'glass',
     reduceMotion: false,
     iconSize: 3,
     useWebsiteIcons: false,
@@ -120,7 +130,7 @@ const CONFIG = {
     iconLabelSize: 0.94,
     searchEngine: 'google', // google | bing | duckduckgo
     showSearchEngineSelector: true,
-    showCalendarSearchLauncher: true,
+    showCalendarSearchLauncher: false,
     showAiSearchLauncher: true,
     hideFloatingEditButton: false,
   },
@@ -679,7 +689,7 @@ function startDashboard() {
     const pending = importer().then(module => {
       Object.assign(OneButtonEditor, module.createFeature(featureRuntime).methods);
       if (name === 'ai') {
-        OneButtonEditor.getWidgetsByType('ai').forEach(el => OneButtonEditor.renderAiWidgetHistory(el));
+        OneButtonEditor.getWidgetsByType('ai').forEach(el => OneButtonEditor.applyWidgetSettings(el));
       }
     }).catch(error => { editorFeatureLoads.delete(name); throw error; });
     editorFeatureLoads.set(name, pending);
@@ -899,7 +909,7 @@ function startDashboard() {
       if (!id) return;
       settings[id] = {
         classicStyle: true,
-        iconScale: 0.82,
+        iconScale: 1,
         showBorder: true,
         transparency: 0.65,
         ...(settings[id] || {}),
@@ -1530,6 +1540,14 @@ function startDashboard() {
       return '';
     },
 
+    savedAssistantId() {
+      // Launcher history can belong to another imported page, even when
+      // neither page has an AI card or a mounted chat window.
+      return Object.keys(this.widgetSettingsById).find(id=>
+        this.getUtilityWidgetTypeFromId(id)==='ai' && !this.layoutById[id] &&
+        !this.isWidgetRemoved(id) && this.launcher.workspace.owns(id));
+    },
+
     buildUtilityWidgetId(widgetType) {
       const baseByType = {
         search: ONE_BUTTON_SEARCH_WIDGET_ID,
@@ -1554,6 +1572,7 @@ function startDashboard() {
       const exists = (candidateId) => (
         !!this.getWidgetById(candidateId)
         || !!this.layoutById[candidateId]
+        || (widgetType==='ai' && !!this.widgetSettingsById[candidateId] && !this.isWidgetRemoved(candidateId))
         || APPS.some((app) => String(app?.id || '').trim() === candidateId)
       );
 
@@ -1846,6 +1865,12 @@ function startDashboard() {
             delete settings.labelSize;
             delete settings.labelSizeMode;
             migrated = true;
+          }
+          if (!id.startsWith('widget-') && Object.keys(settings).length===4 &&
+              settings.classicStyle===true && settings.iconScale===.82 &&
+              settings.showBorder===true && settings.transparency===.65) {
+            settings.iconScale=1;
+            migrated=true;
           }
           if (!Object.prototype.hasOwnProperty.call(settings, 'showBackground')) return;
           if (settings.showBackground === false) {
@@ -2293,17 +2318,28 @@ function startDashboard() {
       return analogWidgetEl;
     },
 
+    aiProfile() {
+      return CONFIG.AI_ACTIVE||{id:'gemini',name:'Google Gemini',scope:'gemini',models:CONFIG.AI_MODELS,model:currentSettings.aiModel};
+    },
+
+    aiWidgetModel(settings) {
+      if ((settings.modelProvider||'gemini')!==this.aiProfile().scope) return '';
+      return typeof settings.model==='string' && /^[\w][\w./:@+-]{0,159}$/.test(settings.model)?settings.model:'';
+    },
+
     buildAiModelOptionsMarkup(selectedModel = '') {
-      const selected = String(selectedModel || '').trim();
-      const globalModel = String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-3-flash-preview').trim();
-      if (/^gemini-[\w.-]+$/.test(selected) && !CONFIG.AI_MODELS[selected]) CONFIG.AI_MODELS[selected] = selected;
-      const globalLabel = CONFIG.AI_MODELS[globalModel] || globalModel || 'Global model';
-      const modelOptions = Object.entries(CONFIG.AI_MODELS)
-        .map(([value, label]) => `<option value="${value}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`)
+      const profile=this.aiProfile();
+      const selected=String(selectedModel).trim();
+      const models={...profile.models};
+      if (selected && !Object.hasOwn(models,selected)) models[selected]=selected;
+      const globalLabel=models[profile.model]||profile.model||'Choose model';
+      const modelOptions = Object.entries(models)
+        .map(([value, label]) => `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`)
         .join('');
       return `
         <option value=""${selected === '' ? ' selected' : ''}>Default · ${escapeHtml(globalLabel)}</option>
         ${modelOptions}
+        <option value="@configure">AI settings…</option>
       `.trim();
     },
 
@@ -2361,6 +2397,7 @@ function startDashboard() {
           .map((item) => ({
             role: String(item.role || '').trim() === 'user' ? 'user' : 'assistant',
             content: String(item.content || '').trim(),
+            ...(typeof item.scope==='string'&&/^[a-z0-9-]{1,64}$/.test(item.scope)?{scope:item.scope}:{}),
             ...(item.hasImage===true && item.role==='user' ? {hasImage:true} : {}),
             ...(item.role==='assistant' && Array.isArray(item.versions) && item.versions.includes(item.content)
               ? {versions:[...new Set(item.versions.filter(v=>typeof v==='string' && v.trim()))]} : {}),
@@ -2465,10 +2502,7 @@ function startDashboard() {
     },
 
     getAiSelectedModel(widgetId) {
-      const settings = this.getWidgetSettings(widgetId, 'ai');
-      const selected = String(settings.model || '').trim();
-      if (selected && CONFIG.AI_MODELS[selected]) return selected;
-      return String(currentSettings.aiModel || CONFIG.DEFAULT_SETTINGS.aiModel || 'gemini-3-flash-preview').trim();
+      return this.aiWidgetModel(this.getWidgetSettings(widgetId,'ai'))||this.aiProfile().model;
     },
 
     buildNotesTitlePreview(note) {
@@ -2872,7 +2906,13 @@ function startDashboard() {
 
       if (modelSelectEl instanceof HTMLSelectElement) {
         modelSelectEl.addEventListener('change', () => {
-          this.setWidgetSettings(widgetId, { model: modelSelectEl.value || '' }, 'ai');
+          if (modelSelectEl.value==='@configure') {
+            modelSelectEl.value=this.aiWidgetModel(this.getWidgetSettings(widgetId,'ai'));
+            if (widgetEl.classList.contains('fullscreen')) widgetEl.querySelector('.one-button-ai-fullscreen-btn')?.click();
+            openSettings().then(()=>document.querySelector('[data-settings-target="settings-ai-section"]')?.click());
+            return;
+          }
+          this.setWidgetSettings(widgetId, {model:modelSelectEl.value,modelProvider:this.aiProfile().scope}, 'ai');
         });
       }
 
@@ -2954,8 +2994,7 @@ function startDashboard() {
       const modelSelectEl = aiWidgetEl.querySelector('.one-button-ai-model-select');
       if (modelSelectEl instanceof HTMLSelectElement) {
         const settings = this.getWidgetSettings(widgetId, 'ai');
-        const preferredModel = String(settings.model || '').trim();
-        const selectedModel = /^gemini-[\w.-]+$/.test(preferredModel) ? preferredModel : '';
+        const selectedModel=this.aiWidgetModel(settings);
         modelSelectEl.innerHTML = this.buildAiModelOptionsMarkup(selectedModel);
         modelSelectEl.value = selectedModel;
       }
@@ -3725,8 +3764,9 @@ function startDashboard() {
       const weatherView = {'weather-hourly':'hourly','weather-forecast':'forecast'}[option];
       const type = weatherView ? 'weather' : option === 'clock' ? 'time' : option;
       if (protectedType(type) && !this.server.unlocked) return notify('Unlock server widgets first.');
-      const overlay = this.getWidgetsByType(type).find(el => el.dataset.launcherOverlay === 'true');
-      const id = overlay?.dataset.id || this.buildUtilityWidgetId(type);
+      const overlay = this.getWidgetsByType(type).find(el => el.dataset.launcherOverlay === 'true' &&
+        (type!=='ai' || this.launcher.workspace.owns(el.dataset.id)));
+      const id = overlay?.dataset.id || (type==='ai' && this.savedAssistantId()) || this.buildUtilityWidgetId(type);
       if (!id) return;
       if (this.isWidgetRemoved(id)) {
         delete this.widgetSettingsById[id].removed;
@@ -3782,6 +3822,9 @@ function startDashboard() {
         icon,
       });
 
+      if (template.libraryIcon) {
+        this.setWidgetSettings(APPS.at(-1).id,{iconSource:'library',libraryIcon:template.libraryIcon},'app');
+      }
       this.launcher.workspace.register(APPS.at(-1).id,'app');
       saveLinks();
       rerenderAllLinks();
@@ -4189,6 +4232,11 @@ function startDashboard() {
         };
 
         let iconConfig = getAppIconMarkup({ ...app, icon: iconValue }, useWebsiteIcon);
+        if (iconSource==='default' && !useWebsiteIcon && ['uil-search','uil-globe','initials','uil-apps'].includes(iconValue)) {
+          const local=namedAppIcon(app.name);
+          if (local) iconConfig={markup:localIcon(local),fallback:iconConfig.markup};
+          else if (iconValue==='uil-search') iconConfig=getAppIconMarkup({...app,icon:'initials'},false);
+        }
         if (iconSource === 'library') {
           iconConfig = {markup:localIcon(settings.libraryIcon),fallback:localIcon('art-star')};
         }
@@ -4348,9 +4396,10 @@ function startDashboard() {
           inputEl.placeholder = String(settings.placeholder || 'Ask something...');
         }
         if (modelSelectEl instanceof HTMLSelectElement) {
-          const selectedModel = String(settings.model || '').trim();
+          const selectedModel=this.aiWidgetModel(settings);
           modelSelectEl.innerHTML = this.buildAiModelOptionsMarkup(selectedModel);
           modelSelectEl.value = selectedModel;
+          modelSelectEl.title=this.aiProfile().name;
         }
         if (!this.aiRequests.has(widgetId)) this.renderAiWidgetHistory(widgetEl);
         this.applyWidgetAppearance(widgetEl, settings);
@@ -5508,7 +5557,7 @@ function startDashboard() {
       const name = String(app.name || '').trim() || `App ${index + 1}`;
       const url = normalizeDashboardUrl(app.url);
       if (!url) return;
-      const icon = String(app.icon || '').trim() || ONE_BUTTON_DEFAULT_APP.icon;
+      const icon = String(app.icon || '').trim() || 'initials';
       const requestedId = String(app.id || '').trim();
       const baseId = requestedId && !/^(?:widget-|__proto__$|constructor$|prototype$)/.test(requestedId)
         ? requestedId : buildAppIdFromData({ name, url }, index);
@@ -5656,7 +5705,7 @@ function startDashboard() {
       startBackgroundCycle();
       renderCustomBackgrounds();
     }
-    if ('background' in patch || 'brandColor' in patch || 'bgDim' in patch) syncThemeSelection();
+    if ('bgMode' in patch || 'brandColor' in patch || 'bgDim' in patch) syncThemeSelection();
 
     if (save) saveAllSettings();
   }
@@ -5687,8 +5736,16 @@ function startDashboard() {
   };
 
   function syncThemeSelection() {
+    const scene=document.body.dataset.boardScene;
+    const selectedBackground=scene?'./assets/'+scene+'.webp':currentSettings.bgMode==='shuffle'?'shuffle'
+      :currentSettings.bgMode==='static'?currentSettings.background:null;
+    for (const el of document.querySelectorAll('.background-grid .background-option[data-bg]')) {
+      const on=el.dataset.bg===selectedBackground;
+      el.classList.toggle('active',on);
+      el.setAttribute('aria-pressed',String(on));
+    }
     for (const option of document.querySelectorAll('.built-in-theme')) {
-      const selected = currentSettings.background === option.dataset.bg && currentSettings.bgMode === 'static'
+      const selected = selectedBackground === option.dataset.bg
         && currentSettings.brandColor === option.dataset.accent && Number(currentSettings.bgDim) === Number(option.dataset.dim);
       option.setAttribute('aria-pressed',String(selected));
     }
@@ -5935,13 +5992,7 @@ function startDashboard() {
         if (value && value !== 'shuffle') {
           setWallpaper(value);
         }
-        // Highlight active background in presets
-        document.querySelectorAll('.background-option[data-bg]').forEach(el => {
-          const on = currentSettings.bgMode === 'shuffle' ? el.dataset.bg === 'shuffle'
-            : currentSettings.bgMode === 'static' && el.dataset.bg === value;
-          el.classList.toggle('active',on);
-          el.setAttribute('aria-pressed', String(on));
-        });
+        syncThemeSelection();
         break;
       case 'bgDim':
         root.style.setProperty('--bg-dim', value);
@@ -5967,6 +6018,9 @@ function startDashboard() {
       case 'brandTiles':
         if (initialSettingsLoaded) generateApps();
         break;
+      case 'panelStyle':
+        document.body.dataset.panels=['solid','system'].includes(value)?value:'glass';
+        break;
       case 'compactDock':
         document.body.classList.toggle('compact-dock',value===true);
         break;
@@ -5976,9 +6030,6 @@ function startDashboard() {
       case 'useWebsiteIcons':
         if (websiteIconToggle) websiteIconToggle.checked = (value === true || value === 'true');
         if (initialSettingsLoaded) generateApps();
-        break;
-      case 'geminiApiKey':
-        openaiApiKeyInput.value = value;
         break;
       case 'aiModel':
         OneButtonEditor.getWidgetsByType('ai').forEach(el => OneButtonEditor.applyWidgetSettings(el));
@@ -6238,7 +6289,7 @@ function startDashboard() {
     if (localStorage.temporary===true) return notify('This is a temporary session. Your saved dashboard is unchanged.');
     if (dashboardStore.unsaved) return notify('Save pending edits before resetting.');
     const confirmed = await confirmAction('Reset your dashboard?',
-      'This removes your pages, layouts, apps, widgets, notes, tasks, local events, photos, designs, settings, weather location, Gemini key and chats, including older dashboard saves in this browser. Your Google account and Drive backup stay unchanged.',
+      'This removes your pages, layouts, apps, widgets, notes, tasks, local events, photos, designs, settings, weather location, AI keys and chats, including older dashboard saves in this browser. Your Google account and Drive backup stay unchanged.',
       'Reset dashboard',{danger:true,download:exportSettings});
     if (!confirmed) return;
 
@@ -6251,7 +6302,7 @@ function startDashboard() {
         [STORAGE_KEYS.MODE_SETTINGS.classic,null], [STORAGE_KEYS.MODE_APPS.classic,null], [STORAGE_KEYS.MODE_SITES.classic,null],
         [LOCAL_META_KEYS.CLOUD_PUSH_ON_START,null],
         [pagesKey,null], ['dashboard_launch_geometry_v1',null], ['dashboard_pages_v1',null], ['dashboard_last_page',null], ['dashboard_server_widget_access_v1',null],
-        [DASHBOARD_DESIGNS_KEY,null], ['dashboard_chat_histories',null],
+        [DASHBOARD_DESIGNS_KEY,null], ['dashboard_chat_histories',null], ['dashboard_ai_profiles_v1',null],
         [STORAGE_KEYS.GLOBAL_SETTINGS,JSON.stringify({dashboardMode:'widgets'})],
         [STORAGE_KEYS.MODE_SETTINGS.widgets,'{}'],
         [STORAGE_KEYS.MODE_APPS.widgets,JSON.stringify(defaultApps)],
@@ -6265,6 +6316,7 @@ function startDashboard() {
       notify('Could not reset your dashboard. Check browser storage and try again.');
       return;
     }
+    try {sessionStorage.removeItem('dashboard_ai_tab_v1');} catch {}
     await weather.forget();
     location.reload();
   }
@@ -6339,7 +6391,7 @@ function startDashboard() {
   }
 
   function portableSetting(key, value) {
-    return ['geminiApiKey','openaiApiKey','serverWidgetAccess','dashboard_server_widget_access_v1','google_access_token','google_token_expiry','google_user_info','google_access_scopes','dashboard_private_enabled','dashboard_server_link','__proto__','prototype','constructor'].includes(key) ? undefined : value;
+    return ['geminiApiKey','openaiApiKey','dashboard_ai_profiles_v1','dashboard_ai_tab_v1','aiProfiles','aiApiKey','apiKey','serverWidgetAccess','dashboard_server_widget_access_v1','google_access_token','google_token_expiry','google_user_info','google_access_scopes','google_calendar_enabled','dashboard_private_enabled','dashboard_server_link','__proto__','prototype','constructor'].includes(key) ? undefined : value;
   }
 
   function applySettingsData(imported) {

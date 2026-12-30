@@ -68,12 +68,13 @@ export function setupDialogs() {
       if (search) search.select();
     } else if (!document.querySelector('dialog[open]')) {
       const id = previous?.closest('[data-id]')?.dataset.id;
-      const replacement = id && document.querySelector('[data-id="'+CSS.escape(id)+'"] .single-settings-handle');
-      const target = previous?.isConnected && previous.offsetWidth ? previous :
-        replacement || document.getElementById('single-button-edit-btn');
-      const dock=document.getElementById('dock-toggle');
-      const available=target?.offsetWidth?target:dock;
-      available?.focus({preventScroll:true});
+      const replacement = id && document.querySelector('[data-id="'+CSS.escape(id)+'"]');
+      const toggle = document.getElementById('dock-toggle');
+      const fallback = previous?.closest('#corner-menu,#edit-tools') ? toggle : document.getElementById('single-button-edit-btn');
+      const target = [previous,replacement?.querySelector?.('.single-settings-handle'),
+        replacement?.querySelector?.('.card-more'),fallback,toggle].find(el=>el?.isConnected && el.offsetWidth);
+      target?.focus({preventScroll:true});
+      opener=null;
     }
   };
   const observer = new MutationObserver(update);

@@ -125,7 +125,7 @@ function createComposer(widget,editor,runtime) {
       if (busy()) return;
       images.delete(state.id);preview();field.focus();
     });
-    tray.append(img,'Sent to Gemini with this message only',remove);
+    tray.append(img,'Only attached to this message',remove);
   }
   async function attach(image) {
     if (!image || busy() || picker.disabled) return;
@@ -193,7 +193,7 @@ export function syncComposer(widget,editor,runtime,conversation) {
 
 export function starters(widget,runtime,empty) {
   const {field,configure}=composers.get(widget);
-  const available=!!String(runtime.currentSettings.geminiApiKey||'').trim();
+  const available=!!runtime.CONFIG.AI_ACTIVE?.ready;
   const options=document.createElement('div');
   options.className='chat-starters';
   for(const [icon,label,template] of prompts) {
@@ -208,9 +208,9 @@ export function starters(widget,runtime,empty) {
   }
   empty.append(options);
   if (!available) {
-    const setup=iconButton('uil-key-round','Set up Gemini',configure);
+    const setup=iconButton('uil-key-round','Connect AI',configure);
     setup.className='chat-connect';
-    setup.append('Set up Gemini');
+    setup.append('Connect AI');
     empty.append(setup);
   }
 }

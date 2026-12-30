@@ -10,15 +10,19 @@ const entries=types=>types.map((type,i)=>({id:type+'-'+i,type}));
 test('starter layouts fit a phone, half-screen window, laptop and wide monitor without overlapping',async()=>{
   const {arrange,gridFor,hit,pixels}=await grid;
   for (const width of [300,320,360,390,428,599,600,640,800,959,1059,1060,1180,1280,1366,1440,1536,1920,2560,3440,5120]) {
-    for (const gap of [6,undefined,28]) {
+    for (const multiple of [false,true]) for (const gap of [6,undefined,28]) {
       for (const preset of ['focus','everyday','blank','server','plan','pack']) {
-        const g=gridFor(width,{gap});
+        const g=gridFor(width,{gap},multiple);
         const cards=preset==='server'?entries(server):entries([...tools,...Array(15).fill('app')]);
         const map=arrange(cards,g,{preset});
         for (const [index,{id}] of cards.entries()) {
           const {x,y,w,h}=pixels(map[id],g);
-          const context=[width,gap,preset,id].join(' ');
+          const context=[width,multiple?'carousel':'single',gap,preset,id].join(' ');
           assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=width,context);
+          if (multiple) {
+            const rail=width<=800?29:43;
+            assert.ok(x>rail && x+w<width-rail,context+' touches a navigation control');
+          }
           for (const after of cards.slice(index+1)) {
             assert.ok(!hit(map[id],map[after.id]),context+' hits '+after.id);
           }

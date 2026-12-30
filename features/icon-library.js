@@ -1,8 +1,12 @@
+import additional from './sites.json';
 import entries from './icon-library.json';
-import {localIcon,catalog,compactLogos} from './shared.js';
+import {localIcon,catalog,compactLogos,galleryArtwork} from './shared.js';
 
+const alternatives=new Set([...catalog,...Object.values(additional).flat()].map(item=>item.name.toLowerCase()));
 const groups=Object.entries(entries).map(([section,choices])=>{
-  const items=Object.entries(choices).map(([id,[label]])=>({id:'art-'+id,label}));
+  const items=Object.entries(choices).map(([id,[label]])=>({
+    id:'art-'+id,label:alternatives.has(label.toLowerCase())?label+' (single colour)':label
+  }));
   if(section==='Apps') {
     for (const service of catalog) {
       const file=compactLogos[service.name.toLowerCase()]||service.logo;
@@ -13,10 +17,19 @@ const groups=Object.entries(entries).map(([section,choices])=>{
   return {section,items};
 });
 
+// A catalogue shortcut's icon can be selected again after customisation.
+for (const [section,sites] of Object.entries(additional)) {
+  const items=sites.map(site=>({id:'site-'+site.id,label:site.name,alias:site.alias||''}));
+  const group=groups.find(group=>group.section===section);
+  if (group) group.items.push(...items);
+  else groups.push({section,items});
+}
+
 export function iconLibrary(root,selected,onSelect) {
   const search=root.querySelector('input');
   const gallery=root.querySelector('.local-art-grid');
   const chosen=root.querySelector('output');
+  const logos=galleryArtwork(gallery);
   const controls=[];
   function choose(id) {
     for (const btn of controls) {
@@ -28,9 +41,10 @@ export function iconLibrary(root,selected,onSelect) {
   function render() {
     const term=search.value.trim().toLowerCase();
     const fragment=document.createDocumentFragment();
+    logos.reset();
     controls.length=0;
     for (const {section,items} of groups) {
-      const matches=items.filter(item=>[section,item.label,item.id.slice(item.id.indexOf('-')+1)].some(name=>name.toLowerCase().includes(term)));
+      const matches=items.filter(item=>[section,item.label,item.alias||"",item.id.slice(item.id.indexOf('-')+1)].some(name=>name.toLowerCase().includes(term)));
       if (!matches.length) continue;
       const title=document.createElement('strong');
       title.textContent=section;
@@ -41,7 +55,7 @@ export function iconLibrary(root,selected,onSelect) {
         btn.title=label;
         btn.setAttribute('aria-label',label);
         btn.value=id;
-        btn.innerHTML=localIcon(id);
+        logos.show(btn,()=>{btn.innerHTML=localIcon(id);});
         btn.onclick=()=>{
           selected=id;
           choose(id);

@@ -1,0 +1,428 @@
+/* Shared materials for the launcher, editor and settings. The blur belongs
+   on the floating surface, so content and type stay crisp. */
+:root {
+  --glass-tint:linear-gradient(130deg,#ffffff12,transparent 67%),rgb(12 18 27 / .58);
+  --glass-panel:linear-gradient(125deg,#ffffff12,transparent 62%),rgb(16 22 33 / .68);
+  --glass-filter:blur(28px) saturate(135%);
+  --glass-line:1px solid #ffffff2e;
+  --glass-shadow:inset 0 1px #ffffff0d,0 18px 62px #03081145;
+  --soft-text:#e0e5ef;
+  --soft-hover:rgb(255 255 255 / .13);
+  --corner-right:max(18px,env(safe-area-inset-right));
+  --corner-bottom:max(18px,env(safe-area-inset-bottom));
+}
+@supports not (backdrop-filter:blur(2px)) {
+  :root {--glass-tint:#182131ec;--glass-panel:#181e2bf7}
+}
+body.one-button-mode.board-layout .launcher-header {
+  position:fixed;inset:auto var(--corner-right) var(--corner-bottom) auto;z-index:180;
+  display:flex;align-items:end;flex-direction:column;gap:10px;
+  width:max-content;max-width:calc(100vw - var(--corner-right) - 10px);padding:0;
+}
+body.one-button-mode .launcher-header #dock-actions {display:flex;gap:10px;align-items:center}
+body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:column;align-items:flex-end}
+body.one-button-mode .launcher-actions :is(#settings-icon,#user-profile-pic,.corner-edit),
+body.one-button-mode .launcher-header #page-arrows button {
+  display:flex;align-items:center;justify-content:center;padding:0;
+  background:var(--glass-tint);border:var(--glass-line);backdrop-filter:var(--glass-filter);
+  border-radius:100px;box-shadow:0 3px 16px #05102a1f;height:44px;
+}
+body.one-button-mode.board-layout .launcher-header #user-profile-pic {
+  position:fixed;top:max(18px,env(safe-area-inset-top));left:max(18px,env(safe-area-inset-left));width:42px;height:42px;
+}
+@media(min-width:801px) {
+  body.one-button-mode.board-layout .launcher-header.has-pages #user-profile-pic {left:6px;width:38px;height:38px}
+  body.one-button-mode.board-layout .launcher-header.profile-in-corner #user-profile-pic {position:static}
+  body.one-button-mode.board-layout .launcher-header.profile-in-corner #dock-actions {flex-direction:row}
+  body.one-button-mode.board-layout .launcher-header.has-pages {right:6px}
+  body.one-button-mode.board-layout .launcher-header.has-pages #settings-icon {width:38px;height:38px}
+}
+body.one-button-mode .corner-edit #single-button-edit-btn,
+body.one-button-mode .corner-edit #dock-toggle {
+  display:inline-flex;min-width:0;overflow:hidden;align-items:center;justify-content:center;
+  padding:0;height:42px;background:transparent;border:0;backdrop-filter:none;font-size:14px;
+}
+body.one-button-mode .corner-edit #single-button-edit-btn {width:auto;padding:0 10px 0 15px;border-radius:50px 0 0 50px}
+body.one-button-mode .corner-edit #single-button-edit-btn::before {display:none}
+body.one-button-mode .corner-edit #dock-toggle {
+  width:34px;padding-right:4px;border-radius:0 50px 50px 0;font-size:17px
+}
+#dock-toggle i {transition:transform .18s}
+#dock-toggle[aria-expanded=true] i {transform:rotate(180deg)}
+body.one-button-mode .launcher-actions :is(#single-button-edit-btn,#dock-toggle):hover {background:var(--soft-hover)}
+body.one-button-mode.one-button-edit .corner-edit #single-button-edit-btn {background:white;color:#11151e}
+body.one-button-mode.compact-dock:not(.one-button-edit) .corner-edit #single-button-edit-btn {font-size:0;gap:0}
+body.one-button-mode.compact-dock:not(.one-button-edit) #single-button-edit-btn::before {display:block}
+body.one-button-mode.board-layout .launcher-actions :is(#settings-icon,#user-profile-pic):hover {background:#293244bb}
+#corner-menu,body.one-button-mode.one-button-edit .launcher-header .edit-dock {
+  background:var(--glass-panel);backdrop-filter:var(--glass-filter);border:var(--glass-line);
+  box-shadow:var(--glass-shadow);padding:10px;border-radius:24px;
+  color:white;scrollbar-width:thin;scrollbar-color:#ffffff38 transparent;overscroll-behavior:contain;
+}
+#corner-menu {
+  position:absolute;right:0;top:calc(100% + 8px);width:min(282px,calc(100vw - 32px));
+  max-height:calc(100dvh - var(--corner-bottom) - 120px);overflow:auto;z-index:4;
+}
+body.board-layout #corner-menu {top:auto;bottom:calc(100% + 10px)}
+#corner-menu:not([hidden]) {display:flex;flex-direction:column;gap:7px}
+body.one-button-mode #corner-menu :is(nav,#board-add,#page-tabs) {display:flex;flex-direction:column;align-items:stretch;min-width:0;gap:2px}
+#corner-menu #board-add {padding-bottom:8px;border-bottom:var(--glass-line)}
+#corner-menu #page-tabs {overflow:visible;flex:none}
+#corner-menu :is(nav,#board-add) {flex:none}
+:root:has(.board-layout .launcher-header.has-pages) {scrollbar-gutter:stable}
+.launcher-header #page-arrows {display:contents}
+.launcher-header.dock-open #page-arrows, body.one-button-edit .launcher-header #page-arrows {display:none}
+body.one-button-mode #corner-menu button {
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;white-space:nowrap;width:100%;min-height:42px;
+  height:42px;flex:none;padding:0 14px;font-size:.96rem;line-height:1.2;letter-spacing:-.01em;
+  border:0;border-radius:24px;text-shadow:none;background:transparent;color:#fff;
+}
+#corner-menu button i {font-size:1.19rem}
+body.one-button-mode #corner-menu button:hover {background:var(--soft-hover)}
+body.one-button-mode #corner-menu :is(button[data-page],button[data-view=home]) {
+  display:block;text-align:left;overflow:hidden;text-overflow:ellipsis
+}
+body.one-button-mode #corner-menu button[aria-current] {background:#f7f9ff;color:#10131c}
+body.one-button-mode.one-button-edit .launcher-header .edit-dock[hidden] {display:none!important}
+body.one-button-mode:not(.board-layout) .launcher-header {position:relative;z-index:150;justify-content:flex-end}
+body.one-button-mode.flow-layout.one-button-edit .launcher-header {position:sticky;top:0}
+body.one-button-mode:not(.board-layout) #corner-menu {right:var(--edge)}
+body.one-button-mode:not(.board-layout) #dock-toggle i {transform:rotate(180deg)}
+body.one-button-mode:not(.board-layout) #dock-toggle[aria-expanded=true] i {transform:none}
+body.one-button-mode.one-button-edit .launcher-header .edit-dock {
+  flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:5px;width:min(var(--tools-width,364px),calc(100vw - 30px));max-height:calc(100dvh - 150px);overflow:auto
+}
+body.one-button-mode.one-button-edit.board-layout .launcher-header .edit-dock {position:absolute;right:0;bottom:calc(100% + 8px)}
+body.one-button-mode.one-button-edit .edit-dock :is(button,select,#single-button-add-btn,#single-button-delete-btn,#undo-delete) {
+  height:39px;min-width:37px;flex:1 0 auto;border:0;background:#ffffff0d;color:white;backdrop-filter:none;gap:7px;
+  padding:0 12px;white-space:nowrap;font-size:.91rem;line-height:1;letter-spacing:-.01em;
+}
+#layout-history {display:none}
+body.board-layout #layout-history {display:flex;gap:5px;justify-content:center;flex:1 0 auto}
+body.one-button-mode.one-button-edit .edit-dock :is(#grid-undo,#grid-redo,#undo-delete) {padding:0 8px;flex:0 0 40px;font-size:17px}
+body.one-button-mode.one-button-edit .edit-dock :is(#single-button-add-btn,#edit-shortcut) {order:-1;background:#f7f8fd;color:#121822;font-weight:620}
+body.one-button-mode.one-button-edit .edit-dock :is(#single-button-add-btn,#edit-shortcut):hover {background:#dce7fa;color:#121822}
+body.one-button-mode.one-button-edit .edit-dock button:not(:disabled):hover {box-shadow:inset 0 0 0 1px #fff5}
+body.one-button-mode.one-button-edit .edit-dock #single-button-delete-btn.active {background:#b91f44;color:white}
+body.one-button-mode.one-button-edit .edit-dock button:disabled {opacity:.38;cursor:default}
+body.one-button-mode .launcher-header #page-arrows button {
+  position:fixed;top:calc(50% - 29px);width:37px;height:58px;font-size:23px;color:white;
+  z-index:160;transition:transform .18s,background-color .18s;
+}
+body.one-button-mode .launcher-header #page-arrows button:is(:hover,:focus-visible) {background:#f9fbff;color:#121621;transform:scale(1.04)}
+#page-previous {left:6px}
+#page-next {right:6px}
+#page-announcement {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+body.changing-page #container {overflow-x:clip}
+body.changing-page #apps .page-leaving {pointer-events:none!important}
+@media(max-width:800px) {
+  :root {--corner-right:max(12px,env(safe-area-inset-right));--corner-bottom:max(12px,env(safe-area-inset-bottom))}
+  body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:row}
+  body.one-button-mode.board-layout .launcher-header #user-profile-pic {position:static}
+  #corner-menu {max-height:calc(100dvh - var(--corner-bottom) - 70px)}
+  body.one-button-mode .launcher-header #page-arrows button {width:28px;height:52px;font-size:18px}
+  #page-previous {left:1px}
+  #page-next {right:1px}
+  body.board-layout #apps :is(.apps-item,.one-button-widget) {scroll-margin-bottom:176px}
+  body.board-layout #container {padding-bottom:50px}
+}
+/* A full row of floating controls would cover the last shortcut or
+   forecast on a phone. Keep the same trigger under the thumb as it opens. */
+@media(max-width:599px) {
+  body.one-button-mode.board-layout .launcher-header #dock-actions {gap:7px}
+  body.one-button-mode.board-layout .launcher-header .corner-edit {order:1}
+  body.one-button-mode.board-layout:not(.one-button-edit) .launcher-header:not(.dock-open)
+    :is(#user-profile-pic,#settings-icon,#single-button-edit-btn) {display:none}
+  body.one-button-mode.board-layout .launcher-header .corner-edit #dock-toggle {
+    width:43px;padding:0;font-size:20px;
+  }
+  body.one-button-mode.board-layout:not(.one-button-edit) .launcher-header:not(.dock-open) #dock-toggle {
+    border-radius:50%;
+  }
+}
+@media(max-height:520px) {
+  body.one-button-mode.board-layout .launcher-header #dock-actions {flex-direction:row}
+  #corner-menu,body.one-button-mode.one-button-edit .launcher-header .edit-dock {max-height:calc(100dvh - 84px)}
+}
+body.one-button-mode.one-button-edit.board-layout .launcher-header .corner-edit #dock-toggle {
+  width:auto;gap:3px;padding:0 9px 0 12px;
+}
+body.one-button-mode.one-button-edit.board-layout #dock-toggle::before {content:"Tools";font-size:14px}
+body.one-button-mode.one-button-edit .edit-dock :is(select,button) {max-width:100%}
+body.one-button-mode.one-button-edit .edit-dock select {text-overflow:ellipsis}
+/* Let the grid scroll underneath the phone controls without its labels
+   showing through the buttons. Clear the drop area during a drag. */
+@media(max-width:800px) {
+  body.board-layout.one-button-edit #dock-actions::before {
+    content:"";position:fixed;pointer-events:none;z-index:-1;
+    inset:auto 0 0 auto;height:calc(76px + var(--corner-bottom));width:min(100vw,330px);
+    backdrop-filter:blur(16px);background:#10192755;
+    mask-image:radial-gradient(ellipse 100% 100% at 100% 100%,black 60%,transparent);
+  }
+}
+body.board-layout.board-dragging .launcher-header {pointer-events:none;opacity:0}
+@media(prefers-reduced-motion:reduce) {#dock-toggle i {transition:none}}
+
+/* Settings uses the wallpaper itself as a backdrop. Keep the dashboard in
+   place and preserve scroll, form state and any running tools underneath. */
+body:has(#settings-panel.open) :is(#container,.launcher-header,#info-section) {visibility:hidden}
+body #settings-panel {
+  padding:clamp(16px,5.2vh,76px) clamp(22px,6.7vw,124px);
+  background:linear-gradient(105deg,#06080ee6,#0509178c 67%,#070b16a3);
+  backdrop-filter:blur(3px) saturate(105%);
+}
+#settings-panel .settings-panel-content {
+  width:min(1176px,100%);height:min(820px,89dvh);max-height:100%;
+  background:transparent;backdrop-filter:none;overflow:visible
+}
+#settings-panel .settings-panel-header {
+  padding:0 5px clamp(16px,3vh,30px);align-items:center;
+  grid-template-columns:minmax(0,1fr) minmax(240px,34%) 44px;gap:15px;
+}
+#settings-panel .settings-panel-title {font-weight:560;font-size:clamp(1.65rem,2.6vw,2.4rem)}
+#settings-panel .settings-panel-header-search {width:100%;margin:0;max-width:none;position:relative}
+#settings-panel .settings-search {position:relative;min-width:0;width:100%;height:44px;background:none;box-shadow:none}
+#settings-panel .settings-search #settings-search-input {
+  width:100%;height:44px;border-radius:28px;padding:0 42px;letter-spacing:-.01em;
+  font-size:.96rem;background:#ffffff0e;backdrop-filter:blur(18px);box-shadow:none;
+  border:1px solid #ffffff25;outline:0;transform:none;
+}
+#settings-panel .settings-search #settings-search-input:focus {border-color:#ffffff65;background:#ffffff16}
+#settings-panel .settings-search-icon {z-index:1;pointer-events:none;left:15px;color:#fff;opacity:.9}
+#settings-panel .settings-search-empty {
+  position:absolute;right:0;top:calc(100% + 9px);z-index:4;white-space:normal;
+  padding:12px 15px;border-radius:18px;background:#121722f5;box-shadow:var(--glass-shadow)
+}
+#settings-panel .settings-layout {
+  grid-template-columns:minmax(236px,28%) minmax(0,1fr);gap:clamp(22px,3vw,48px);
+  padding:0;overflow:visible
+}
+#settings-panel .settings-nav {
+  position:relative;inset:auto;height:100%;min-height:0;max-height:none;justify-content:flex-start;gap:clamp(4px,.85vh,10px);
+  padding:8px 4px;border:0;box-shadow:none;backdrop-filter:none;background:none;
+  overscroll-behavior:contain;
+}
+#settings-panel .settings-nav .settings-nav-item {
+  height:clamp(44px,6.1dvh,58px);min-height:44px;flex:0 0 auto;display:flex;align-items:center;
+  padding:0 clamp(14px,1.7vw,24px);line-height:1.15;gap:16px;letter-spacing:-.013em;font-size:clamp(1rem,1.26vw,1.12rem);
+  border-radius:999px;background:none;text-shadow:none;transform:none;box-shadow:none;
+}
+#settings-panel .settings-nav .settings-nav-item i {width:23px;opacity:1;color:inherit;font-size:1.29rem}
+#settings-panel .settings-nav .settings-nav-item:hover {background:#ffffff20}
+#settings-panel .settings-nav .settings-nav-item.is-active {color:#131720;background:#fafbff}
+#settings-panel .settings-nav .settings-nav-item.is-active::after {font-size:1.42rem}
+#settings-panel .settings-sections {
+  --inner:clamp(24px,2.6vw,38px);
+  padding:var(--inner);min-width:0;min-height:0;overscroll-behavior:contain;
+  background:linear-gradient(138deg,#ffffff22,#ffffff09),#141c285c;
+  border:var(--glass-line);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-shadow);
+  border-radius:32px;scroll-padding:20px
+}
+#settings-panel .settings-section {background:transparent;backdrop-filter:none;padding:0;border:none;box-shadow:none;margin:0}
+#settings-panel .settings-section h3 {font-weight:540;font-size:clamp(1.35rem,1.9vw,1.78rem);margin:0 0 22px;letter-spacing:-.032em}
+#settings-panel .settings-section h3.saved-heading {font-size:1.16rem;letter-spacing:-.02em;margin:23px 0 12px}
+#settings-panel .settings-section .settings-subtitle {margin-top:12px;color:var(--soft-text);font-size:.92rem;line-height:1.45}
+#settings-panel .settings-subnav {display:flex;align-items:center;gap:5px;margin:0 0 24px;overflow:auto;scrollbar-width:none}
+#settings-panel .settings-subnav button {
+  min-height:38px;flex:none;padding:0 17px;border-radius:999px;background:#ffffff0b;
+  border:0;color:#f4f7fa;font:510 .96rem/1.1 'DM Sans',sans-serif;cursor:pointer;white-space:nowrap;
+}
+#settings-panel .settings-subnav i {display:none}
+#settings-panel .settings-subnav button:hover {background:#ffffff25}
+#settings-panel .settings-subnav button[aria-pressed=true] {background:#f9fafe;color:#101620}
+#settings-panel .preference-list {background:transparent;box-shadow:none;border:0}
+#settings-panel .preference-list > :is(label,div) {padding:15px 0;gap:18px;border-bottom:1px solid #ffffff1c;font-size:1.02rem}
+#settings-panel .preference-list > :last-child {border-bottom:0}
+#settings-panel .preference-list small {display:block;margin-top:3px;font-weight:400;font-size:.91rem;opacity:1;color:var(--soft-text);line-height:1.4}
+#settings-panel #page-appearance label {padding:0 0 17px}
+#settings-panel .settings-section .background-grid {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0;overflow:visible
+}
+#settings-panel .background-grid .background-option {
+  display:block;position:relative;isolation:isolate;aspect-ratio:1.65;overflow:hidden;
+  border-radius:18px;border:1px solid #ffffff2e;background:#121a28a3;color:#fff;
+  box-shadow:0 5px 21px #080d1412;padding:0;transition:transform .17s,border-color .17s;
+}
+#settings-panel .background-grid .background-option:has(.background-preview[hidden]) {display:none}
+#settings-panel .background-grid .background-preview {position:absolute;inset:0;width:100%;height:100%;z-index:-1;object-fit:cover;opacity:1}
+#settings-panel .background-grid .background-option > span {
+  position:absolute;inset:auto 0 0;text-align:left;padding:28px 13px 11px;line-height:1.22;
+  font-size:.91rem;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:linear-gradient(transparent,#060b17d1);font-weight:540;color:#fff;
+}
+#settings-panel .background-grid .background-option.active {outline:2px solid #fff;outline-offset:2px}
+#settings-panel .background-grid .background-option.active::after {
+  content:'✓';display:grid;place-items:center;position:absolute;inset:8px 8px auto auto;
+  width:24px;height:24px;border:0;background:white;color:#161e2b;font-size:.92rem;
+  font-weight:750;border-radius:50%;box-shadow:0 2px 8px #0004;
+}
+#settings-panel .background-grid .background-option:hover {transform:none;border-color:#fffc}
+#settings-panel .background-grid .shuffle-card {
+  display:grid;place-items:center;background:linear-gradient(130deg,#b886cd80,#4d75a480);font-size:1.9rem
+}
+#settings-panel #bg-expand-btn {width:100%;margin:18px 0}
+#settings-panel .settings-section :is(.settings-btn,.settings-icon-btn,button.settings-btn,#cloud-auth-btn,#cloud-switch-btn) {border-radius:999px}
+#settings-panel .settings-section :is(.settings-btn,#cloud-auth-btn,#cloud-switch-btn) {min-height:42px}
+body #settings-panel :is(.settings-input:not([type=color],[type=range],#settings-search-input),select),
+body :is(.widget-settings-panel,.widget-picker-panel,.dashboard-dialog) .settings-input:not([type=color],[type=range]) {
+  display:block;min-width:0;background-color:#080d182e;box-shadow:none;border:1px solid #ffffff30;
+  height:auto;min-height:46px;font-size:.99rem;color:#fff;border-radius:15px;padding:10px 14px
+}
+body #settings-panel :is(.settings-input:not([type=color],[type=range]),select):focus,
+body :is(.widget-settings-panel,.widget-picker-panel,.dashboard-dialog) .settings-input:focus {
+  background-color:#0e13233d;border-color:#ffffff86;
+}
+body :is(.settings-panel-content,.widget-settings-panel,.widget-picker-panel,.dashboard-dialog) select option {background:#202838;color:white}
+body :is(#settings-panel,#widget-picker-modal,#widget-settings-modal,.dashboard-dialog,#weather-panel,.history-browser,.one-button-widget.fullscreen),
+body :is(#settings-panel,#widget-picker-modal,#widget-settings-modal,.dashboard-dialog,#weather-panel,.history-browser,.one-button-widget.fullscreen) * {
+  scrollbar-width:thin;scrollbar-color:#ffffff42 transparent
+}
+#settings-panel .settings-subnav {scrollbar-width:none}
+@media(max-width:960px){
+  body #settings-panel {padding:22px}
+  #settings-panel .settings-layout {gap:15px;grid-template-columns:224px minmax(0,1fr)}
+  #settings-panel .settings-section .background-grid {gap:10px}
+}
+@media(max-width:850px){
+  body #settings-panel {padding:16px}
+  #settings-panel .settings-panel-content {height:100%;width:100%}
+  #settings-panel .settings-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px}
+  #settings-panel .settings-panel-header {padding:0 4px 9px;grid-template-columns:minmax(0,1fr) minmax(170px,48%) 42px;gap:10px}
+  #settings-panel .settings-nav {height:auto;flex-direction:row;min-width:0;gap:4px;overflow:auto;scrollbar-width:none;padding:4px}
+  #settings-panel .settings-nav .settings-nav-item {gap:9px;width:auto;padding:0 15px;height:42px;font-size:.97rem}
+  #settings-panel .settings-nav .settings-nav-item i {width:auto;font-size:1.11rem}
+  #settings-panel .settings-sections {--inner:20px;border-radius:24px}
+}
+@media(max-width:620px){
+  body #settings-panel {padding:14px 9px 10px}
+  #settings-panel .settings-panel-header {grid-template-columns:1fr auto;grid-template-rows:auto auto;grid-template-areas:"left close" "search search";gap:8px;padding-bottom:5px}
+  #settings-panel .settings-section .background-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #settings-panel .settings-sections {--inner:16px}
+  #settings-panel .settings-subnav {gap:3px;margin-bottom:17px}
+  #settings-panel .settings-subnav button {min-height:37px;padding:0 11px;font-size:.87rem}
+  #settings-panel .settings-section h3 {margin-bottom:16px}
+  #settings-panel .preference-list > :is(label,div) {gap:10px;font-size:1rem}
+  #settings-panel .background-grid .background-option > span {font-size:.83rem;padding:25px 9px 9px}
+}
+@media(max-height:460px){
+  body #settings-panel {padding-block:6px}
+  #settings-panel .settings-panel-header {padding-bottom:3px}
+  #settings-panel .settings-nav {padding-block:2px}
+  #settings-panel .settings-layout {gap:5px}
+}
+
+
+/* Every floating editor has the same translucent surface. The dimmer is
+   deliberately light so the selected wallpaper remains visible behind it. */
+dialog::backdrop,body #widget-picker-modal,body #widget-settings-modal {
+  background:#03091663;backdrop-filter:blur(4px) saturate(.9)
+}
+body .dashboard-dialog,body #weather-panel,body .widget-settings-panel,body .widget-picker-panel,body .history-browser {
+  background:var(--glass-panel);backdrop-filter:var(--glass-filter);
+  border:var(--glass-line);box-shadow:var(--glass-shadow);border-radius:28px;
+  color:#fafbff;
+}
+#widget-settings-modal .widget-settings-panel:has([data-type=app]) {width:min(506px,100%);--panel-padding:24px}
+#widget-settings-modal .widget-settings-header {border-bottom:none;padding-bottom:8px}
+#widget-settings-body[data-type=app] .widget-settings-group {margin:0}
+#widget-settings-body[data-type=app] .link-preferences {gap:14px}
+#widget-settings-body[data-type=app] {gap:12px}
+#widget-settings-body .widget-settings-actions {display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+#widget-settings-body .widget-settings-actions .settings-btn {flex:1 0 auto;border-radius:100px}
+#widget-settings-body .widget-settings-actions .finish-editing {background:#fff;color:#151923}
+#widget-settings-body .widget-settings-actions .widget-settings-delete-btn {background:#da39452b;color:#ffe0e3;border-color:#ffb4bb55}
+#widget-settings-body .widget-settings-actions .widget-settings-delete-btn:hover {background:#a12935;color:#fff}
+#widget-settings-body .widget-settings-actions .finish-editing:hover {background:#dbecff}
+#widget-settings-body :is(.restore-size,.widget-settings-reset-btn) {font-size:.92rem;margin:0}
+body .disclosure,body .position-options {
+  background:#f4f7ff0a;border-radius:17px;box-shadow:none;min-width:0;max-width:100%;padding:0 14px;
+}
+body :is(.disclosure,.position-options) > summary {
+  display:flex;align-items:center;gap:12px;min-height:49px;list-style:none;color:#fff;
+  font-weight:520;font-size:1rem;cursor:pointer
+}
+body :is(.disclosure,.position-options) > summary::-webkit-details-marker {display:none}
+body :is(.disclosure,.position-options) > summary::after {
+  content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;
+  transform:rotate(-45deg);margin-left:auto;margin-right:5px;opacity:.88;transition:transform .17s;
+}
+body :is(.disclosure,.position-options)[open] > summary::after {transform:rotate(45deg)}
+body :is(.disclosure,.position-options):hover {background-color:#ffffff13}
+body :is(.disclosure,.position-options)[open] {padding-bottom:14px}
+body :is(.disclosure,.position-options)[open] > :not(summary) {margin-top:12px!important}
+body #widget-settings-body .disclosure[open] > .settings-btn {padding-inline:16px;min-height:42px}
+#shortcut-form.browsing .shortcut-extra {display:none}
+#shortcut-form .shortcut-extra summary {min-height:42px;font-size:.94rem}
+#shortcut-form {gap:14px}
+body #widget-settings-modal #shortcut-preview {background:#ffffff13;border:var(--glass-line);border-radius:16px;--preview-size:.49}
+body.one-button-mode #widget-settings-modal #shortcut-preview .apps-item {background:none!important;border:0!important;box-shadow:none}
+body.one-button-mode #widget-settings-modal #shortcut-preview .apps-item[data-brand] .app-mark {filter:drop-shadow(0 2px 3px #0005)}
+body.one-button-mode #widget-settings-modal #shortcut-preview .apps-item[data-brand] :is(b,span) {color:white}
+body .studio-dialog #card-menu-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:520px) {
+  body .dashboard-dialog,body #weather-panel,body .widget-settings-panel,body .widget-picker-panel {border-radius:22px}
+  body #widget-settings-modal .widget-settings-panel:has([data-type=app]) {--panel-padding:15px}
+  body #widget-settings-modal #shortcut-preview {--preview-size:.34;border-radius:11px}
+}
+@media(prefers-reduced-transparency:reduce){
+  body[data-panels=system] {--glass-tint:#1c2532;--glass-panel:#18202e;--glass-filter:none}
+  body[data-panels=system] :is(#settings-panel,#settings-panel .settings-sections) {background:#131b28;backdrop-filter:none}
+}
+
+body[data-panels=solid] {--glass-tint:#1c2532;--glass-panel:#18202e;--glass-filter:none}
+body[data-panels=solid] :is(#settings-panel,#settings-panel .settings-sections) {background:#131b28;backdrop-filter:none}
+
+/* Firefox may disable compositing for a modal on some GPUs. Keep text
+   behind the sheet out of focus even when the native backdrop cannot blur. */
+body:has(.dashboard-dialog[open],#widget-settings-modal.open,#widget-picker-modal.open) #container:not(:has(dialog[open])) {
+  filter:blur(8px);pointer-events:none
+}
+
+/* AI connections */
+#settings-panel .ai-preferences,#settings-panel #ai-custom:not([hidden]) {
+  display:grid;gap:18px;max-width:670px;align-content:start
+}
+#settings-panel .ai-preferences label:not(.ai-key-tools label),#settings-panel .ai-key-group {
+  display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px;
+  color:#f7f9ff;font-weight:560;font-size:1rem;min-width:0;
+}
+#settings-panel .ai-preferences :is(input,select).settings-input {font-size:1rem;width:100%;height:48px;min-width:0;margin:0}
+#settings-panel .ai-preferences .settings-password {margin:0;width:100%;min-width:0}
+#settings-panel .ai-preferences #openai-api-key {padding-right:52px}
+#settings-panel .ai-preferences .settings-subtitle {font-weight:440;line-height:1.5;font-size:.9rem;margin:0;color:var(--soft-text)}
+#settings-panel .ai-key-tools {display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;min-height:35px}
+#settings-panel .ai-key-tools label {display:flex;gap:9px;align-items:center;font-size:.94rem;font-weight:500;cursor:pointer}
+#settings-panel .ai-key-tools input {
+  appearance:none;flex:none;display:grid;place-content:center;width:35px;height:21px;
+  border:1px solid #ffffff38;border-radius:18px;background:#ffffff13;cursor:pointer;transition:background .16s;
+}
+#settings-panel .ai-key-tools input::before {
+  content:"";background:#e7ecf8;width:15px;height:15px;transform:translateX(-7px);border-radius:50%;transition:transform .16s;
+}
+#settings-panel .ai-key-tools input:checked {background:#f6f8ff}
+#settings-panel .ai-key-tools input:checked::before {background:#151e2d;transform:translateX(7px)}
+#settings-panel .ai-key-tools input:disabled {opacity:.5;cursor:default}
+#settings-panel .ai-key-tools input:focus-visible {outline:2px solid white;outline-offset:3px}
+@media(forced-colors:active) {
+  #settings-panel .ai-key-tools input {appearance:auto}
+  #settings-panel .ai-key-tools input::before {display:none}
+}
+#ai-custom[hidden],#ai-forget[hidden],#ai-model-status:empty {display:none!important}
+#settings-panel .ai-model-tools,#settings-panel #ai-manual>div {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;
+}
+#settings-panel .ai-preferences :is(#refresh-ai-models,#ai-model-apply,#ai-forget) {
+  min-height:46px;border-radius:100px;display:inline-flex;align-items:center;justify-content:center;
+  cursor:pointer;padding:0 18px;gap:8px;color:white;background:#ffffff16;
+  font-size:.94rem;font-weight:540;line-height:1.2
+}
+#settings-panel .ai-preferences #ai-forget {color:#ffd4d9;background:none;min-height:34px;padding:0 8px}
+#settings-panel .ai-preferences :is(#refresh-ai-models,#ai-model-apply,#ai-forget):hover {background:#ffffff28}
+#settings-panel #ai-manual {margin:0}
+#settings-panel #ai-manual>div {padding:8px 0}
+#settings-panel #ai-model-status {color:white}
+#settings-panel #ai-base[aria-invalid=true] {border-color:#ff9da9}
+@media(max-width:565px) {
+  #settings-panel .ai-model-tools,#settings-panel #ai-manual>div {grid-template-columns:minmax(0,1fr)}
+  #settings-panel .ai-key-tools {align-items:start;flex-direction:column}
+}

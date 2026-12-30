@@ -4,7 +4,7 @@ A browser start page with movable shortcuts, live widgets and as many pages as y
 
 [**Open Dashboard X**](https://jacobdashboard.pages.dev/) · [Set up a private server](server/README.md) · [Testing guide](tests/README.md)
 
-![Example home page with a clock, search, weather, fifteen glass shortcuts and a page dock](docs/home.webp)
+![Example home page with a clock, search, weather, fifteen glass shortcuts and corner controls](docs/home.webp)
 
 ## Make it your start page
 
@@ -16,17 +16,21 @@ The first set of shortcuts uses ordinary links that work while scripts and style
 
 ## Build a page
 
+Open the arrow in the lower-right corner to add a shortcut, widget or page. On a phone the same arrow reveals **Edit**, the settings gear and your account. On a dashboard with multiple pages, use the side arrows, swipe across the background or press **Alt Page Up** or **Alt Page Down**.
+
+Choose **Edit** to arrange cards. On a busy page the controls fold into **Tools** to keep the cards within reach. Press **Done** when you finish.
+
 | To | Use |
 | --- | --- |
-| Start fresh | Choose **New page** in the dock. Start empty, copy a page, use a saved layout or pick a starter set. |
-| Move or resize | Press **Edit**, drag a card or pull its corner. On touchscreens, use the grip. The clock, search and weather are cards too. |
-| Place a new card | Double-click empty space in Edit, or choose **Add** and search by name or function. |
+| Start fresh | Open the corner menu and choose **New page**. Start empty, copy a page, use a saved layout or pick a starter set. |
+| Move or resize | Press **Edit**, drag a card or pull its corner. On touchscreens, use the grip. To undo a resize later, open the card’s three-dot menu and choose **Restore size**. |
+| Place a new card | Double-click empty space in Edit, or choose **Shortcut** or **Widget**. |
 | Select a group | Shift-click several cards, then move, align, duplicate or send them to a different page. |
 | Place cards precisely | Open the card menu to set its position, size or lock. **Edit → Grid** controls snapping, gaps, overlap and shortcut style. |
 | Save a layout | Choose **Edit → Save layout**. Open **Pages & layouts → Layouts** to apply, rename, export or import one. |
-| Pick a start page | Open **Settings → Pages & layouts → Manage pages**. Pick a page or return to the last one you used. |
-| Change the scenery | Set a shared picture or slideshow in **Settings**. Override it on individual pages under **Edit → Grid → Page wallpaper**. |
-| Hide the dock | Turn on **Settings → Interface → Compact dock**. The small button at the bottom right brings the controls back. |
+| Pick a start page | Open **Settings → Home screen → Pages → Manage pages**. Pick a page or return to the last one you used. |
+| Change the scenery | Choose **Settings → Wallpapers** for 11 bundled pictures and 35 online options. Pick a wallpaper just for this page or set a shared one. Find personal slideshows under **My pictures**. |
+| Shrink the Edit button | Turn on **Settings → Home screen → Compact controls**. |
 
 ![The freeform editor with a selected card, snap grid and resize handles](docs/grid.webp)
 
@@ -36,18 +40,22 @@ If you used an earlier release, your page may still use **Automatic** or **Origi
 
 ### Reuse a layout on a new page
 
-1. Open the layers button beside **New page**. Choose **Layouts → Import layout** and select a Dashboard X layout JSON file.
+1. Open **Pages & layouts** from the corner menu. Choose **Layouts → Import layout** and select a Dashboard X layout JSON file.
 2. Confirm the layout name and card count. This adds it to your library and leaves the current page alone.
 3. Close the library. Choose **New page**, give it a name, choose the saved layout under **Start with** and select **Create page**.
 4. To open there every time, go to **Pages & layouts → Pages → When the dashboard opens** and select that page.
 
 For a five-column launcher, choose **Centred** in **Layouts**. Change the number of columns in **Edit → Grid**. You can move each card individually afterward.
 
-[Saved layouts](docs/layouts.webp) · [Phone layout](docs/mobile.webp) · [Shortcut settings](docs/settings.webp)
+[Saved layouts](docs/layouts.webp) · [Phone layout](docs/mobile.webp) · [Shortcut settings](docs/settings.webp) · [Wallpapers](docs/wallpapers.webp)
 
 ## Apps, widgets and search
 
-**Apps** brings all your shortcuts together. Browse the catalogue, use your own address or import a browser bookmarks file. Assign groups, change artwork and labels, or collect several links on one card. Search finds local shortcuts, tools and settings. Type a web address or a query and press Enter to open it.
+**Shortcut → Browse all** opens a searchable collection of 479 apps and sites. Choose a name like Immich or Overseerr and supply your own server address. You can also paste a website address directly. **Apps** lists shortcuts across pages. Optional groups let you filter that list. Import a browser bookmarks file under **Settings → Shortcuts**.
+
+![Choose a shortcut by category or search for it by name](docs/directory.webp)
+
+Search finds local shortcuts, tools and settings. Type a web address or a query and press Enter to open it.
 
 **Widgets** brings the tools together across pages. The picker has 32 choices before private server widgets. Try a focus timer, world clock, habit tracker, photo album, calculator or unit converter. Format notes, revisit older versions, date tasks and tick them off from the calendar or agenda.
 
@@ -59,11 +67,13 @@ Keep a dashboard tab open for timers and alarms. A sleeping device, suspended ta
 
 ## Optional connections
 
-- **Weather** uses [Open-Meteo](https://open-meteo.com/en/docs). Choose a city or allow device location. Open the card for hourly and weekly forecasts. A previously saved forecast can be shown for up to 24 hours.
-- **Search** supports Google, Bing and DuckDuckGo. Google suggestions and fetching public site icons are separate choices. Default artwork, fonts and three wallpapers come with the site.
-- **AI chat** uses your own Gemini key under **Settings → AI**. Check available models, ask a question or attach a JPEG, PNG or WebP. Replies stream into the card. Stop a response, edit a prompt in a new thread, switch between alternative replies or download a conversation as Markdown. Attachments stay out of the saved transcript. An unsent text draft can survive a reload in the same tab.
-- **Google account** shows Drive and Calendar permissions separately. Reconnect, review permissions or switch accounts from the account panel. Calendar events from Google are read-only. Events you create here stay on the dashboard. **Upload** writes a backup to the [Drive application data folder](https://developers.google.com/workspace/drive/api/guides/appdata). **Sync** downloads a backup for review.
-- **Private server** adds 17 more widget choices, including system charts, storage, container activity, Plex, Seerr and FileFlows. On a connected site, open **Settings → Server**, enter the dashboard admin code and choose **Unlock widgets**. Add individual cards or start with **New server page**. Lock the dashboard’s server widgets before sharing a device. See the [server guide](server/README.md) for hosting and remote access.
+- **Weather** asks the browser for your current location and uses [Open-Meteo](https://open-meteo.com/en/docs) for forecasts. Choose a city if you prefer. Open the card for hourly and weekly forecasts. Use **Change location → Remove saved location** to stop location updates.
+- **Search** supports Google, Bing and DuckDuckGo. Google suggestions and fetching public site icons are separate choices. Default artwork, fonts and the wallpaper gallery’s local pictures come with the site.
+- **AI chat** opens from the sparkle button in Search or as a separate widget. In **Settings → AI assistant**, choose a service and model. Supported connections include Gemini, OpenAI, Claude, OpenRouter, Groq, DeepSeek, Mistral, xAI and local Ollama. A custom endpoint must allow browser requests and implement Chat Completions, Responses, Messages or Gemini. Use a trusted HTTPS endpoint or a loopback server. Image support depends on the chosen model. New keys stay in the tab session unless you choose to remember them. Review the [credential guide](SECURITY.md) before sharing your setup.
+- **Google account** shows Drive and Calendar permissions separately. Sign in for Drive backups alone, or turn on **Google Calendar** in **Account & backup** for read-only events. Add the Calendar card or enable the optional calendar button under Search when you need it. Reconnect, review permissions or switch accounts from the account panel. Calendar events from Google are read-only. Events you create here stay on the dashboard. **Upload** writes a backup to the [Drive application data folder](https://developers.google.com/workspace/drive/api/guides/appdata). **Sync** downloads a backup for review.
+- **Private server** adds 17 more widget choices, including system charts, storage, container activity, Plex, Seerr and FileFlows. On a connected site, open **Settings → Private server**, enter the dashboard admin code and choose **Unlock widgets**. Add individual cards or start with **New server page**. Lock the dashboard’s server widgets before sharing a device. See the [server guide](server/README.md) for hosting and remote access.
+
+[AI assistant settings](docs/ai.webp)
 
 ![Private server overview with sample metrics, containers and media sources](docs/server.webp)
 
@@ -93,7 +103,7 @@ Dashboard X saves data in the current browser profile for the address you use. A
 
 | File | Contents |
 | --- | --- |
-| Dashboard backup | Pages, widgets, saved layouts, notes, chats, events, photos and settings. The Gemini key, sign-in tokens, server session and selected weather location stay out. |
+| Dashboard backup | Pages, widgets, saved layouts, notes, chats, events, photos and settings. AI credentials and custom endpoints, Google sign-in tokens, server sessions and weather locations stay out. |
 | Page layout | Card types, positions, appearance and shortcut links. Personal widget contents stay out. |
 | Design | Appearance, wallpapers and optional layouts and shortcuts. Review custom images and links before sharing. |
 | Browser bookmarks | Web shortcut names, addresses and groups in HTML. |
@@ -127,7 +137,7 @@ The build compiles the readable source, creates the inline launch links, bundles
 | `dist/Dashboard-X.zip` | Extract at the root or a subdirectory of an HTTPS static site. Preserve filenames, directory indexes and MIME types. |
 | `dist/Dashboard-X-Server.zip` | The same dashboard under `public/` plus a dependency-free Node server. Follow the [private server guide](server/README.md). |
 
-Publish the complete set together. Revalidate the main HTML and `sw.js`. On HTTPS or loopback a service worker caches the interface, tools and bundled assets. Once installation finishes, the dashboard can reopen offline. External sites, fresh forecasts, server widgets, cloud data and new chat replies need a connection. An open editor or unfinished form defers an update reload.
+Publish the complete set together. Revalidate the main HTML and `sw.js`. On HTTPS or loopback a service worker caches the interface and tools. Extra bundled landscapes are cached when viewed. Once installation finishes, the dashboard can reopen offline. External sites, fresh forecasts, server widgets, cloud data and new chat replies need a connection. An open editor or unfinished form defers an update reload.
 
 For Google sign-in on another site, enable the Drive and Calendar APIs, configure consent and create a Web application OAuth client with your exact JavaScript origins. Use the public client ID in `CONFIG.GOOGLE.CLIENT_ID` in [script.js](script.js) and rebuild, or set `googleClientId` on the Node server. Keep client secrets out of the site. See [Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model).
 

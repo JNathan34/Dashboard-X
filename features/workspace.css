@@ -1,12 +1,8 @@
 /* Dashboard pages and the freeform grid. The canvas origin never changes
    when the tools open, which keeps the pointer over its starting cell. */
-body.one-button-mode [hidden],body #apps .other-page:not(.fullscreen),body #apps .server-locked,
+body.one-button-mode [hidden],body #apps .other-page:not(.fullscreen,.page-leaving),body #apps .server-locked,
 body #apps .card-more,body:not(.board-layout) :is(#grid-options,#grid-caption,#selection-options,#grid-undo,#grid-redo),
 body:not(.board-layout) #board-add {display:none!important}
-#page-tabs {display:flex; align-items:center; gap:3px; max-width:min(31vw,560px);overflow-x:auto;scrollbar-width:thin;scrollbar-color:#ffffff36 transparent;position:relative}
-.launcher-header nav :is(#page-tabs button,[data-view=home]) {max-width:152px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block;flex-shrink:0}
-.launcher-header nav :is(#page-new,#manage-pages) {flex:none;padding:0;width:38px;height:38px;gap:0;font-size:1.12rem}
-#page-new {border:1px dashed #ffffff60}
 #grid-position {position:fixed; z-index:100005;pointer-events:none; transform:translateX(-50%);border-radius:10px;padding:6px 12px;background:#101828;color:white;font-size:.89rem;border:var(--line);box-shadow:0 3px 14px #0003}
 #grid-caption {font-size:.78rem;white-space:nowrap;color:#d1dcec;display:none}
 #selection-options {box-shadow:inset 0 0 0 1px var(--brand-color); color:var(--brand-color)}
@@ -23,46 +19,13 @@ body.one-button-mode.board-layout :is(#container,#apps,#apps-loop) {
 }
 body.one-button-mode.board-layout #apps-loop {position:static;min-height:0;display:contents}
 body.one-button-mode.board-layout #info-section {position:relative;top:auto;left:auto;transform:none;margin:0 auto;padding-bottom:118px}
-body.one-button-mode.board-layout .launcher-header {
-  position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
-  border:1px solid #ffffff32;background:#101925bb;backdrop-filter:blur(26px) saturate(135%);
-  border-radius:30px;display:flex;flex-wrap:nowrap;width:max-content;max-width:calc(100% - 26px);
-  gap:10px;z-index:180;box-shadow:0 12px 42px #0004,0 1px 2px #0002;
-  padding:8px;align-items:center;justify-content:center;
-}
-body.board-layout .launcher-header :is(nav,.launcher-actions,#board-add) {display:flex;gap:3px;min-width:0;align-items:center}
-body.board-layout .launcher-header .dashboard-mark {width:25px;height:25px;margin:0 10px 0 8px}
-body.board-layout .launcher-header nav {flex:0 1 auto}
-body.board-layout .launcher-header nav button {flex:none;font-size:.94rem;padding:0 15px;white-space:nowrap;height:40px}
-body.board-layout .launcher-header nav :is(#page-new,#manage-pages) {width:36px;padding:0;height:36px;font-size:1.08rem}
-body.board-layout .launcher-header .launcher-actions,body.board-layout #board-add {flex:none}
-body.board-layout #board-add {border-left:var(--line);padding-left:9px}
-body.board-layout #board-add button {width:37px;height:37px;font-size:0;padding:0;gap:0;border-radius:50%}
-body.board-layout #board-add #add-widget {background:var(--brand-color);color:var(--on-brand,#121c2d)}
-body.board-layout #board-add #add-widget:hover {filter:brightness(1.18)}
-body.board-layout #board-add button i {font-size:20px}
-body.board-layout .launcher-actions :is(#user-profile-pic,#settings-icon,#single-button-edit-btn) {
-  height:40px;background:transparent;border:0;backdrop-filter:none;padding:0 12px;
-}
-body.board-layout .launcher-actions :is(#user-profile-pic,#settings-icon) {padding:0;width:40px;height:40px}
-body.board-layout .launcher-actions #single-button-edit-btn {background:#ffffff14; border:1px solid #ffffff12}
-body.board-layout .launcher-actions #user-profile-pic {border:var(--line)}
-body.board-layout .launcher-actions #settings-icon:hover {background:#ffffff23}
-body.board-layout .edit-dock {
-  position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);width:max-content;
-  max-width:calc(100vw - 24px);padding:7px;flex-wrap:wrap;gap:4px;border-radius:23px;
-  background:#111927f5;backdrop-filter:blur(18px);border:var(--line);box-shadow:0 12px 42px #02071942;
-}
-body.board-layout .edit-dock :is(button,select) {height:38px;white-space:nowrap;font-size:.92rem;padding:0 12px}
-body.board-layout .edit-dock :is(#grid-undo,#grid-redo,#undo-delete) {padding:0;font-size:1.04rem}
-body.board-layout.one-button-edit .edit-dock #single-button-add-btn {background:#f5f8ff;color:#111927;border:0;font-weight:650}
-body.board-layout.one-button-edit .launcher-actions #single-button-edit-btn {background:#fff;color:#111927}
 body.board-layout #apps :is(.one-button-widget,.apps-item):not(.fullscreen) {position:absolute;z-index:var(--layer,1);margin:0;min-width:0;min-height:0}
 body.board-layout #apps :is(.one-button-widget,.apps-item):focus-within:not(.fullscreen) {z-index:42}
 body.board-layout #apps .one-button-search-widget:has(.autocomplete-results[style*="block"],#autocomplete-results[style*="block"]) {z-index:88}
 body.board-layout #apps .apps-item:not(.fullscreen) {touch-action:manipulation;cursor:pointer;overflow:hidden;container:apptile / size}
 body.board-layout #apps .one-button-time-stack {align-items:center;text-align:center}
-body.one-button-mode.board-layout #apps .one-button-time-value {font-weight:560;letter-spacing:-.048em;line-height:1.02;text-shadow:0 3px 24px #0003}
+body.one-button-mode.board-layout #apps .one-button-time-value {font-weight:700;letter-spacing:-.037em;line-height:.90;text-shadow:0 3px 24px #0003}
+body.one-button-mode.board-layout #apps .one-button-time-value span {font-size:.55em;letter-spacing:-.035em;margin-left:.19em}
 body.one-button-mode.board-layout #apps .one-button-time-date {color:#f5f8ffed;font-size:min(5.83cqw,18cqh,1.27rem)}
 body.board-layout #apps .one-button-search-widget:not(.fullscreen) {border-radius:21px}
 body.board-layout #apps .one-button-search-widget .searchbox {min-width:0}
@@ -80,7 +43,7 @@ body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app
   color:#f7f9ff;font-size:min(15cqw,23cqh);position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);
 }
 body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark img {
-  width:min(34cqw,39cqh,72px);height:min(34cqw,39cqh,72px);object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
+  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
 }
 body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand] .apps-text {
   display:block!important;position:absolute;width:94%;left:3%;right:auto;bottom:11%;background:none;border:none;
@@ -102,7 +65,7 @@ body.board-layout #apps-loop .apps-text span {font-size:inherit}
 body.board-layout.one-button-edit #container {
   background-image:radial-gradient(circle at 1px 1px,#ffffff75 1px,transparent 1.6px),
     linear-gradient(to right,#ffffff0f 1px,transparent 1px),linear-gradient(to bottom,#ffffff0f 1px,transparent 1px);
-  background-size:var(--pitch-x) var(--pitch-y);background-position:var(--board-edge) var(--board-edge);
+  background-size:var(--pitch-x) var(--pitch-y);background-position:var(--board-left) var(--board-edge);
 }
 body.board-layout.one-button-edit #apps :is(.apps-item,.one-button-widget):not(.fullscreen) {
   cursor:grab;outline:1px dashed #ffffff8c;outline-offset:1px;user-select:none;touch-action:pan-y;transition:none;
@@ -112,59 +75,75 @@ body.board-layout.one-button-edit #apps .board-locked:not(.fullscreen) {outline-
 body.board-layout.one-button-edit #apps .board-moving {cursor:grabbing!important;z-index:90!important;box-shadow:0 16px 32px #05091d66;opacity:.94}
 body.board-layout.board-dragging {cursor:grabbing;user-select:none}
 body.board-layout.one-button-edit #apps :is(.one-button-widget,.apps-item)>:not(.tile-grip,.single-resize-handle,.single-settings-handle,.card-more) {pointer-events:none}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item)
-:is(.single-resize-handle,.single-settings-handle,.card-more) {
-  position:absolute;top:6px;right:6px;bottom:auto;left:auto;width:29px;height:29px;border:1px solid #ffffff40;
-  background:#0d152cea;border-radius:10px;padding:0;cursor:pointer;
-  color:white;display:inline-grid!important;place-items:center;pointer-events:auto;touch-action:none;font-size:16px;z-index:29;transform:none
+/* Editing controls sit above embedded app controls. In tight cells the
+   overflow menu also contains Settings, so it can replace the separate cog. */
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) > :is(.single-resize-handle,.single-settings-handle,.card-more,.tile-grip) {
+  --handle:34px;--inset:6px;
+  position:absolute;inset:var(--inset) var(--inset) auto auto;width:var(--handle);height:var(--handle);
+  box-sizing:border-box;min-height:0;min-width:0;margin:0;padding:0;border:var(--glass-line);
+  border-radius:50%;backdrop-filter:blur(16px);background:#0c121fa6;box-shadow:0 1px 6px #01091b16;
+  color:white;cursor:pointer;display:grid!important;place-items:center;place-content:center;gap:0;
+  pointer-events:auto;touch-action:none;font-size:18px;line-height:1;z-index:120;transform:none;
 }
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) .card-more {left:6px;right:auto}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) .single-resize-handle {top:auto;bottom:6px;cursor:nwse-resize}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-locked .single-resize-handle {display:none!important}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-short .single-settings-handle {right:41px}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-short.board-narrow .single-settings-handle {right:6px;top:6px}
-body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-short.board-tiny .single-settings-handle {display:none!important}
-body.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.single-resize-handle,.single-settings-handle,.card-more):hover {background:#314966!important}
-@media(pointer:coarse) {
-  body.board-layout.one-button-edit:not(.one-button-delete) #apps .tile-grip {
-    display:grid;place-items:center;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#0f1c34e8;
-    width:46px;height:37px;border-radius:12px;z-index:26;cursor:grab;touch-action:none;pointer-events:auto;border:var(--line);font-size:1.2rem
+body.board-layout.one-button-edit #apps :is(.single-resize-handle,.single-settings-handle,.card-more) > i {
+  display:grid;place-items:center;width:18px;height:18px;line-height:1;font-size:18px;margin:0;padding:0;transform:none;
+}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) > .card-more {left:var(--inset);right:auto}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) > .single-resize-handle {top:auto;bottom:var(--inset);cursor:nwse-resize}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-locked > .single-resize-handle,
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-small > .single-settings-handle {display:none!important}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-small > :is(.card-more,.single-resize-handle) {top:calc(50% - var(--handle)/2);bottom:auto}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-search-widget,.one-button-weather-widget).board-small:not(.board-narrow) > .single-settings-handle {
+  display:grid!important;top:calc(50% - var(--handle)/2);right:calc(2 * var(--inset) + var(--handle))
+}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.single-resize-handle,.single-settings-handle,.card-more):is(:hover,:focus-visible) {
+  background:#f8fbff!important;color:#0c131f!important
+}
+body.board-layout.one-button-edit #apps :is(.one-button-search-widget,.one-button-widget.board-small)>[inert] {visibility:hidden!important}
+body.board-layout.one-button-edit #apps :is(.one-button-search-widget,.one-button-widget.board-small)[data-edit-label]::after {
+  content:attr(data-edit-label);position:absolute;left:48px;right:48px;top:50%;transform:translateY(-50%);pointer-events:none;
+  color:white;font:560 15px/1.3 'DM Sans',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;
+}
+body.board-layout.one-button-edit #apps .one-button-search-widget[data-edit-label]::after {left:86px;right:86px}
+body.board-layout.one-button-edit #apps .one-button-weather-widget.board-small:not(.board-narrow)[data-edit-label]::after {right:86px}
+/* On small shortcuts give the name and touch controls their own rows.
+   Keeping a dimmed icon under the handles makes both hard to recognise. */
+body.board-layout.one-button-edit:not(.one-button-delete) #apps .apps-item.board-small > [inert] {visibility:hidden!important}
+body.board-layout.one-button-edit:not(.one-button-delete) #apps .apps-item.board-small[data-edit-label]::after {
+  content:attr(data-edit-label);position:absolute;inset:4px 6px 40px;align-content:center;
+  color:white;font:620 14px/1.25 'DM Sans',sans-serif;text-align:center;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;pointer-events:none;
+}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps #apps-loop .apps-item.board-small >
+    :is(.tile-grip,.card-more,.single-resize-handle) {top:auto;bottom:5px}
+body.one-button-mode.board-layout.one-button-edit #apps .one-button-time-widget .one-button-time-value {
+  font-size:min(calc((100cqw - 90px) / 5.5),65cqh,var(--clock-size,5.7rem))!important;
+}
+body.one-button-mode.board-layout.one-button-edit #apps .one-button-time-widget .one-button-time-date {
+  font-size:min(calc((100cqw - 90px) / 16),17cqh,1.27rem);
+}
+body.board-layout.one-button-edit #apps .one-button-widget .one-button-todo-form,
+body.board-layout.one-button-edit #apps .one-button-widget [inert] button {visibility:hidden}
+body.board-layout.one-button-edit #apps :is(.one-button-todo-header,.one-button-notes-header,.tool-heading,.widget-header) {padding-inline:34px}
+body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) > .tile-grip {display:none!important}
+@media(any-pointer:coarse) {
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item) > .tile-grip {
+    display:grid!important;left:var(--inset);top:auto;bottom:var(--inset);right:auto;cursor:grab;
   }
-  body.board-layout.one-button-edit:not(.one-button-delete) #apps .board-short.board-narrow .tile-grip {left:8px;top:auto;bottom:4px;transform:none;width:31px;height:30px}
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-small > .tile-grip {
+    left:calc(50% - var(--handle)/2);top:calc(50% - var(--handle)/2);bottom:auto
+  }
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-small.board-narrow > :is(.card-more,.single-resize-handle) {--handle:26px;--inset:2px}
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-widget,.apps-item).board-small.board-narrow > .tile-grip {--handle:27px}
+  body.board-layout.one-button-edit #apps .one-button-widget.board-small[data-edit-label]::after {display:none}
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps .one-button-search-widget.board-small > .tile-grip {
+    width:106px;left:calc(50% - 53px);grid-auto-flow:column;gap:6px;
+  }
+  body.board-layout.one-button-edit #apps .one-button-search-widget.board-small > .tile-grip::after {
+    content:"Search";font:600 14px/1 'DM Sans',sans-serif;
+  }
+  body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.one-button-search-widget,.one-button-weather-widget).board-small:not(.board-narrow) > .single-settings-handle {display:none!important}
 }
-@media(max-width:1050px){
-  .launcher-header {gap:10px}
-  .launcher-header .dashboard-mark {display:none}
-  #page-tabs {max-width:22vw}
-  body.board-layout .launcher-header {gap:4px}
-  body.board-layout .launcher-header nav button {padding:0 10px;font-size:.92rem}
-  .launcher-header nav :is(#page-tabs button,[data-view=home]) {max-width:106px}
-}
-@media(max-width:810px){
-  body.one-button-mode.board-layout .launcher-header {gap:6px;flex-wrap:wrap;justify-content:space-between;border-radius:23px;bottom:9px;width:min(470px,calc(100% - 18px))}
-  body.one-button-mode.board-layout .launcher-header nav {width:100%;flex-basis:100%;overflow-x:auto;justify-content:safe center;scrollbar-width:none}
-  body.board-layout .launcher-header nav button {font-size:.88rem}
-  body.one-button-mode.board-layout .launcher-header.has-pages nav,body:not(.board-layout) .launcher-header.has-pages nav {overflow:auto;justify-content:flex-start;scrollbar-width:none}
-  #page-tabs {max-width:none;overflow:visible;flex:none}
-  body.board-layout #board-add {border-left:0;padding:0}
-  body.board-layout .edit-dock {max-width:calc(100vw - 16px);max-height:40vh;overflow:auto}
-  .one-button-edit .edit-dock {flex-wrap:wrap;gap:6px}
-  body.one-button-mode.board-layout .launcher-actions #single-button-edit-btn {font-size:.85rem;width:auto;gap:6px}
-  body.one-button-mode.board-layout .launcher-actions #single-button-edit-btn::before {display:none}
-  body.board-layout #apps :is(.apps-item,.one-button-widget) {scroll-margin-bottom:256px}
-  body.board-layout #container {padding-bottom:44px}
-  body:not(.board-layout) .launcher-header nav {max-width:100%; overflow:auto;scrollbar-width:none}
-  body:not(.board-layout) .launcher-header nav button {flex-shrink:0}
-}
-@media(max-width:460px){
-  .launcher-header:not(.has-pages) nav :is(#manage-pages,#page-new) {width:31px}
-  .launcher-header nav :is(#page-tabs button,[data-view=home]) {max-width:84px}
-  body.board-layout .launcher-header nav button {padding:0 9px}
-  body.board-layout .edit-dock :is(button,select) {padding:0 9px;font-size:.8rem}
-  body.board-layout .edit-dock button[title] span {display:none}
-  #page-new {border-color:transparent}
-}
-
 
 .studio-dialog {width:min(520px,95vw);padding:24px;color-scheme:dark}
 .studio-dialog .dialog-heading {gap:12px;margin-bottom:18px}
@@ -213,12 +192,10 @@ body.board-layout.one-button-edit:not(.one-button-delete) #apps :is(.single-resi
 .studio-dialog .position-fields input.settings-input {height:40px;padding-inline:8px;border-radius:12px}
 body.board-layout #dashboard-notice {bottom:92px}
 body.board-layout.one-button-edit #dashboard-notice {bottom:159px}
-body.board-layout #board-add .add-shortcut {background:#ffffff10;border:1px solid #fff2}
-body.board-layout #board-add .add-shortcut:hover {background:#ffffff28}
 body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=amazon] .app-mark,
 body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=ebay] .app-mark,
 body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=plex] .app-mark {
-  width:min(34cqw,39cqh,72px);height:min(34cqw,39cqh,72px);border-radius:22%;padding:0;overflow:hidden
+  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);border-radius:22%;padding:0;overflow:hidden
 }
 body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] .app-mark {background:#ff7200;justify-content:center}
 body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] b {display:none}
@@ -265,44 +242,6 @@ body.board-layout .tool-widget:not(.fullscreen)>:is(.single-settings-handle,.sin
 
 body.board-layout #undo-delete:disabled {display:none}
 body.board-layout.board-dragging .launcher-header {opacity:.12;pointer-events:none}
-@media(max-height:540px) {
-  body.one-button-mode.board-layout .launcher-header {
-    bottom:max(6px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 14px);
-    padding:5px;flex-wrap:nowrap;gap:5px;border-radius:23px
-  }
-  body.one-button-mode.board-layout .launcher-header nav {
-    flex:0 1 auto;width:auto;overflow-x:auto;scrollbar-width:none;justify-content:flex-start
-  }
-  body.one-button-mode.board-layout .launcher-header nav button {height:36px;padding-inline:9px}
-  body.one-button-mode.board-layout .launcher-header nav :is(#page-new,#manage-pages) {width:34px;padding:0}
-  body.board-layout .launcher-header nav .dashboard-mark {display:none}
-  body.board-layout .edit-dock {
-    flex-wrap:nowrap;justify-content:safe center;overflow:auto;scrollbar-width:thin;
-    bottom:calc(100% + 5px);max-height:none;padding:5px;gap:4px
-  }
-  body.board-layout .edit-dock :is(button,select) {height:36px;flex:none;font-size:.87rem}
-  body.board-layout .edit-dock button[title] span {display:none}
-}
-@media(max-height:540px) and (max-width:540px) {
-  body.board-layout .launcher-header #board-add .add-shortcut {display:none}
-  body.one-button-mode.board-layout .launcher-header nav :is(#manage-pages,#page-new) {width:32px}
-}
-
-.launcher-header nav button[data-view] > .uil {display:none}
-#page-tabs {min-width:0;overscroll-behavior-x:contain}
-@media(max-width:810px) {
-  body.one-button-mode.board-layout .launcher-header.has-pages nav {justify-content:safe center}
-  body.board-layout .launcher-header.has-pages #page-tabs {overflow-x:auto;flex:0 1 auto;scrollbar-width:none}
-}
-@media(max-width:480px), (max-width:760px) and (max-height:540px) {
-  body.board-layout .launcher-header.has-pages nav #page-tabs button {max-width:100%}
-  body.board-layout .launcher-header.has-pages nav button[data-view]:not([data-view=home]) {
-    height:36px;width:35px;padding:0;display:grid;place-items:center;font-size:1.18rem
-  }
-  body.board-layout .launcher-header.has-pages nav button[data-view] > .uil {display:inline-block}
-  body.board-layout .launcher-header.has-pages nav button[data-view] > span {display:none}
-  body.board-layout .launcher-header.has-pages nav :is(#page-new,#manage-pages) {width:32px}
-}
 
 /* A custom shortcut shares the icon and label baselines of a branded one.
    Keep the compact flex fallback for very short user-drawn cells. */
@@ -315,8 +254,8 @@ body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps
 }
 @container apptile (min-height:92px) {
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-icon {
-    position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);
-    --drawn-icon:min(40cqh,calc(min(34cqw,39cqh,72px)*var(--widget-icon-scale,1)*var(--brand-scale,1)));
+    position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);
+    --drawn-icon:min(43cqh,calc(min(37cqw,43cqh,76px)*var(--widget-icon-scale,1)*var(--brand-scale,1)));
   }
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-text {
     position:absolute;bottom:11%;left:auto;right:auto;line-height:1.25;font-size:min(13cqw,15.2cqh,var(--icon-label-font-size,.94rem))
@@ -325,27 +264,6 @@ body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps
   body.board-layout[data-board-style=glass] #apps-loop .apps-item.icon-label-visibility-hidden .apps-icon {top:50%}
 }
 
-/* Compact dock. Keep the button in tab order on small screens, where
-   reaching for a hover target or a keyboard shortcut isn't an option. */
-#dock-toggle,#dock-toggle i,#page-appearance[hidden] {display:none}
-body.board-layout.compact-dock:not(.one-button-edit) #dock-toggle {
-  display:inline-flex;flex:0 0 auto;padding:0;width:42px;height:42px;font-size:1.38rem
-}
-body.board-layout.compact-dock .launcher-header .dashboard-mark,
-body.board-layout.compact-dock .dock-open #dock-toggle img {display:none}
-body.board-layout.compact-dock .dock-open #dock-toggle i {display:inline-flex}
-body.one-button-mode.board-layout.compact-dock:not(.one-button-edit) .launcher-header:not(.dock-open) {
-  left:auto;right:max(16px,env(safe-area-inset-right));bottom:max(15px,env(safe-area-inset-bottom));
-  transform:none;width:auto;min-width:0;height:auto;padding:4px;border-radius:50%;gap:0
-}
-body.one-button-mode.board-layout.compact-dock:not(.one-button-edit) .launcher-header:not(.dock-open)>:not(#dock-toggle) {display:none!important}
-@media(max-width:810px) {
-  body.board-layout.compact-dock .launcher-header.dock-open nav {order:-1}
-}
-@media(max-width:370px) {
-  body.board-layout.compact-dock:not(.one-button-edit) .launcher-header.dock-open {padding:6px;gap:3px}
-  body.board-layout.compact-dock:not(.one-button-edit) .launcher-header.dock-open :is(#dock-toggle,#board-add button,#user-profile-pic,#settings-icon) {width:34px;height:36px}
-}
 @media(max-width:449px) {
   #board-options .preference-list label:has(select),#page-appearance label {display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
   #board-options .preference-list label select,#page-appearance label select {width:100%}

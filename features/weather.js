@@ -128,9 +128,10 @@ function locateDevice() {
       position=>{
         clearTimeout(timeout);
         const {latitude,longitude}=position.coords;
-        resolve({latitude,longitude});
+        // A forecast doesn't need the exact position returned by GPS.
+        resolve({latitude:+latitude.toFixed(2),longitude:+longitude.toFixed(2)});
       },error=>{clearTimeout(timeout);reject(error);},
-      {timeout:10000,maximumAge:300000}
+      {timeout:10000,maximumAge:0}
     );
   });
 }
@@ -179,7 +180,9 @@ export function createWeather(editor,getTimeFormat) {
   let status='', loading=false, lastAttempt=0;
   const widgets=()=>editor.getWidgetsByType('weather');
   const settings=el=>editor.getWidgetSettings(el.dataset.id,'weather');
-  const place=()=>pinnedCity()?.name || 'Local weather';
+  // An explicit city or an opt-out wins. Permission stays with the browser.
+  const locationEnabled=()=>pinnedCity() || localStorage.getItem(modeKey)!=='off';
+  const place=()=>pinnedCity()?.name || 'Current location';
   const saved=()=>cached ? 'Saved weather from '+shortTime.format(cached.savedAt) : '';
   function renderWidget(el) {
     const info=el.querySelector('.weather-info');
@@ -189,11 +192,13 @@ export function createWeather(editor,getTimeFormat) {
     error.textContent=status;
     el.removeAttribute('data-place');
     if (!cached) {
-      el.setAttribute('aria-label',loading?'Loading weather':'Choose weather location');
-      info.innerHTML=loading ? '<span class="weather-loading">Loading weather…</span>' : `
+      el.setAttribute('aria-label',loading?'Loading weather':(status || 'Choose weather location'));
+      const blocked=status.startsWith('Location blocked');
+      const setupText=blocked?'Choose a city':locationEnabled() && !pinnedCity()?'Use my location':'Choose location';
+      info.innerHTML=loading ? '<span class="weather-loading"><i class="uil uil-cloud-sun"></i> Local weather…</span>' : `
         <div class="weather-setup"><i class="uil uil-cloud-sun"></i><strong>Weather</strong>
-          <span><i class="uil uil-location-point"></i> Choose location</span></div>`;
-      if (!loading && status && (pinnedCity() || localStorage.getItem(modeKey)==='device')) {
+          <span><i class="uil uil-location-point"></i> ${setupText}</span></div>`;
+      if (!loading && status && !blocked && locationEnabled()) {
         const retry=document.createElement('button');
         retry.type='button';
         retry.className='retry-forecast';
@@ -263,7 +268,7 @@ export function createWeather(editor,getTimeFormat) {
   }
   function choose() {
     chooseLocation({
-      current:!!(cached || pinnedCity() || localStorage.getItem(modeKey)==='device'),
+      current:!!(cached || locationEnabled()),
       select:city=>{
         if (city==='off') {
           forget().catch(()=>notify('Could not remove this location. Check browser storage.'));
@@ -334,7 +339,7 @@ export function createWeather(editor,getTimeFormat) {
   window.addEventListener('storage',event=>{
     if (event.storageArea!==localStorage || ![null,cityKey,modeKey].includes(event.key)) return;
     discardForecast();
-    if (!document.hidden && (pinnedCity() || localStorage.getItem(modeKey)==='device')) {
+    if (!document.hidden && locationEnabled()) {
       locationTimer=setTimeout(()=>refresh(),80);
     }
   });
@@ -344,8 +349,9 @@ export function createWeather(editor,getTimeFormat) {
     const generation=++request;
     pending?.abort();
     const city=useDevice?null:pinnedCity();
-    const device=useDevice || (!city && localStorage.getItem(modeKey)==='device');
+    const device=useDevice || (!city && localStorage.getItem(modeKey)!=='off');
     const off=!city && !device && localStorage.getItem(modeKey)==='off';
+    const checkDevice=device && !lastAttempt;
     lastAttempt=Date.now();
     if (cached && Date.now()-cached.savedAt>24*60*60*1000) {
       cached=null;
@@ -359,7 +365,8 @@ export function createWeather(editor,getTimeFormat) {
       status=fromMemory && cached && Date.now()-cached.savedAt<refreshAfter ? status : saved();
     }
     loading=false;
-    if ((!city && !device) || (!force && cached && Date.now()-cached.savedAt<refreshAfter)) {
+    const fresh=!force && cached && Date.now()-cached.savedAt<refreshAfter;
+    if ((!city && !device) || (fresh && !checkDevice)) {
       return render();
     }
     loading=true;
@@ -370,6 +377,13 @@ export function createWeather(editor,getTimeFormat) {
     try {
       coords=city || await locateDevice();
       if (generation!==request) return;
+      // A new tab can open somewhere else while the saved forecast is
+      // still fresh. Reuse it only after checking the approximate location.
+      if (fresh && checkDevice && coords.latitude===cached.source?.latitude &&
+          coords.longitude===cached.source?.longitude) {
+        status='';
+        return;
+      }
       if (useDevice) {
         writeTransaction(localStorage,[[cityKey,null],[modeKey,'device']]);
         cached=null;
@@ -379,13 +393,18 @@ export function createWeather(editor,getTimeFormat) {
       timeout=setTimeout(()=>controller.abort(),15000);
       const data=await fetchForecast(coords,controller.signal);
       if (generation!==request) return;
-      const source=city || {device:true};
+      const source=city || {device:true,...coords};
       cached={data,source,savedAt:Date.now()};
       status='';
       writeWeatherCache(data,source).catch(()=>{});
     } catch (error) {
       if (generation!==request) return;
       const reason=coords?'Forecast unavailable':error?.code===1?'Location blocked. Choose a city.':'Location unavailable. Choose a city.';
+      if (error?.code===1 && !coords && cached && !cached.source?.name && !pinnedCity()) {
+        cached=null;
+        panel?.close();
+        clearWeatherCache().catch(()=>{});
+      }
       status=cached ? saved()+' · Refresh unavailable' : reason;
       if (useDevice && !coords && cached) notify(reason);
     } finally {
@@ -404,7 +423,7 @@ export function createWeather(editor,getTimeFormat) {
   }
   document.addEventListener('visibilitychange',refreshIfDue);
   window.addEventListener('online',()=>{
-    if (status && !loading && (pinnedCity() || localStorage.getItem(modeKey)==='device')) refresh(true);
+    if (status && !loading && locationEnabled()) refresh(true);
   });
   setInterval(refreshIfDue,60000);
   return {open,render,renderWidget,refresh,forget};

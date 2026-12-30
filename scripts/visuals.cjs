@@ -44,8 +44,27 @@ function shortcutSprite() {
   fs.writeFileSync('assets/shortcut-art.svg',svg+'</svg>\n');
 }
 
+// Keep the full catalogue out of the startup module and off third-party CDNs.
+// "@" is a Lucide symbol, "!" a multicolour SVG Logo, otherwise Simple Icons.
+function siteSprite() {
+  const sites=Object.values(require('../features/sites.json')).flat();
+  const ids=new Set();
+  const symbols=sites.map(({id,symbol,tint})=>{
+    const set=symbol[0]==='@'?lucide:symbol[0]==='!'?logos:simple;
+    const item=set.icons[symbol.replace(/^[@!]/,'')];
+    if (!item||ids.has(id)||!/^[a-z0-9-]{1,48}$/.test(id)||!/^#[a-f\d]{6}$/i.test(tint)) {
+      throw Error('Invalid site icon '+id);
+    }
+    ids.add(id);
+    const drawing=item.body.replaceAll('currentColor',tint);
+    return '<symbol id="'+id+'" viewBox="0 0 '+(item.width||set.width)+' '+(item.height||set.height)+'">'+drawing+'</symbol>';
+  });
+  fs.writeFileSync('assets/site-icons.svg','<svg xmlns="http://www.w3.org/2000/svg">\n'+symbols.join('\n')+'\n</svg>\n');
+}
+
 exports.visuals = () => {
   shortcutSprite();
+  siteSprite();
   fs.copyFileSync('node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2', 'assets/dm-sans.woff2');
   const fontNotice=fs.readFileSync('node_modules/@fontsource-variable/dm-sans/LICENSE','utf8');
   fs.writeFileSync('assets/dm-sans-LICENSE.txt',fontNotice.replace(/\r/g,'').replace(/[ \t]+$/gm,''));

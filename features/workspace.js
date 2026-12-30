@@ -1,3 +1,4 @@
+import {fromOriginal} from './legacy-layout.js';
 import {cacheLaunch} from './launch-cache.js';
 import {arrange,clamp,constrain,gridWidth,gridFor,pixels,slices,vacant} from './board-layout.js';
 import {emptyWorkspace,pagesKey} from './workspace-data.js';
@@ -10,29 +11,14 @@ const pageItem=tile=>({id:tile.dataset.id,type:tile.dataset.widgetType});
 const caption=text=>String(text).replace(/\s+/g,' ').trim().slice(0,60);
 const identifier=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
 
-function fromOriginal(items,g,view) {
-  // Old versions used a fixed 89px stride at the creator's screen width.
-  // Keep proportions and relative gaps on a desktop. Phones have their own map.
-  if (!view.legacy || g.slice!=='desktop' || view.desktop) return view;
-  const boxes={};
-  const right=Math.max(0,...Object.values(view.legacy).map(b=>b.x+b.w*89-12));
-  const width=Math.max(right+20,g.width);
-  for (const {id,type} of items) {
-    const original=view.legacy[id];
-    if (!original) continue;
-    const {x,y,w,h}=original;
-    boxes[id]=constrain({x:Math.max(0,x-g.edge)/width*60,y:Math.max(0,y-g.edge)/g.dy,
-      w:(w*89-12+g.gap)/width*60,h:(h*89-12+g.gap)/g.dy},g,type);
-  }
-  return {...view,desktop:boxes};
-}
-
 export function createWorkspace({editor,store,settings,getApps,saveAll,generateApps,editControls,
   updateTime,selectHome,getView,setMode,normalizeDashboardUrl,exportSettings,updateSetting}) {
   const body=document.body;
   const header=document.querySelector('.launcher-header');
   const home=header.querySelector('[data-view=home]');
   const tabs=byId('page-tabs');
+  const arrows=byId('page-arrows'), previous=byId('page-previous'), next=byId('page-next');
+  const announcement=byId('page-announcement');
   const container=byId('container');
   const modeSelect=byId('layout-mode');
   const scene=byId('page-scene');
@@ -85,6 +71,10 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     }
     tabs.replaceChildren(fragment);
     tabs.hidden=!tabs.children.length;
+    arrows.hidden=getView()!=='home' || data.pages.length<2;
+    const index=data.pages.findIndex(p=>p.id===page);
+    previous.title='Previous · '+data.pages.at(index-1).name;
+    next.title='Next · '+data.pages[(index+1)%data.pages.length].name;
     if (focused?.isConnected) focused.focus({preventScroll:true});
     if (!tabs.hidden) {
       const active=tabs.querySelector('[aria-current]') || header.querySelector('nav [aria-current]');
@@ -108,8 +98,43 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (data.start==='last') try {localStorage.setItem(lastKey,page);} catch { /* Optional */ }
   }
 
-  function go(id,{history=true}={}) {
+  let finishSlide;
+  function slide(leaving,direction) {
+    const animations=[];
+    const duration=310;
+    const move=(el,from,to)=>{
+      const frame=(x,opacity)=>({translate:x+'vw 0',opacity});
+      animations.push(el.animate([frame(from,from ? .4 : 1),frame(to,to ? .4 : 1)],
+        {duration,easing:'cubic-bezier(.25,.8,.24,1)'}));
+    };
+    const outgoing=leaving.filter(el=>el.isConnected && el.classList.contains('other-page'));
+    for (const tile of outgoing) {
+      tile.classList.add('page-leaving');
+      tile.inert=true;
+      move(tile,0,-100*direction);
+    }
+    for (const tile of elements.values()) move(tile,100*direction,0);
+    if (!empty.hidden) move(empty,100*direction,0);
+    body.classList.add('changing-page');
+    const finish=()=>{
+      if (finishSlide!==finish) return;
+      finishSlide=null;
+      body.classList.remove('changing-page');
+      for (const a of animations) a.cancel();
+      for (const tile of outgoing) {
+        tile.classList.remove('page-leaving');
+        tile.inert=false;
+      }
+    };
+    finishSlide=finish;
+    Promise.allSettled(animations.map(a=>a.finished)).then(finish);
+  }
+  function go(id,{history=true,direction=0}={}) {
     if (!data.pages.some(entry=>entry.id===id)) return;
+    finishSlide?.();
+    const animate=direction && enabled && id!==page && !editor.isEditMode && !window.scrollY &&
+      Element.prototype.animate && !settings.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const leaving=animate?[...elements.values()]:null;
     if (document.querySelector('.one-button-widget.fullscreen')) toggleExpanded();
     studio?.cancel();
     gridAdd=drop=null;
@@ -121,6 +146,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     else refresh();
     renderTabs();
     window.scrollTo({top:0,left:0,behavior:'instant'});
+    if (leaving) slide(leaving,direction);
+    if (direction) announcement.textContent=currentName()+' · '+(data.pages.findIndex(p=>p.id===id)+1)+' of '+data.pages.length;
   }
   function savePage(id) {
     page=id;
@@ -131,22 +158,33 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (requested!==page) go(requested,{history:false});
   }
   function adjacent(dir) {
+    if (data.pages.length<2) return;
     const i=data.pages.findIndex(p=>p.id===page);
-    go(data.pages[(i+dir+data.pages.length)%data.pages.length].id);
+    go(data.pages[(i+dir+data.pages.length)%data.pages.length].id,{direction:dir});
   }
+  previous.onclick=()=>adjacent(-1);
+  next.onclick=()=>adjacent(1);
+  let swipe;
+  container.addEventListener('touchstart',event=>{
+    swipe=null;
+    if (!enabled || editor.isEditMode || arrows.hidden || event.touches.length!==1 ||
+      event.target.closest('input,button,textarea,[contenteditable],.one-button-widget,.fullscreen')) return;
+    const {clientX:x,clientY:y}=event.touches[0];
+    if (x>24 && x<innerWidth-24) swipe={x,y,at:performance.now()};
+  },{passive:true});
+  container.addEventListener('touchend',event=>{
+    if (!swipe || !event.changedTouches.length) return;
+    const {x,y,at}=swipe;
+    swipe=null;
+    const {clientX,clientY}=event.changedTouches[0];
+    if (performance.now()-at<650 && Math.abs(clientX-x)>Math.max(65,2*Math.abs(clientY-y))) adjacent(clientX<x?1:-1);
+  },{passive:true});
+  container.addEventListener('touchcancel',()=>{swipe=null;});
   window.addEventListener('popstate',onHistory);
   home.addEventListener('click',e=>{
     if (page==='home') return;
     e.preventDefault();e.stopImmediatePropagation();go('home');
   },true);
-  // Keep long page strips useful with a vertical mouse wheel. Horizontal
-  // touchpad gestures and browser zoom stay native.
-  tabs.addEventListener('wheel',event=>{
-    if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY || tabs.scrollWidth<=tabs.clientWidth) return;
-    const previous=tabs.scrollLeft;
-    tabs.scrollLeft+=event.deltaY*(event.deltaMode===1?20:event.deltaMode===2?tabs.clientWidth:1);
-    if (tabs.scrollLeft!==previous) event.preventDefault();
-  },{passive:false});
 
   function setPageLayout(mode) {
     if (!['auto','free','grid'].includes(mode)) return;
@@ -245,6 +283,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     tile.classList.toggle('board-locked',!!box.locked);
     tile.classList.toggle('board-selected',selected.has(tile.dataset.id));
     tile.classList.toggle('board-short',px.h<100);
+    tile.classList.toggle('board-small',px.w<156 || px.h<87);
     tile.classList.toggle('board-narrow',px.w<145);
     tile.classList.toggle('board-tiny',px.w<83);
     const control=tile.querySelector('.single-resize-handle');
@@ -279,14 +318,17 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (body.dataset.boardScene!==wallpaper) body.dataset.boardScene=wallpaper;
     byId('page-appearance').hidden=!enabled;
     scene.value=wallpaper;
-    byId('page-scene-name').textContent='For '+currentName()+' only.';
+    const hint=wallpaper?'Gallery changes only “'+currentName()+'”.':'Gallery changes all pages that share a wallpaper.';
+    const name=byId('page-scene-name');
+    if (name.textContent!==hint) name.textContent=hint;
+    byId('page-pictures-hint').hidden=!wallpaper;
     body.classList.toggle('workspace-editing',enabled && editor.isEditMode);
     if (!enabled && !wasEnabled) return false;
     const add=byId('add-widget');
     if (!enabled) {
       selected.clear();
       for (const tile of all) {
-        tile.classList.remove('other-page','board-selected','board-locked','board-short','board-narrow','board-tiny');
+        tile.classList.remove('other-page','board-selected','board-locked','board-short','board-narrow','board-tiny','board-small');
         tile.style.removeProperty('--tile-size');
         const handle=tile.querySelector('.single-resize-handle');
         if (handle) delete handle.dataset.freeform;
@@ -301,7 +343,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (shortcut.parentElement!==byId('board-add')) byId('board-add').append(shortcut);
     // Opening Edit can add a vertical scrollbar. Measure the viewport, including
     // the gutter, so the grid keeps its coordinates and breakpoint throughout.
-    const g=geometry=gridFor(gridWidth(),view());
+    const width=gridWidth();
+    const g=geometry=gridFor(width,view(),data.pages.length>1,width-document.body.clientWidth);
     const list=[];
     elements=new Map();
     body.dataset.boardStyle=view().style||'glass';
@@ -309,6 +352,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     body.style.setProperty('--pitch-x',g.dx+'px');
     body.style.setProperty('--pitch-y',g.dy+'px');
     body.style.setProperty('--board-edge',g.edge+'px');
+    body.style.setProperty('--board-left',g.left+'px');
     body.style.setProperty('--board-gap',g.gap+'px');
     for (const tile of all) {
       const {id,widgetType:type}=tile.dataset;
@@ -320,6 +364,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     }
     empty.hidden=!!list.length;
     positions=arrange(list,g,fromOriginal(list,g,view()));
+    header.classList.toggle('profile-in-corner',data.pages.length===1 &&
+      Object.values(positions).some(box=>box.x*g.dx+g.left<68 && box.y*g.dy+g.edge<68));
     let changed=false;
     for (const {id,type} of list) {
       const tile=elements.get(id);
@@ -354,6 +400,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     return ensureStudio().then(tool=>tool?.[name](...args));
   }
   function edit(enabledNow) {
+    finishSlide?.();
     if (!enabledNow) {
       studio?.cancel();
       selected.clear();
@@ -418,7 +465,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   byId('empty-layouts').onclick=()=>open('manager','layouts');
   container.addEventListener('dblclick',e=>{
     if (!enabled || !editor.isEditMode || e.target.closest('[data-id],button,input,a,dialog')) return;
-    gridAdd={x:Math.floor((e.clientX-geometry.edge)/geometry.dx),y:Math.floor((e.clientY+scrollY-geometry.edge)/geometry.dy)};
+    gridAdd={x:Math.floor((e.clientX-geometry.left)/geometry.dx),y:Math.floor((e.clientY+scrollY-geometry.edge)/geometry.dy)};
     editor.openAddWidgetPanel();
   });
   container.addEventListener('contextmenu',e=>{

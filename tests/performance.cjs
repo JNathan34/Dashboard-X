@@ -10,7 +10,8 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
 
 (async () => {
   let requests = [];
-  let upgrade = 58;
+  const release=Number((await fs.readFile(path.join(root,'sw.js'),'utf8')).match(/dashboard-x-v(\d+)-/)[1]);
+  let upgrade=release;
   const server = http.createServer(async (req, res) => {
     requests.push(req.url);
     await new Promise(resolve => setTimeout(resolve, 150));
@@ -20,8 +21,8 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
       if (!file.startsWith(root + path.sep)) throw Error('Invalid path');
       let body = await fs.readFile(file);
       // Simulate the next complete deployment without modifying the checkout.
-      if (upgrade !== 58 && ['index.html', 'sw.js'].includes(path.basename(file))) {
-        body = Buffer.from(body.toString().replaceAll('v58', `v${upgrade}`).replaceAll('v=58', `v=${upgrade}`));
+      if (upgrade !== release && ['index.html', 'sw.js'].includes(path.basename(file))) {
+        body = Buffer.from(body.toString().replaceAll('dashboard-x-v'+release, `dashboard-x-v${upgrade}`).replaceAll('v='+release, `v=${upgrade}`));
       }
       res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(body);
@@ -89,7 +90,11 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await assert.doesNotReject(() => page.locator('#settings-panel.open').waitFor());
     await page.waitForFunction(() => document.querySelector('.background-preview[src]'));
     assert.equal(await page.locator('.background-preview').first().getAttribute('src'), './assets/alpine.webp');
+    assert.equal(await page.locator('.background-preview[src^="https"]').count(),0);
+    await page.click('#bg-expand-btn');
     assert.match(await page.locator('.background-preview[src^="https"]').first().getAttribute('src'), /w=360/);
+    await page.click('[data-settings-target=settings-interface-section]');
+    await page.click('[data-settings-target=settings-designs-section]');
     await page.locator('#design-name-input').fill('Performance layout');
     await page.locator('#design-save-btn').click();
     await page.waitForFunction(() => document.querySelector('#designs-list')?.textContent.includes('Performance layout'));
@@ -113,18 +118,21 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await page.locator('#widget-settings-body input[data-setting="title"]').fill('Saved notes');
     await page.locator('#widget-settings-body input[data-setting="title"]').dispatchEvent('change');
     await page.locator('#widget-settings-close-btn').click();
+    if (await page.locator('#single-button-add-btn').isHidden()) await page.click('#dock-toggle');
     await page.locator('#single-button-add-btn').click();
     await page.locator('.widget-picker-item[data-widget-type="ai"]').click();
     await page.locator('#single-button-edit-btn').click();
     await page.locator('.one-button-ai-input').fill('Performance test');
     await page.locator('.one-button-ai-form').evaluate(form => form.requestSubmit());
-    await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Add your Gemini API key'));
+    await page.waitForFunction(() => document.querySelector('.one-button-ai-messages')?.textContent.includes('Google Gemini API key'));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Mobile has no horizontal overflow');
     await page.locator('#settings-icon').click();
     await page.locator('#settings-panel.open').waitFor();
     assert.ok(await page.locator('.settings-sections').evaluate(el => el.getBoundingClientRect().width > 250), 'Mobile Settings keeps a usable content column');
+    await page.click('[data-settings-target=settings-interface-section]');
+    await page.click('[data-settings-target=settings-designs-section]');
     assert.ok(await page.locator('.design-item-text').first().evaluate(el => el.getBoundingClientRect().right <= innerWidth), 'Saved design text stays inside the phone viewport');
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -190,23 +198,23 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     await page.waitForLoadState('load');
     await page.waitForTimeout(1000);
     await context.setOffline(false);
-    upgrade = 59;
+    upgrade++;
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
-    await page.waitForFunction(() => document.querySelector('script[src*="v=59"]') && window.dashboardReady > 0);
+    await page.waitForFunction(v=>document.querySelector('script[src*="v='+v+'-"]') && window.dashboardReady>0,upgrade);
     await page.waitForLoadState('load');
     await page.waitForTimeout(1000);
-    assert.ok((await page.evaluate(() => caches.keys())).some(key => key.startsWith('dashboard-x-v59-') && key.endsWith('-shell')), 'New release installed');
+    assert.ok((await page.evaluate(() => caches.keys())).some(key => key.startsWith('dashboard-x-v'+upgrade+'-') && key.endsWith('-shell')), 'New release installed');
     const updatedNavigations = navigations;
     await page.waitForTimeout(500);
     assert.equal(navigations, updatedNavigations, 'Update reload settles');
     await page.locator('#main-search').fill('unfinished search');
-    upgrade = 60;
+    upgrade++;
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
     await page.locator('#update-ready button').waitFor();
     assert.equal(await page.locator('#main-search').inputValue(),'unfinished search');
     assert.equal(navigations,updatedNavigations,'A live draft prevents an update reload');
     await page.locator('#update-ready button').click();
-    await page.waitForFunction(() => document.querySelector('script[src*="v=60"]') && window.dashboardReady > 0);
+    await page.waitForFunction(v=>document.querySelector('script[src*="v='+v+'-"]') && window.dashboardReady>0,upgrade);
     assert.equal(await page.locator('[data-id="widget-notes"] .one-button-notes-editor').innerText(), 'Notes edited in the browser');
     await page.locator('#settings-icon').click();
     await page.locator('#settings-panel.open').waitFor();

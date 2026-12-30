@@ -46,10 +46,11 @@ const methods = {
       runtime.widgetSettingsBody.dataset.type=widgetType;
       const label = this.getWidgetLabel(widgetId, widgetType);
       const settings = this.getWidgetSettings(widgetId, widgetType);
-      const aiModelOptions = Object.entries(runtime.CONFIG.AI_MODELS)
-        .map(([value, name]) => `<option value="${value}">${runtime.escapeHtml(name)}</option>`)
+      const profile=this.aiProfile();
+      const aiModelOptions = Object.entries(profile.models)
+        .map(([value, name]) => `<option value="${runtime.escapeHtml(value)}">${runtime.escapeHtml(name)}</option>`)
         .join('');
-      const globalAiModelName = runtime.CONFIG.AI_MODELS[runtime.currentSettings.aiModel] || runtime.currentSettings.aiModel || 'Default';
+      const globalAiModelName = profile.models[profile.model]||profile.model||'Choose model';
       runtime.widgetSettingsTitle.textContent = `${label} Settings`;
 
       if (widgetType === 'app') {
@@ -66,12 +67,15 @@ const methods = {
               <input type="text" class="settings-input" data-app-setting="name" placeholder="e.g. YouTube">
             </div>
             <div class="widget-settings-group" style="grid-column: 1 / -1;">
-              <label>URL</label>
+              <label>Website</label>
               <input type="text" class="settings-input" data-app-setting="url" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="target-error" placeholder="https://youtube.com">
               <p class="form-error" id="target-error" role="alert"></p>
             </div>
-            <div class="widget-settings-group" style="grid-column:1/-1">
-              <label>Open shortcut in</label>
+          </div>
+          <details class="disclosure shortcut-options">
+            <summary><i class="uil uil-arrow-up-right" aria-hidden="true"></i>Link options</summary>
+            <div class="widget-settings-group">
+              <label>Open in</label>
               <select class="settings-input" data-setting="openTarget">
                 <option value="default">Use dashboard setting</option>
                 <option value="current">Current tab</option>
@@ -79,14 +83,15 @@ const methods = {
               </select>
             </div>
             <div class="widget-settings-group" style="grid-column:1/-1">
-              <label>Group</label>
+              <label>Group in Apps</label>
               <input type="text" class="settings-input" data-app-setting="group" list="group-options" autocomplete="off" maxlength="50" placeholder="None">
-              <p class="widget-settings-note">Filter by group in Apps. Clear the name to ungroup.</p>
+              <p class="widget-settings-note">Optional. Group related links in the Apps view.</p>
             </div>
-          </div>
-          <div class="widget-settings-divider"></div>
+          </details>
+          <details class="disclosure shortcut-appearance">
+            <summary><i class="uil uil-palette" aria-hidden="true"></i>Appearance</summary>
           <div class="widget-settings-group">
-            <label>Tile style</label>
+            <label>Icon</label>
             <select class="settings-input" data-setting="iconSource">
               <option value="default">Automatic</option>
               <option value="standard">Icon and label</option>
@@ -96,7 +101,7 @@ const methods = {
               <option value="custom">Custom icon</option>
             </select>
           </div>
-          <p class="brand-hint widget-settings-note" hidden>Using built-in artwork. Select Icon and label to change the label or background.</p>
+          <p class="brand-hint widget-settings-note" hidden>Choose Icon and label to customise the text and background.</p>
           <div class="widget-settings-group icon-library" data-icon-source="library">
             <label for="art-search">Choose an icon <output></output></label>
             <input type="search" class="settings-input" autocomplete="off" id="art-search" placeholder="Find a logo or symbol">
@@ -166,6 +171,7 @@ const methods = {
               <input type="color" class="settings-input widget-color-input" data-setting="labelColor">
             </div>
           </div>
+          </details>
         `;
       } else if (widgetType === 'time') {
         runtime.widgetSettingsBody.innerHTML = `
@@ -587,8 +593,10 @@ const methods = {
       }
 
       const shared=this.buildCommonAppearanceSettingsMarkup();
-      runtime.widgetSettingsBody.insertAdjacentHTML('beforeend',widgetType==='app'
-        ? '<div class="standard-tile-settings">'+shared+'</div>' : shared);
+      if (widgetType==='app') {
+        runtime.widgetSettingsBody.querySelector('.shortcut-appearance').insertAdjacentHTML('beforeend',
+          '<div class="standard-tile-settings">'+shared+'</div>');
+      } else runtime.widgetSettingsBody.insertAdjacentHTML('beforeend',shared);
       runtime.widgetSettingsBody.insertAdjacentHTML('beforeend', `
         <div class="widget-settings-actions">
           <button type="button" class="settings-btn widget-settings-reset-btn" id="widget-settings-reset-btn">Reset settings</button>
@@ -598,8 +606,35 @@ const methods = {
         </div>
       `);
 
-      this.bindWidgetSettingsFormEvents(widgetId, widgetType, settings);
       const body = runtime.widgetSettingsBody;
+      const actions=body.querySelector('.widget-settings-actions');
+      if (widgetType==='app') {
+        body.querySelector('.shortcut-appearance').append(actions.querySelector('#widget-settings-reset-btn'));
+      }
+      const space=this.launcher.workspace;
+      if (space.active && space.map[widgetId] && !space.map[widgetId].locked) {
+        const restore=document.createElement('button');
+        restore.type='button';
+        restore.className='settings-btn restore-size';
+        restore.textContent='Restore size';
+        restore.onclick=()=>{
+          this.closeWidgetSettingsPanel();
+          space.open('restoreSize',widgetId);
+        };
+        if (widgetType==='app') body.querySelector('.shortcut-appearance').append(restore);
+        else actions.prepend(restore);
+      }
+      const done=document.createElement('button');
+      done.type='button';
+      done.className='settings-btn finish-editing';
+      done.textContent='Done';
+      done.onclick=()=>{
+        const invalid=body.querySelector('[aria-invalid=true]');
+        if (invalid) return invalid.focus();
+        this.closeWidgetSettingsPanel();
+      };
+      actions.append(done);
+      this.bindWidgetSettingsFormEvents(widgetId, widgetType, settings);
       if (widgetType==='app') this.updateShortcutPreview(this.getWidgetById(widgetId));
       body.scrollTop=0;
       body.parentElement.scrollTop=0;
@@ -644,7 +679,7 @@ const methods = {
         const key = input.getAttribute('data-setting');
         if (!key) return;
 
-        const value = settings[key];
+        const value = key==='model'?this.aiWidgetModel(settings):settings[key];
         if (input instanceof HTMLInputElement) {
           if (input.type === 'checkbox') {
             input.checked = value === true;
@@ -674,7 +709,7 @@ const methods = {
           } else {
             nextValue = input.value;
           }
-          this.setWidgetSettings(widgetId, { [key]: nextValue }, widgetType);
+          this.setWidgetSettings(widgetId, { [key]:nextValue,...(key==='model'?{modelProvider:this.aiProfile().scope}:{}) }, widgetType);
         });
       });
 

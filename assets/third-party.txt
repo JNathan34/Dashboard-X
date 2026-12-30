@@ -1,10 +1,14 @@
 Dashboard X uses DM Sans, Lucide, DOMPurify, Marked and highlight.js.
 
+The eight scene wallpapers by Romain Guy are CC0. The Night is Coming, Tufa at Night, Bonzai Rock Sunset, Golden Gate Afternoon, Horseshoe Bend Sunset, Sierra Heavens, Lone Pine Sunset and Ripples. Source photography via Wikimedia Commons, adapted from the Simply TV collection. https://creativecommons.org/publicdomain/zero/1.0/
+
 SVG Logos by Gil Barbara via Iconify (CC0). Product names and logos belong to their respective owners.
 
 https://github.com/gilbarbara/logos
 
 Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons
+
+Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs are combined in home-server.svg with local IDs and styles. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.
 
 assets/dm-sans-LICENSE.txt
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)

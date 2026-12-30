@@ -1,9 +1,11 @@
 import {slices} from './board-layout.js';
+import {scattered} from './legacy-layout.js';
 
 export const pagesKey='dashboard_workspace_v1';
 const plain=v=>v && typeof v==='object' && !Array.isArray(v);
 const safe=id=>typeof id==='string' && id.length>0 && id.length<=256 && !Object.hasOwn(Object.prototype,id) && id!=='prototype';
 const coords=b=>plain(b) && ['x','y','w','h'].every(k=>Number.isFinite(b[k]) && b[k]>=0 && b[k]<1e7) && b.w>0 && b.h>0 &&
+  ['baseW','baseH'].every(k=>b[k]==null || Number.isFinite(b[k]) && b[k]>0 && b[k]<1e7) &&
   (b.locked==null||typeof b.locked==='boolean') && (b.z==null||Number.isInteger(b.z)&&b.z>=1&&b.z<=38);
 const label=value=>typeof value==='string' && !!value.trim() && value.length<=100;
 const interfaceFields=new Set(['page','iconSource','libraryIcon','labelBubble','labelSizeMode','labelSize','openTarget','labelVisibility','labelColorMode','labelColor','fontSize','iconScale','showBorder','transparency',
@@ -11,7 +13,7 @@ const interfaceFields=new Set(['page','iconSource','libraryIcon','labelBubble','
 export function layoutAppearance(prefs) {
   return Object.fromEntries(Object.entries(prefs||{}).filter(([key,val])=>interfaceFields.has(key)&&
     (key!=='iconSource'||['library','default','standard'].includes(val))&&
-    (key!=='libraryIcon'||/^(art|mark)-[a-z0-9-]{1,48}$/.test(val))&&
+    (key!=='libraryIcon'||/^(art|mark|site)-[a-z0-9-]{1,48}$/.test(val))&&
     ['string','boolean','number'].includes(typeof val) && String(val).length<100));
 }
 const appearance=value=>plain(value) && Object.keys(layoutAppearance(value)).length===Object.keys(value).length;
@@ -32,7 +34,7 @@ export function validView(view) {
     (view.gap==null || Number.isFinite(view.gap) && view.gap>=6 && view.gap<=28) &&
     (!view.mode || ['grid','auto','free'].includes(view.mode)) &&
     (!view.policy || ['swap','push','layer'].includes(view.policy)) &&
-    (view.scene==null || ['','alpine','aurora','dunes','midnight'].includes(view.scene)) &&
+    (view.scene==null || ['','alpine','aurora','dunes','midnight','scene-the-night-is-coming','scene-tufa-at-night','scene-bonzai-rock-sunset','scene-golden-gate-afternoon','scene-horseshoe-bend-sunset','scene-sierra-heavens','scene-lone-pine-sunset','scene-ripples'].includes(view.scene)) &&
     (!view.style || ['glass','brand'].includes(view.style)) &&
     (!view.preset || ['focus','pack','everyday','blank','server','plan'].includes(view.preset)) &&
     (!view.legacy || plain(view.legacy) && Object.entries(view.legacy).every(([id,box])=>safe(id)&&coords(box))) &&
@@ -63,6 +65,32 @@ export function validWorkspace(value) {
   }
   return ids.has('home') && (ids.has(value.start)||value.start==='last')
     && Object.entries(value.assigned).every(([id,page])=>safe(id)&&ids.has(page));
+}
+
+const isChat=id=>/^widget-ai(?:-\d+)*$/.test(id);
+
+// Earlier conversions gave the assistant opened from search a synthetic
+// three-by-three card. Only retire that placeholder when there was no
+// original placement and the user hasn't placed it on any device since.
+function repairChatSlots(storage,workspace) {
+  const key='dashboard_single_button_layout';
+  let slots;
+  try {slots=JSON.parse(storage.getItem(key));} catch {return;}
+  if (!plain(slots)) return;
+  let changed=false;
+  for (const [id,b] of Object.entries(slots)) {
+    if (!isChat(id) || b?.x!==0 || b.y!==0 || b.w!==3 || b.h!==3) continue;
+    const view=workspace.views[workspace.assigned[id]||'home'];
+    if (!view?.legacy || view.legacy[id] || view.phone?.[id] || view.tablet?.[id]) continue;
+    if (view.desktop?.[id]) {
+      // A misplaced chat was packed alongside the displaced search row.
+      const search=Object.keys(view.legacy).find(k=>/^widget-search(?:-\d+)*$/.test(k));
+      if (!scattered(view) || view.desktop[id].locked || view.desktop[id].y!==view.desktop[search].y) continue;
+    }
+    delete slots[id];
+    changed=true;
+  }
+  if (changed) storage.setItem(key,JSON.stringify(slots));
 }
 
 // The original server edition reused IDs on every page. Give each object one
@@ -99,7 +127,7 @@ export function convertPages(legacy,normalize,visible) {
         const box={x:Math.max(0,Number(old.x)),y:Math.max(0,Number(old.y)),w:Number(old.w),h:Number(old.h)};
         if (!coords(box)) throw Error('Invalid saved size');
         widgetLayout[id]=legacyMap[id]=box;
-      } else widgetLayout[id]={x:0,y:0,w:3,h:3};
+      } else if (app || !isChat(key)) widgetLayout[id]={x:0,y:0,w:3,h:3};
       widgetSettings[id]={...prefs};
       if (app) apps.push({...app,id});
     };
@@ -123,7 +151,12 @@ export function migratePages(storage,normalize,issues) {
   storage.removeItem('dashboard_server_widget_access_v1');
   const raw=storage.getItem(pagesKey);
   if (raw!==null) {
-    try {if (validWorkspace(JSON.parse(raw))) return;} catch { /* keep the original in recovery */ }
+    let workspace;
+    try {workspace=JSON.parse(raw);} catch { /* keep the original in recovery */ }
+    if (validWorkspace(workspace)) {
+      if (Object.values(workspace.views).some(view=>view?.legacy)) repairChatSlots(storage,workspace);
+      return;
+    }
     issues.push('pages');
     storage.removeItem(pagesKey);
     return;

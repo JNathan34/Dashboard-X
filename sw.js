@@ -1,16 +1,19 @@
-const APP_CACHE_VERSION = 'dashboard-x-v58-d36ab9c27147';
+const APP_CACHE_VERSION = 'dashboard-x-v59-26d59a817b2b';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
 const revision = cachePrefix + APP_CACHE_VERSION.slice('dashboard-x-v'.length);
 const APP_CACHE = revision + '-shell';
 const RUNTIME_CACHE = revision + '-runtime';
+// Standalone artwork is identical across most code releases. The build
+// fingerprints the files, so they can survive updates without going stale.
+const VISUAL_CACHE = cachePrefix+'art-a2ca3f27c7b4';
 
 const APP_SHELL = [
   './',
   './index.html',
-  './style.min.css?v=58-97d8dccebfbc',
-  './script.min.js?v=58-e0ced69e06c0',
+  './style.min.css?v=59-21f39beb692b',
+  './script.min.js?v=59-39e5101b2095',
   // BEGIN GENERATED CHUNKS
   './assets/alpine.webp',
   './assets/app-180.png',
@@ -41,6 +44,7 @@ const APP_SHELL = [
   './assets/google-maps.svg',
   './assets/google-meet-2020.svg',
   './assets/google-photos-2020.svg',
+  './assets/home-server.svg',
   './assets/instagram-icon.svg',
   './assets/instagram.svg',
   './assets/linkedin-icon.svg',
@@ -52,9 +56,19 @@ const APP_SHELL = [
   './assets/notion.svg',
   './assets/openai-icon.svg',
   './assets/pinterest.svg',
+  './assets/plexpoint.png',
   './assets/reddit-icon.svg',
   './assets/reddit.svg',
+  './assets/scene-bonzai-rock-sunset.webp',
+  './assets/scene-golden-gate-afternoon.webp',
+  './assets/scene-horseshoe-bend-sunset.webp',
+  './assets/scene-lone-pine-sunset.webp',
+  './assets/scene-ripples.webp',
+  './assets/scene-sierra-heavens.webp',
+  './assets/scene-the-night-is-coming.webp',
+  './assets/scene-tufa-at-night.webp',
   './assets/shortcut-art.svg',
+  './assets/site-icons.svg',
   './assets/slack-icon.svg',
   './assets/slack.svg',
   './assets/spotify-icon.svg',
@@ -68,16 +82,20 @@ const APP_SHELL = [
   './assets/whatsapp.svg',
   './assets/youtube-icon.svg',
   './assets/youtube.svg',
-  './chunks/ai-IVE6H2LM.js',
-  './chunks/chunk-SSKWX63B.js',
+  './assets/zimaos.png',
+  './chunks/ai-J3MSHV6U.js',
+  './chunks/chunk-CVADIJZJ.js',
+  './chunks/chunk-ONBWPRWA.js',
+  './chunks/chunk-P3ZKYK2W.js',
   './chunks/chunk-T6QGWFH3.js',
-  './chunks/cloud-W6FOYZ36.js',
+  './chunks/cloud-4EBQGQZ5.js',
   './chunks/common-MIDZGY7R.js',
-  './chunks/server-access-BAWGM747.js',
-  './chunks/settings-26XXI7LP.js',
-  './chunks/tools-6VM26ZLE.js',
-  './chunks/widget-settings-5W6X2FR4.js',
-  './chunks/workspace-studio-MB5OS4LD.js',
+  './chunks/server-access-UUHHGHRB.js',
+  './chunks/settings-TBDYUFPV.js',
+  './chunks/site-directory-UYMOYEVV.js',
+  './chunks/tools-FVPTNIIA.js',
+  './chunks/widget-settings-H2WNM467.js',
+  './chunks/workspace-studio-7KZ5PD7P.js',
   // END GENERATED CHUNKS
   './fav.png',
   './manifest.webmanifest',
@@ -89,6 +107,8 @@ const APP_SHELL = [
   './terms/index.html',
 ];
 
+const artwork=APP_SHELL.filter(path=>/^\.\/assets\/.*\.(?:svg|webp|png|woff2)$/.test(path));
+const visualURLs=new Set(artwork.map(path=>new URL(path,self.location.href).href));
 const shellURLs = new Set(APP_SHELL.map(path=>new URL(path,self.location.href).href));
 const shellPages = new Map(APP_SHELL.filter(path=>/(?:\/|\.html)$/.test(path))
   .map(path=>[new URL(path,self.location.href).pathname,path]));
@@ -105,12 +125,22 @@ self.addEventListener('message', event => {
   }
 });
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(APP_CACHE)
-      .then((cache) => cache.addAll(APP_SHELL.map(path => new Request(new URL(path, self.location.href), { cache: 'reload' }))))
-      .then(() => self.skipWaiting())
-  );
+self.addEventListener('install', event => {
+  event.waitUntil((async()=>{
+    const app=await caches.open(APP_CACHE);
+    const art=await caches.open(VISUAL_CACHE);
+    const installed=new Set((await art.keys()).map(request=>request.url));
+    const request=(path,priority)=>new Request(new URL(path,self.location.href),{cache:'reload',priority});
+    // Extra scenery is downloaded and retained only when viewed. The base
+    // themes, icons and font are always available for an offline start.
+    const required=artwork.filter(path=>!path.startsWith('./assets/scene-') &&
+      !installed.has(new URL(path,self.location.href).href));
+    await Promise.all([
+      app.addAll(APP_SHELL.filter(path=>!artwork.includes(path)).map(path=>request(path,'auto'))),
+      art.addAll(required.map(path=>request(path,'low')))
+    ]);
+    await self.skipWaiting();
+  })());
 });
 
 // A tab with an unsent draft can be running the previous bundle when this
@@ -121,7 +151,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     const previous = keys.filter(olderShell).at(-1);
-    const keep = new Set([APP_CACHE,RUNTIME_CACHE,previous]);
+    const keep = new Set([APP_CACHE,RUNTIME_CACHE,VISUAL_CACHE,previous]);
     await Promise.all(keys.filter(key=>(key.startsWith(cachePrefix) && !keep.has(key))
       || (sitePath==='/' && /^dashboard-pro-v\d+-(shell|runtime)$/.test(key)))
       .map(key=>caches.delete(key)));
@@ -225,6 +255,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (visualURLs.has(url.href)) {
+    event.respondWith(caches.match(request,{cacheName:VISUAL_CACHE})
+      .then(hit=>hit||networkFirst(request,VISUAL_CACHE)));
+    return;
+  }
   if (shellURLs.has(url.href)) {
     event.respondWith(shellCacheFirst(request));
     return;

@@ -1,8 +1,10 @@
 import {addMessageActions,clearDrafts,finishDraft,getAttachment,starters,syncComposer} from './chat.js';
-import { readGeminiReply } from './gemini.js';
+import {sendChat} from './ai-transport.js';
+import {connections} from './connections.js';
 import { marked } from 'marked';
 
 export function createFeature(runtime) {
+const connection=connections(runtime);
 const methods = {
     clearChatDrafts:clearDrafts,
     getChatImage:getAttachment,
@@ -379,7 +381,7 @@ const methods = {
       const widgetId = String(widgetEl.dataset.id || '').trim();
       if (!widgetId || !prompt) return;
 
-      const apiKey = String(runtime.currentSettings.geminiApiKey || '').trim();
+      const profile=connection.read();
       const input = widgetEl.querySelector('.one-button-ai-input');
       const messages = widgetEl.querySelector('.one-button-ai-messages');
       const feedback = (text, setup = false) => {
@@ -401,9 +403,11 @@ const methods = {
         messages.append(row);
         messages.scrollTop = messages.scrollHeight;
       };
-      if (!apiKey) {
+      if (!profile.ready || !this.getAiSelectedModel(widgetId)) {
         if (!retry) input.value = prompt;
-        feedback('Add your Gemini API key in settings first.',true);
+        feedback(!profile.base?'Enter your server address in AI settings.':
+          profile.confirmServer?'Check the new server address in AI settings first.':
+          !profile.key&&!profile.optional?'Add your '+profile.name+' API key in settings first.':'Choose a model in AI settings.',true);
         return;
       }
       if (this.aiRequests.has(widgetId)) return;
@@ -417,7 +421,12 @@ const methods = {
       if (!conversation) return;
       const conversationId = conversation.id;
       const attachment = retry?null:getAttachment(widgetEl);
-      const turn = {role:'user',content:prompt,...(attachment?{hasImage:true}:{})};
+      const scope=profile.scope==='gemini'?{}:{scope:profile.scope};
+      if (retry && (conversation.messages.at(-1)?.scope||'gemini')!==profile.scope) {
+        feedback('Switch back to the original provider to retry this answer.',true);
+        return;
+      }
+      const turn = {role:'user',content:prompt,...scope,...(attachment?{hasImage:true}:{})};
       // Render pending turns in memory. A stopped or failed response never
       // replaces the previous reply or leaves a lone user message in Drive.
       const pending=retry?conversation.messages.slice(0,-1):[...conversation.messages,turn];
@@ -480,37 +489,9 @@ const methods = {
       }
 
       try {
-        const conversationForApi = pending.slice(-19).map((entry) => ({
-          role: entry.role === 'user' ? 'user' : 'model',
-          parts: [{ text: entry.content }],
-        }));
-        if (attachment) conversationForApi.at(-1).parts.push({inlineData:attachment});
-
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:streamGenerateContent?alt=sse`,
-          {
-            method: 'POST',
-            signal: controller.signal,
-            headers: { 'Content-Type':'application/json', 'x-goog-api-key':apiKey },
-            body: JSON.stringify({contents:conversationForApi}),
-          }
-        );
-        if (!response.ok) {
-          let errorText = `Request failed (${response.status})`;
-          try {
-            const errorJson = await response.json();
-            if (errorJson?.error?.message) errorText = String(errorJson.error.message);
-          } catch (error) {
-            // ignore parsing error
-          }
-          if (response.status === 404) errorText = 'This model is unavailable. Check available models in AI settings.';
-          if (response.status === 429) errorText = 'Gemini usage limit reached. Try again later.';
-          throw new Error(errorText);
-        }
-
         const reduced = runtime.currentSettings.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
         let lastPaint = -Infinity;
-        const result = await readGeminiReply(response,controller.signal,partial=>{
+        const result = await sendChat(profile,selectedModel,pending,attachment,controller.signal,partial=>{
           keepAlive();
           if (reduced || !typingBubble || !messagesEl || this.aiTypingTokens[widgetId]!==typingToken) return;
           // Limit Markdown work as a response grows, without delaying the
@@ -523,7 +504,7 @@ const methods = {
           messagesEl.scrollTop = autoFollowTyping ? messagesEl.scrollHeight : top;
         });
         const assistantText=result.text;
-        if (result.truncated) failure='Gemini reached its response limit. Ask it to continue.';
+        if (result.truncated) failure=profile.name+' reached its response limit. Ask it to continue.';
         clearTimeout(timeout);
         if (typingRow instanceof HTMLElement) typingRow.remove();
 
@@ -538,7 +519,7 @@ const methods = {
             prior.versions=[...new Set([...(prior.versions || [prior.content]),assistantText])];
             prior.content=assistantText;
           } else {
-            targetConversation.messages.push(turn,{role:'assistant',content:assistantText});
+            targetConversation.messages.push(turn,{role:'assistant',content:assistantText,...scope});
             finishDraft(widgetEl,conversationId);
           }
           targetConversation.updatedAt = new Date().toISOString();
@@ -548,7 +529,8 @@ const methods = {
       } catch (error) {
         if (this.aiTypingTokens[widgetId] !== typingToken) return;
         failure = timedOut ? 'The request timed out. Try again.' : controller.signal.aborted ? 'Response stopped.'
-          : String(error.message || 'Could not reach Gemini.').replaceAll(apiKey, '[redacted]');
+          : error instanceof SyntaxError?'This service returned an unreadable response.':String(error.message||'Could not reach your AI provider.');
+        if (profile.key) failure=failure.replaceAll(profile.key,'[redacted]');
         if (!retry) {
           input.value = prompt;
           if (attachment) widgetEl.querySelector('.chat-preview').hidden=false;
@@ -581,7 +563,7 @@ const methods = {
         }
         this.renderAiWidgetHistory(widgetEl);
         this.fitAiInputHeight(widgetEl);
-        if (failure) feedback(failure,/model|key/i.test(failure));
+        if (failure) feedback(failure,/model|key|provider|browser|settings/i.test(failure));
         if (!failure && preserveManualScroll && messagesEl instanceof HTMLElement) {
           messagesEl.scrollTop = preservedScrollTop;
         }

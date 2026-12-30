@@ -47,6 +47,26 @@ export function createSettings(runtime) {
     }
 
     document.getElementById('import-designs-btn').onclick = () => runtime.importDesignsInput.click();
+    const scene=document.getElementById('page-scene');
+    function chooseScene(value) {
+      scene.value=value;
+      scene.dispatchEvent(new Event('change'));
+    }
+    document.getElementById('share-wallpaper').onclick=()=>chooseScene('');
+    new MutationObserver(runtime.syncThemeSelection).observe(document.body,{attributes:true,attributeFilter:['data-board-scene']});
+    async function chooseWallpaper(bg,style={}) {
+      if (scene.value) {
+        const name=bg.match(/^\.\/assets\/([a-z-]+)\.webp$/)?.[1];
+        if (name && [...scene.options].some(option=>option.value===name)) {
+          chooseScene(name);
+          if (Object.keys(style).length) runtime.updateSettingsBatch(style);
+          return;
+        }
+        if (!await confirmAction('Use a shared wallpaper?', 'This will replace the wallpaper on this page and all other pages using the shared wallpaper.', 'Use shared wallpaper')) return;
+        chooseScene('');
+      }
+      runtime.updateSettingsBatch({bgMode:bg==='shuffle'?'shuffle':'static',background:bg,...style});
+    }
     const themes = [
       ['Alpine dusk','#b7d8ff',0.1],['Northern lights','#88eccb',0.05],['Desert glow','#ffb891',0.05],
     ];
@@ -60,55 +80,49 @@ export function createSettings(runtime) {
       option.style.backgroundImage = 'linear-gradient(0deg,#060c18c7,transparent 70%),url("'+bg+'")';
       option.textContent = name;
       option.onclick = () => {
-        runtime.updateSettingsBatch({background:bg,brandColor:accent,bgMode:'static',bgDim:dim});
+        chooseWallpaper(bg,{brandColor:accent,bgDim:dim});
         closeSettings();
         notify(name+' applied');
       };
       document.getElementById('built-in-themes').append(option);
     });
     runtime.syncThemeSelection();
-    const initialBgCount = 11;
-    runtime.DEFAULTS.BACKGROUND_IMAGES.forEach((bg, index) => {
-      if (!runtime.backgroundOptionsContainer) return;
-      const thumb = document.createElement('button');
-      thumb.title = themes[index]?.[0] || 'Wallpaper ' + (index + 1);
-      thumb.className = 'background-option';
-      runtime.setSettingsPreview(thumb, bg);
-      thumb.dataset.bg = bg;
-      thumb.addEventListener('click', () => {
-        runtime.updateSettingsBatch({bgMode:'static',background:bg});
-      });
-
-      if (index >= initialBgCount) {
-        thumb.style.display = 'none';
-        thumb.classList.add('hidden-bg-option');
-      }
-
-      runtime.backgroundOptionsContainer.appendChild(thumb);
-    });
-
-    if (runtime.DEFAULTS.BACKGROUND_IMAGES.length > initialBgCount) {
-      const expandBtn = document.createElement('button');
-      expandBtn.id = 'bg-expand-btn';
-      expandBtn.innerHTML = `<i class="uil uil-angle-down"></i> Show ${runtime.DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
-      expandBtn.style.cssText = 'grid-column: 1 / -1; padding: 12px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 8px; cursor: pointer; margin-top: 10px; font-size: 0.9rem; transition: all 0.2s;';
-      expandBtn.addEventListener('mouseenter', () => expandBtn.style.background = 'rgba(255,255,255,0.15)');
-      expandBtn.addEventListener('mouseleave', () => expandBtn.style.background = 'rgba(255,255,255,0.08)');
-
-      let isExpanded = false;
-      expandBtn.addEventListener('click', () => {
-        isExpanded = !isExpanded;
-        expandBtn.innerHTML = isExpanded
-          ? `<i class="uil uil-angle-up"></i> Show Less`
-          : `<i class="uil uil-angle-down"></i> Show ${runtime.DEFAULTS.BACKGROUND_IMAGES.length - initialBgCount} More`;
-
-        document.querySelectorAll('.hidden-bg-option').forEach(el => {
-          el.style.display = isExpanded ? '' : 'none';
-          if (isExpanded && !runtime.currentSettings.reduceMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-        });
-      });
-      runtime.backgroundOptionsContainer.appendChild(expandBtn);
+    const local=runtime.DEFAULTS.BACKGROUND_IMAGES.filter(bg=>bg.startsWith('./'));
+    const online=runtime.DEFAULTS.BACKGROUND_IMAGES.filter(bg=>!bg.startsWith('./'));
+    const titles=['Alpine dusk','Northern lights','Desert glow','The night is coming','Tufa at night',
+      'Bonzai Rock','Golden Gate','Horseshoe Bend','Sierra heavens','Lone Pine','Ripples'];
+    const onlineNames=['Red rock road','Forest mist','Above the clouds','Golden valley','Milky Way','Mountain valley',
+      'White water','Green hills','City lights','Bubbles','Woodland path','Earth at night','Blue forest','Lavender lake',
+      'Highlands','Cloud inversion','Dawn','First light','Violet tunnel','Deep water','Skyline','Nebula','Circuit board',
+      'Microchips','Electricity','Neon','Soft waves','Pink light','Storm clouds','Glacier lake','Oak tree','Wildflowers',
+      'Coastline','Winter lake','Summit'];
+    const gallery=document.getElementById('online-wallpapers');
+    const expand=document.getElementById('bg-expand-btn');
+    function addPhoto(container,bg,name) {
+      const thumb=document.createElement('button');
+      thumb.type='button';
+      thumb.className='background-option';
+      thumb.title=name;
+      thumb.dataset.bg=bg;
+      runtime.setSettingsPreview(thumb,bg);
+      const title=document.createElement('span');
+      title.textContent=name;
+      thumb.append(title);
+      thumb.onclick=()=>chooseWallpaper(bg);
+      container.append(thumb);
     }
+    local.forEach((bg,i)=>addPhoto(runtime.backgroundOptionsContainer,bg,titles[i]));
+    expand.onclick=()=>{
+      const open=gallery.hidden;
+      gallery.hidden=!open;
+      expand.setAttribute('aria-expanded',String(open));
+      expand.textContent=open?'Hide online wallpapers':'Explore '+online.length+' online wallpapers';
+      if (open && !gallery.childElementCount) online.forEach((bg,i)=>addPhoto(gallery,bg,onlineNames[i]));
+      if (open) {
+        runtime.syncThemeSelection();
+        gallery.scrollIntoView({block:'nearest'});
+      }
+    };
 
     // Add the special shuffle card
     if (runtime.backgroundOptionsContainer) {
@@ -116,11 +130,10 @@ export function createSettings(runtime) {
       shuffleCard.className = 'background-option shuffle-card';
       shuffleCard.dataset.bg = 'shuffle';
       shuffleCard.title = 'Shuffle Background on Refresh';
-      shuffleCard.innerHTML = `<i class="uil uil-shuffle"></i>`;
-      shuffleCard.addEventListener('click', () => {
-        runtime.updateSettingsBatch({bgMode:'shuffle',background:'shuffle'});
-      });
+      shuffleCard.innerHTML = '<i class="uil uil-shuffle" aria-hidden="true"></i><span>Shuffle</span>';
+      shuffleCard.onclick=()=>chooseWallpaper('shuffle');
       runtime.backgroundOptionsContainer.prepend(shuffleCard);
+      runtime.syncThemeSelection();
     }
 
 
@@ -221,7 +234,7 @@ export function createSettings(runtime) {
       if (typeof runtime.settingsSearchClearQuery === 'function') runtime.settingsSearchClearQuery({ focus: false });
 
       const expandBtn = document.getElementById('bg-expand-btn');
-      if (expandBtn && expandBtn.innerHTML.includes('Show Less')) {
+      if (expandBtn?.getAttribute('aria-expanded')==='true') {
         expandBtn.click();
       }
     };
@@ -252,10 +265,6 @@ export function createSettings(runtime) {
     if (runtime.searchEngineSelectorToggle instanceof HTMLInputElement && runtime.searchEngineSelectorToggle.dataset.bound !== 'true') {
       runtime.searchEngineSelectorToggle.addEventListener('change', () => runtime.updateSetting('showSearchEngineSelector', runtime.searchEngineSelectorToggle.checked === true));
       runtime.searchEngineSelectorToggle.dataset.bound = 'true';
-    }
-
-    if (runtime.openaiApiKeyInput) {
-      runtime.openaiApiKeyInput.addEventListener('change', (e) => runtime.updateSetting('geminiApiKey', e.target.value.trim()));
     }
 
     if (runtime.geminiKeyVisibilityBtn instanceof HTMLButtonElement && runtime.geminiKeyVisibilityBtn.dataset.bound !== 'true') {
@@ -324,6 +333,11 @@ export function createSettings(runtime) {
             <!-- Injected via JS -->
         </div>
 
+        <div class="preference-list">
+          <label><span>Google Calendar<small>Show read-only events in Calendar and Agenda.</small></span>
+            <input type="checkbox" id="cloud-calendar-enabled" disabled>
+          </label>
+        </div>
         <div id="cloud-permissions" hidden>
           <div><span><i class="uil uil-cloud"></i> Drive backup</span><span data-access="drive"></span></div>
           <div><span><i class="uil uil-calendar-alt"></i> Calendar</span><span data-access="calendar"></span></div>
@@ -344,7 +358,7 @@ export function createSettings(runtime) {
           <span class="cloud-upload-progress-label"></span>
         </div>
 
-        <button id="cloud-auth-btn" type="button" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 8px; font-weight:600; cursor:pointer; display:none; align-items:center; justify-content:center; gap:10px; transition: all 0.2s; font-size: 0.9rem;">
+        <button id="cloud-auth-btn" type="button" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 999px; font-weight:600; cursor:pointer; display:none; align-items:center; justify-content:center; gap:10px; transition: background .2s; font-size: .97rem;">
             <img src="./assets/google-icon.svg" alt="" width="18" height="18">
             <span>Sign in with Google</span>
         </button>
@@ -364,6 +378,8 @@ export function createSettings(runtime) {
       runtime.CloudManager.uploadProgressEl = document.getElementById('cloud-upload-progress');
 
       runtime.CloudManager.forgetBtn = document.getElementById('cloud-forget-btn');
+      runtime.CloudManager.calendarToggle=document.getElementById('cloud-calendar-enabled');
+      runtime.CloudManager.calendarToggle.onchange=event=>runtime.CloudManager.setCalendarEnabled(event.target.checked);
       runtime.CloudManager.permissionsEl=document.getElementById('cloud-permissions');
       runtime.CloudManager.grantBtn=document.getElementById('cloud-grant-btn');
       runtime.CloudManager.switchBtn=document.getElementById('cloud-switch-btn');
@@ -390,7 +406,7 @@ export function createSettings(runtime) {
     const preferenceFields = {
       'icon-label-visibility-select':'iconLabelVisibility', 'icon-label-size-slider':'iconLabelSize',
       'icon-label-bubble-toggle':'iconLabelBubble', 'icon-label-color-input':'iconLabelColor',
-      'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
+      'panel-style':'panelStyle', 'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
       'web-suggestions':'webSuggestions', 'reduce-motion':'reduceMotion', 'brand-tiles':'brandTiles', 'home-app-rows':'homeAppRows','open-new-tab':'openNewTab',
     };
     for (const [id,key] of Object.entries(preferenceFields)) {
@@ -484,21 +500,60 @@ export function createSettings(runtime) {
     const nav = runtime.settingsNav;
     const input = runtime.settingsSearchInput;
     const pane = runtime.settingsPanel.querySelector('.settings-sections');
-    const items = [...nav.querySelectorAll('button')];
-    let selected = items[0];
+    const items = [...nav.querySelectorAll('[data-settings-target]')];
+    const lookup=id=>items.find(item=>item.dataset.settingsTarget==='settings-'+id+'-section');
+    const sections=new Map(items.map(item=>[item,document.getElementById(item.dataset.settingsTarget)]));
+    const groups=[
+      ['background','background-playlist','accent'],['interface','pages','designs'],
+      ['apps'],['search'],['ai'],['server'],['backup'],['help']
+    ].map(keys=>keys.map(lookup));
+    const tabs=document.createElement('div');
+    tabs.className='settings-subnav';
+    tabs.setAttribute('role','group');
+    tabs.setAttribute('aria-label','Related settings');
+    const roots=groups.map(([item,...others])=>{
+      if (others.length) {
+        const start=document.createElement('button');
+        start.type='button';
+        start.textContent=item===lookup('background')?'Gallery':'Display';
+        start.onclick=()=>item.click();
+        tabs.append(start,...others);
+        item.relatedTab=start;
+        for (const child of others) child.className='settings-child';
+      }
+      return item;
+    });
+    nav.replaceChildren(...roots);
+    pane.prepend(tabs);
+    let selected=roots[0];
     function show(query = '') {
       const q = query.trim().toLowerCase();
-      let count = 0;
-      for (const item of items) {
-        const section = document.getElementById(item.dataset.settingsTarget);
-        const match = !q || (item.textContent + ' ' + section.textContent).toLowerCase().includes(q);
-        const active = !q && item === selected;
-        section.hidden = q ? !match : !active;
+      const matches=new Set(items.filter(item=>!q ||
+        (item.textContent+' '+sections.get(item).textContent+' '+(item.dataset.keywords||'')).toLowerCase().includes(q)));
+      const activeGroup=groups.find(group=>group.includes(selected));
+      tabs.hidden=!!q || activeGroup.length===1;
+      for (const group of groups) {
+        const current=!q && group===activeGroup;
+        const root=group[0];
+        const found=group.find(item=>matches.has(item));
+        root.hidden=!found;
+        root.classList.toggle('is-active',current);
+        if (current) root.setAttribute('aria-current','page');
+        else root.removeAttribute('aria-current');
+        if (root.relatedTab) {
+          for (const item of group) {
+            const tab=item.relatedTab || item;
+            tab.hidden=!current;
+            tab.setAttribute('aria-pressed',String(item===selected));
+          }
+        }
+      }
+      for (const [item,section] of sections) {
+        section.hidden=q ? !matches.has(item) : item!==selected;
         section.setAttribute('aria-label',item.textContent.trim());
-        item.hidden = !match;
-        item.classList.toggle('is-active',active);
-        if (!section.hidden && item.dataset.settingsTarget === 'settings-server-section') runtime.OneButtonEditor.server?.show();
-        if (!section.hidden && item.dataset.settingsTarget === 'settings-backup-section' && !section.dataset.connected) {
+        if (section.hidden) continue;
+        if (item===lookup('server')) runtime.OneButtonEditor.server?.show();
+        if (item===lookup('backup') && !section.dataset.connected) {
           section.dataset.connected='pending';
           runtime.CloudManager.ensureLoaded().then(manager => {
             manager.init();
@@ -508,22 +563,34 @@ export function createSettings(runtime) {
             document.getElementById('cloud-status-text').textContent = 'Account unavailable. Reopen this section to retry.';
           });
         }
-        if (active) item.setAttribute('aria-current','page');
-        else item.removeAttribute('aria-current');
-        if (match) count++;
       }
-      runtime.settingsSearchEmpty.hidden = !q || count > 0;
-      input.closest('.settings-search').dataset.hasQuery = q ? 'true' : 'false';
-      pane.scrollTop = 0;
+      runtime.settingsSearchEmpty.hidden=!q || matches.size>0;
+      input.closest('.settings-search').dataset.hasQuery=q?'true':'false';
+      pane.scrollTop=0;
       if (!q) revealSelected();
     }
     for (const item of items) item.onclick = () => {
-      selected = item;
+      const group=groups.find(g=>g[0]===item);
+      selected=input.value && group ? group.find(entry=>!sections.get(entry).hidden)||item : item;
       input.value = '';
       show();
     };
-    const revealSelected = () => {
-      if (nav.clientWidth < nav.scrollWidth && !input.value) nav.scrollLeft = selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.clientWidth)/2;
+    nav.onkeydown=e=>{
+      const visible=roots.filter(b=>!b.hidden);
+      const i=visible.indexOf(e.target);
+      if (i<0 || !visible.length) return;
+      const delta=['ArrowDown','ArrowRight'].includes(e.key)?1:['ArrowUp','ArrowLeft'].includes(e.key)?-1:0;
+      if (!delta) return;
+      e.preventDefault();
+      visible[(i+delta+visible.length)%visible.length].focus();
+    };
+    const revealSelected=()=>{
+      const parent=groups.find(g=>g.includes(selected))[0];
+      if (nav.clientWidth<nav.scrollWidth && !input.value) nav.scrollLeft=parent.offsetLeft-nav.offsetLeft-(nav.clientWidth-parent.clientWidth)/2;
+      if (nav.clientHeight<nav.scrollHeight && !input.value) {
+        const a=parent.getBoundingClientRect(), b=nav.getBoundingClientRect();
+        if (a.top<b.top || a.bottom>b.bottom) nav.scrollTop+=a.top-b.top-10;
+      }
     };
     new ResizeObserver(revealSelected).observe(nav);
     input.oninput = () => show(input.value);

@@ -6,9 +6,11 @@ const { createHash } = require('node:crypto');
 const symbols = require('./visuals.cjs').visuals();
 const notices = [
   'Dashboard X uses DM Sans, Lucide, DOMPurify, Marked and highlight.js.',
+  'The eight scene wallpapers by Romain Guy are CC0. The Night is Coming, Tufa at Night, Bonzai Rock Sunset, Golden Gate Afternoon, Horseshoe Bend Sunset, Sierra Heavens, Lone Pine Sunset and Ripples. Source photography via Wikimedia Commons, adapted from the Simply TV collection. https://creativecommons.org/publicdomain/zero/1.0/',
   'SVG Logos by Gil Barbara via Iconify (CC0). Product names and logos belong to their respective owners.',
   'https://github.com/gilbarbara/logos',
   'Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons',
+  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs are combined in home-server.svg with local IDs and styles. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
   ...['assets/dm-sans-LICENSE.txt','assets/lucide-LICENSE.txt','node_modules/dompurify/LICENSE',
     'node_modules/marked/LICENSE','node_modules/highlight.js/LICENSE'].map(file=>
       file+'\n'+require('node:fs').readFileSync(file,'utf8').replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim())
@@ -17,7 +19,7 @@ require('node:fs').writeFileSync('assets/third-party.txt',notices+'\n');
 Promise.all([
   build({ entryPoints: ['script.js'], outdir: '.', entryNames: '[name].min', chunkNames: 'chunks/[name]-[hash]',
     bundle: true, splitting: true, format: 'esm', metafile: true, minify: true, target: 'es2020', legalComments: 'none' }),
-  build({ stdin: {contents: ['node_modules/highlight.js/styles/atom-one-dark.css','style.css','features/launcher.css','features/panels.css','features/time-tools.css','features/weather.css','features/pictures.css','features/organizer.css','features/workspace.css','features/cards.css','features/chat.css'].map(file => require('node:fs').readFileSync(file,'utf8')).join('\n') + symbols, loader:'css', resolveDir:process.cwd()}, outfile: 'style.min.css', minify: true, target: 'es2020', legalComments: 'none' }),
+  build({ stdin: {contents: ['node_modules/highlight.js/styles/atom-one-dark.css','style.css','features/launcher.css','features/panels.css','features/time-tools.css','features/weather.css','features/pictures.css','features/organizer.css','features/workspace.css','features/cards.css','features/chat.css','features/surfaces.css'].map(file => require('node:fs').readFileSync(file,'utf8')).join('\n') + symbols, loader:'css', resolveDir:process.cwd()}, outfile: 'style.min.css', minify: true, target: 'es2020', legalComments: 'none' }),
   build({entryPoints:['features/quick-launch.js'],bundle:true,write:false,format:'iife',minify:true,target:'es2020'}),
   build({entryPoints:['features/quick-launch.css'],bundle:false,write:false,minify:true,target:'es2020'}),
 ]).then(async ([result,,early,style]) => {
@@ -50,7 +52,6 @@ Promise.all([
     for (const url of entryURLs.values()) if (!updated.includes(url)) throw Error('Missing entry URL '+url);
     return updated;
   };
-  const worker=versionEntries(originalWorker);
   const markers=/<!-- BEGIN EAGER MODULES -->[\s\S]*?<!-- END EAGER MODULES -->/;
   if (!markers.test(index)) throw Error('Missing eager module block in index.html');
   // Same module map as the entry script, evaluated only once. Explicit module
@@ -65,6 +66,10 @@ Promise.all([
   if (!versionMarker.test(updated)) throw Error('Missing dashboard version in index.html');
   const assets = (await fs.readdir('assets')).filter(file => /\.(?:svg|webp|woff2|png)$/.test(file)).map(file=>'assets/'+file);
   const shell = [...chunks, ...assets].sort();
+  const art = createHash('sha256');
+  for (const file of assets.sort()) art.update(file).update(await fs.readFile(file));
+  const worker=versionEntries(originalWorker).replace(/const VISUAL_CACHE = cachePrefix\+'art-[a-f0-9]{12}';/,
+    `const VISUAL_CACHE = cachePrefix+'art-${art.digest('hex').slice(0,12)}';`);
   const revision = createHash('sha256');
   revision.update(worker.replace(/const APP_CACHE_VERSION = '[^']+';/, '')
     .replace(/\/\/ BEGIN GENERATED CHUNKS[\s\S]*?\/\/ END GENERATED CHUNKS/, ''));

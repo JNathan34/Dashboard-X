@@ -13,16 +13,27 @@ function secureOrigin(input) {
   } catch { /* Show guidance below the field. */ }
   return '';
 }
+// These describe the available widgets. No metrics are fetched or displayed
+// until the server has verified a session and the user has added a card.
+const privateFeatures=`<div class="server-features">
+  <div><i class="uil uil-activity" aria-hidden="true"></i><strong>System</strong><span>CPU, memory and network</span></div>
+  <div><i class="uil uil-hard-drive" aria-hidden="true"></i><strong>Storage</strong><span>Disks and containers</span></div>
+  <div><i class="uil uil-clapperboard" aria-hidden="true"></i><strong>Media</strong><span>Plex and requests</span></div>
+</div>`;
+
 function setupLink(root,server) {
   const heading=document.getElementById('settings-server-section').querySelector('.settings-subtitle');
-  heading.textContent=server?'Use the secure address to unlock private widgets.':'Open a self-hosted Dashboard X server for live charts and media. Your code is only entered on that server.';
-  root.innerHTML=`<form class="server-form">
+  heading.textContent=server?'Open your secure dashboard to unlock widgets.':'Open your own Dashboard X server to see live data.';
+  heading.hidden=false;
+  root.innerHTML=`${privateFeatures}<form class="server-form">
     <label for="server-url">HTTPS dashboard address</label>
     <input class="settings-input" id="server-url" type="url" placeholder="https://dashboard.example.com" required>
     <div class="button-group"><button class="settings-btn" type="submit"><i class="uil uil-external-link"></i> Open server dashboard</button>
       <button class="settings-btn" type="button" id="forget-server">Forget address</button></div>
     <p class="form-error" role="status"></p>
-    <p class="settings-subtitle">Bookmark the server address to open it as your start page. Each address has its own saved pages. A dashboard backup can move them between addresses.</p>
+    <details class="disclosure"><summary>Connecting to another address</summary>
+      <p class="settings-subtitle">Only enter your code on a dashboard you trust. Each site keeps its own layout. Use Account and backup to move your pages.</p>
+    </details>
   </form>`;
   const field=root.querySelector('input'),forget=root.querySelector('#forget-server');
   field.value=server||secureOrigin(localStorage.getItem(hostKey));
@@ -52,7 +63,7 @@ export function createAccess(editor,origin,tools) {
   const root=document.getElementById('server-settings');
   const url=secureOrigin(origin);
   const supported=url?url===location.origin:location.protocol==='https:' && /^\/(index\.html)?$/.test(location.pathname);
-  let detected=!!url;
+  let detected=!!url,discovering=null;
   const settings=document.getElementById('settings-panel');
   let unlocked=false,ready=false,revision=0,checking,busy=false,verifiedAt=0,logoutPending=false;
   const live=createLive({request,linkTarget:tools.linkTarget,
@@ -89,7 +100,10 @@ export function createAccess(editor,origin,tools) {
     root.querySelector('#server-online').hidden=!unlocked;
     root.querySelector('#server-retry').hidden=!logoutPending;
     root.querySelector('.access-indicator').dataset.open=String(unlocked);
-    root.querySelector('.access-indicator strong').textContent=unlocked?'Unlocked':'Locked';
+    root.querySelector('.access-indicator strong').textContent=unlocked?'Unlocked':logoutPending?'Lock pending':'Locked';
+    root.querySelector('.access-indicator i').className='uil '+(unlocked?'uil-shield-check':'uil-shield');
+    root.querySelector('.server-features').hidden=unlocked||logoutPending;
+    root.querySelector('#server-code').disabled=busy;
     for (const btn of root.querySelectorAll('button')) btn.disabled=busy;
   }
   function activate(value) {
@@ -138,7 +152,7 @@ export function createAccess(editor,origin,tools) {
       const valid=data.unlocked;
       activate(valid);
       updateFlag(valid?'yes':'no');
-      status(valid?'Server widgets are available in Add widget.':'Enter your admin code to unlock server widgets.');
+      status('');
     }).catch(error=>{
       if (revision!==stamp) return;
       activate(false);status(error.message,true);
@@ -181,7 +195,7 @@ export function createAccess(editor,origin,tools) {
       updateFlag('yes');
       activate(true);
       busy=false;
-      status('Private widgets are ready.');
+      status('');
       root.querySelector('#server-add').focus();
     } catch (error) {
       if (revision!==stamp) return;
@@ -193,11 +207,13 @@ export function createAccess(editor,origin,tools) {
   async function show() {
     // A Pages site can use a same-origin API without embedding a server
     // address in its published files. Never ask for a code before discovering it.
+    if (discovering) return discovering;
     if (supported && !detected && !busy && !logoutPending && !ready) {
       const heading=document.getElementById('settings-server-section').querySelector('.settings-subtitle');
-      heading.textContent='Connect to a dashboard server to unlock live system and media widgets.';
+      heading.hidden=true;
       root.textContent='Checking for a private server…';
-      await check();
+      discovering=check();
+      try {await discovering;} finally {discovering=null;}
       if (!detected) {
         setupLink(root,url);
         const retry=document.createElement('button');
@@ -210,19 +226,29 @@ export function createAccess(editor,origin,tools) {
     if (!ready) {
       ready=true;
       if (!supported) return setupLink(root,url);
-      root.innerHTML=`<div class="access-indicator"><i class="uil uil-shield-check"></i><strong></strong><span></span></div>
+      document.getElementById('settings-server-section').querySelector('.settings-subtitle').hidden=true;
+      root.innerHTML=`<div class="access-indicator">
+          <i class="uil uil-shield" aria-hidden="true"></i><span></span><strong></strong>
+        </div>
         <p role="status" aria-live="polite"></p>
         <form id="server-login" class="server-form" autocomplete="off">
           <label for="server-code">Admin code</label>
-          <input id="server-code" name="code" class="settings-input" type="password" maxlength="512" autocomplete="off" required>
+          <input id="server-code" name="code" class="settings-input" type="password" maxlength="512" placeholder="Enter your dashboard code" autocomplete="off" required>
           <label class="settings-inline-toggle"><input type="checkbox" name="remember"> Keep me connected for 30 days</label>
           <button class="settings-btn" type="submit"><i class="uil uil-lock-open"></i> Unlock widgets</button>
-          <p class="settings-subtitle">Only use this option on your own device. A server restart ends active sessions.</p>
+          <p class="settings-subtitle">Use a trusted device. Restarting the server ends the session.</p>
         </form>
-        <div id="server-online" class="button-group" hidden>
-          <button id="server-add" class="settings-btn"><i class="uil uil-plus"></i> Add server widget</button>
-          <button id="server-page" class="settings-btn"><i class="uil uil-layers"></i> New server page</button>
-          <button id="server-lock" class="settings-btn"><i class="uil uil-lock"></i> Lock</button>
+        ${privateFeatures}
+        <div id="server-online" hidden>
+          <button id="server-add" class="server-action">
+            <i class="uil uil-plus" aria-hidden="true"></i><span>Add server widget<small>Choose a live card for this page</small></span>
+            <i class="uil uil-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button id="server-page" class="server-action">
+            <i class="uil uil-layers" aria-hidden="true"></i><span>New server page<small>Start with all 13 widgets</small></span>
+            <i class="uil uil-chevron-right" aria-hidden="true"></i>
+          </button>
+          <button id="server-lock" class="settings-btn"><i class="uil uil-lock" aria-hidden="true"></i> Lock this device</button>
         </div>
         <button class="settings-btn" id="server-retry" hidden>Retry locking</button>`;
       root.querySelector('.access-indicator span').textContent=location.host;
@@ -246,7 +272,7 @@ export function createAccess(editor,origin,tools) {
     if (!supported || busy) return;
     if (logoutPending) return status('Widgets hidden. Reconnect to end your server session.',true);
     if (!verifiedAt || Date.now()-verifiedAt>30000) check();
-    else status(unlocked?'Private widgets are ready.':'Enter your admin code to unlock server widgets.');
+    else status('');
   }
   if (supported) {
     function resume() {

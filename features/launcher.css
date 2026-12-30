@@ -403,7 +403,8 @@ body #apps .event-edit {float:right;background:#ffffff1a;color:white;border:none
 .event-times .settings-input {min-width:0}
 body #apps .one-button-widget.fullscreen {
   max-height:94dvh!important;max-width:96vw!important; border:var(--line)!important;
-  background:linear-gradient(145deg,#1e293dfc,#0f1422fa)!important; box-shadow:0 0 0 100vmax #050918ad;
+  background:var(--glass-panel)!important;backdrop-filter:var(--glass-filter)!important;
+  box-shadow:var(--glass-shadow),0 0 0 100vmax #05091888;
 }
 #settings-panel .preference-list input[type=range] {width:min(46%,250px)}
 body.one-button-edit #apps :is(#search,.one-button-search-widget) .classic-search-launchers {visibility:hidden}
@@ -473,7 +474,7 @@ body.one-button-mode:not(.flow-layout) #apps .one-button-widget:not(#search,#tim
 body.one-button-mode:not(.flow-layout) #time-widget .one-button-time-value {font-weight:500;letter-spacing:-.05em}
 body.one-button-mode:not(.flow-layout) .one-button-time-widget .one-button-time-value span {font-size:.36em;margin-left:.14em;letter-spacing:0}
 body.one-button-mode:not(.flow-layout).one-button-edit #apps :is(.one-button-notes-actions,.one-button-todo-actions,.one-button-ai-toolbar) {visibility:hidden}
-body.one-button-mode:not(.flow-layout).one-button-edit #apps .one-button-widget:not(#search) .single-settings-handle {
+body.one-button-mode:not(.flow-layout,.board-layout).one-button-edit #apps .one-button-widget:not(#search) .single-settings-handle {
   top:7px;right:7px;bottom:auto;left:auto
 }
 
@@ -507,17 +508,18 @@ body.one-button-mode:not(.flow-layout) #apps .one-button-time-widget {
 }
 body.one-button-mode:not(.flow-layout) #apps .one-button-time-stack {gap:min(5cqh,6px)}
 body.one-button-mode:not(.flow-layout) #apps .one-button-time-value {
-  font-size:min(27cqw,62cqh,var(--clock-size,5rem))!important;font-weight:500;
+  font-size:min(27cqw,80cqh,var(--clock-size,5.7rem))!important;font-weight:500;
   line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums
 }
 body.one-button-mode:not(.flow-layout) #apps .with-seconds .one-button-time-value {
-  font-size:min(19.8cqw,62cqh,var(--clock-size,5rem))!important
+  font-size:min(19cqw,80cqh,var(--clock-size,5.7rem))!important
 }
 body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {
   font-size:min(5.83cqw,20cqh,1.4rem);line-height:1.18;font-weight:500;letter-spacing:-.022em;
 }
 @container clock (max-width:208px) {
-  body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {font-size:0}
+  /* The short date replaces the full date at every grid size and in Edit. */
+  body.one-button-mode:not(.flow-layout) #apps .one-button-time-date {font-size:0!important}
   .one-button-time-date::after {content:attr(data-short);font-size:min(.98rem,17cqw,20cqh)}
 }
 body.flow-layout.one-button-edit #apps #time-widget .single-settings-handle {top:0; bottom:auto; left:auto; right:-38px}

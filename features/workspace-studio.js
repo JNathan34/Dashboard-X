@@ -1,4 +1,5 @@
-import {arrange, clamp, constrain, displace, gridWidth, gridFor, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {arrange, clamp, constrain, displace, gridWidth, gridFor, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {fromOriginal} from './legacy-layout.js';
 
 const $=id=>document.getElementById(id);
 const clone=object=>structuredClone(object);
@@ -60,6 +61,8 @@ export function createStudio(space) {
   }
   function controls(tile) {
     const id=tile.dataset.id;
+    const type=tile.dataset.widgetType;
+    tile.dataset.editLabel=type==='search'?'Search':type==='weather'?'Weather':editor.getWidgetLabel(id,type);
     if (!tile.querySelector('.card-more')) {
       const menu=button('Card actions','uil-ellipsis',event=>{
         event.preventDefault();
@@ -75,9 +78,30 @@ export function createStudio(space) {
     if (!map) return notify('A locked card is in the way.');
     space.remember();
     space.view.mode='grid';
+    // Remember the size before the first resize, separately for each device
+    // layout. A fractional width from a centred row may be between snap stops.
+    for (const [id,box] of Object.entries(map)) {
+      const prev=space.map[id];
+      if (!prev || (prev.w===box.w && prev.h===box.h)) continue;
+      map[id]={...box,baseW:prev.baseW||prev.w,baseH:prev.baseH||prev.h};
+    }
     // Do not discard private placements while the server is locked or offline.
     space.view[activeSlice()]={...space.view[activeSlice()],...map};
     space.complete();
+  }
+  function restoreSize(id) {
+    const current=space.map[id];
+    if (!current || current.locked) return;
+    const g=space.g, type=space.elements.get(id).dataset.widgetType;
+    let w=current.baseW, h=current.baseH;
+    if (!w || !h) {
+      const list=tiles(), view={...space.view,[g.slice]:undefined};
+      const defaults=arrange(list,g,fromOriginal(list,g,view));
+      ({w,h}=defaults[id]);
+    }
+    const box=constrain({...current,w,h},g,type);
+    if (box.w===current.w && box.h===current.h) return notify('Already at the original size.');
+    saveMap(displace(space.map,{[id]:box},space.view.policy||'swap'));
   }
   function change(base,id,dx,dy,resize) {
     const g=space.g;
@@ -289,17 +313,19 @@ export function createStudio(space) {
     const dialog=panel('card-menu',title,`
       <div class="studio-options"></div>
       <div class="transfer"></div>
+      <details class="position-options"><summary>Position and size</summary>
       <form class="position-form">
-        <p>Position and size in grid units</p>
+        <p>Grid units</p>
         <div class="position-fields"></div>
         <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Apply</button></div>
-      </form>`);
+      </form></details>`);
     const group=dialog.querySelector('.studio-options');
     function action(name,icon,run) {
       const btn=button(name,icon,()=>{dialog.close();run();});
       group.append(btn);return btn;
     }
     if (single) action('Settings','uil-cog',()=>editor.openWidgetSettingsPanel(tile));
+    if (single && !locked) action('Restore size','uil-undo-2',()=>restoreSize(id));
     action('Duplicate','uil-copy',()=>duplicate(ids,space.page));
     action(locked?'Unlock':'Lock',locked?'uil-lock-open':'uil-lock',()=>{
       const map={...space.map};
@@ -353,12 +379,13 @@ export function createStudio(space) {
       }));
     }
     const form=dialog.querySelector('form');
-    form.hidden=!single||locked;
-    if (form.hidden) return;
+    form.parentElement.hidden=!single||locked;
+    if (form.parentElement.hidden) return;
+    const min=minimum(type,space.g);
     for (const [field,text] of [['x','Left'],['y','Top'],['w','Width'],['h','Height']]) {
       const wrap=label(form.querySelector('.position-fields'),'label',text);
       const input=document.createElement('input');
-      Object.assign(input,{name:field,type:'number',required:true,step:'any',min:field==='w'||field==='h'?.01:0,value:box[field],className:'settings-input'});
+      Object.assign(input,{name:field,type:'number',required:true,step:'any',min:min[field]||0,value:box[field],className:'settings-input'});
       wrap.append(input);
     }
     form.onsubmit=e=>{
@@ -373,7 +400,8 @@ export function createStudio(space) {
 
   function repack(preset) {
     const slice=activeSlice();
-    const g=gridFor(gridWidth(),space.view);
+    const width=gridWidth();
+    const g=gridFor(width,space.view,space.data.pages.length>1,width-document.body.clientWidth);
     const cards=tiles();
     const next=arrange(cards,g,{preset,columns:space.view.columns});
     const saved=space.view[slice];
@@ -404,7 +432,7 @@ export function createStudio(space) {
       </form>`);
     const form=dialog.querySelector('form');
     const {snap,gap,policy,style,columns,scene}=form.elements;
-    for (const entry of $('page-scene').options) scene.add(entry.cloneNode(true));
+    for (const entry of $('page-scene').children) scene.append(entry.cloneNode(true));
     scene.value=space.view.scene||'';
     snap.value=String(editor.snapScale);
     gap.max=space.g.slice==='phone'?'16':'28';
@@ -733,5 +761,5 @@ export function createStudio(space) {
     }
     render();
   }
-  return {manager,newPage,options,tileMenu,start,cancel,key,controls,status,saveLayout};
+  return {manager,newPage,options,tileMenu,restoreSize,start,cancel,key,controls,status,saveLayout};
 }

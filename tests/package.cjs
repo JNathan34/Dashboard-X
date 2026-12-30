@@ -32,8 +32,9 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   assert.ok(!preload.some(name=>/\/(?:cloud|settings|ai|widget-settings)-/.test(name)));
   const installs=['/tools/dashboard/','/second/'];
   const sites=installs.map(dir=>serveSite(files,dir));
-  const missing=[];
+  const missing=[],scenery=[];
   const server=http.createServer((req,res)=>{
+    if (req.url.includes('/assets/scene-')) scenery.push(req.url);
     const i=installs.findIndex(dir=>req.url.startsWith(dir));
     res.on('finish',()=>{if (res.statusCode!==200) missing.push(req.url);});
     if (i===-1) return res.writeHead(404).end();
@@ -70,6 +71,15 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   };
   const first=await open(installs[0]);
   const second=await open(installs[1]);
+  assert.deepEqual(scenery,[],'A fresh install never preloads the extra gallery images');
+  const chosen='assets/scene-ripples.webp';
+  await first.locator('#settings-icon').click();
+  await first.locator('[data-settings-target=settings-background-section]').click();
+  await first.locator('#page-scene').selectOption('scene-ripples');
+  await first.waitForFunction(async path=>!!await caches.match(new URL(path,location.href)),chosen);
+  assert.ok(scenery.includes(installs[0]+chosen));
+  await first.keyboard.press('Escape');
+  const requested=scenery.length;
   assert.equal(await first.evaluate(async()=>(await caches.keys()).filter(k=>k.endsWith('-shell')).length),2);
   await first.locator('.one-button-todo-input').fill('An unfinished entry');
   // Reclaiming a page with the very same worker should never interrupt input
@@ -101,7 +111,14 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   await first.locator('#update-ready button').waitFor();
   assert.equal(await first.locator('.one-button-todo-input').inputValue(),'An unfinished entry');
   assert.equal(await first.evaluate(async()=>(await caches.keys()).filter(k=>k.endsWith('-shell')).length),3);
+  assert.equal(scenery.length,requested,'A code update keeps the existing gallery cache');
   await context.setOffline(true);
+  assert.ok(await first.evaluate(async path=>{
+    const img=new Image();
+    img.src=path;
+    await img.decode();
+    return img.naturalWidth>=1280;
+  },chosen),'A chosen local wallpaper stays available after an offline upgrade');
   await first.locator('#settings-icon').click();
   await first.locator('#settings-panel.open').waitFor();
   await first.keyboard.press('Escape');

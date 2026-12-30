@@ -59,7 +59,7 @@ function launch() {
     if (Number.isFinite(scale)) mark.style.setProperty('--scale',Math.min(1.4,Math.max(.5,scale)));
     if (/^[a-z0-9-]+$/.test(icon)) {
       mark.dataset.logo=icon;
-      if (icon.startsWith('art-')||icon.startsWith('mark-')) mark.innerHTML=localIcon(icon);
+      if (icon.startsWith('art-')||icon.startsWith('mark-')||icon.startsWith('site-')) mark.innerHTML=localIcon(icon);
       else if (icon==='amazon') mark.innerHTML='<svg viewBox="0 0 110 18"><path fill="#fff" stroke="#fff" stroke-width="2" d="M2 0 Q47 19 94 2 Q99 0 97 4 Q57 30 2 3 Q-1 1 2 0 M86 1 Q100 -3 106 1 Q106 10 99 15 L101 4Z"/></svg>';
       else if (icon==='plex') mark.textContent='plex';
       else if (icon!=='ebay') {

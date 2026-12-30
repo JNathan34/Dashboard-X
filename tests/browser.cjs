@@ -40,10 +40,25 @@ after(async () => {
   server?.close();
   server?.closeAllConnections();
 });
+const withCalendar={dashboard_settings_widgets:{showCalendarSearchLauncher:true}};
+async function cardSettings(tile,page) {
+  const gear=tile.locator('.single-settings-handle');
+  if (await gear.isVisible()) return gear.click();
+  await tile.locator('.card-more').click();
+  await page.locator('#card-menu').getByRole('button',{name:'Settings',exact:true}).click();
+}
 async function dashboard(t, width=1440, height=900, seed={}, options={}) {
-  const context = await browser.newContext({...options,viewport:{width,height},serviceWorkers:'block',storageState:{
+  const {beforeOpen,...browserOptions}=options;
+  const context = await browser.newContext({...browserOptions,viewport:{width,height},serviceWorkers:'block',storageState:{
     cookies:[],origins:[{origin:new URL(origin).origin, localStorage:Object.entries(seed).map(([name,value])=>({name,value:JSON.stringify(value)}))}]
   }});
+  // An undecided browser location prompt can stay open indefinitely in a
+  // headless profile. Use deterministic denial except in location tests.
+  if (!options.geolocation) await context.addInitScript(()=>{
+    Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
+      getCurrentPosition(_success,denied){queueMicrotask(()=>denied({code:1}));}
+    }});
+  });
   const external = [], errors = [];
   t.after(async () => {await context.close(); assert.deepEqual(errors,[]);});
   await context.route(url=>/^https?:$/.test(url.protocol) && !url.href.startsWith(origin),route=>{external.push(route.request().url());return route.abort()});
@@ -51,7 +66,24 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
   page.setDefaultTimeout(4200);
   page.on('pageerror',e=>errors.push(e.message));
   const $ = selector=>page.locator(selector).first();
-  const click = selector=>$(selector).click();
+  // Enter hidden panes through their actual controls, just as a user does.
+  const click=async selector=>{
+    const target=$(selector);
+    if (await target.isHidden() && await target.count()) {
+      if (selector.endsWith(' .single-settings-handle')) return cardSettings($(selector.slice(0,-' .single-settings-handle'.length)),page);
+      const parent=await target.evaluate(el=>el.closest('#corner-menu,#edit-tools,#dock-actions')?.id||el.dataset.settingsTarget);
+      if (['corner-menu','edit-tools','dock-actions'].includes(parent)) await $('#dock-toggle').click();
+      if (['settings-pages-section','settings-designs-section'].includes(parent)) {
+        await $('[data-settings-target=settings-interface-section]').click();
+      }
+      if (['settings-accent-section','settings-background-playlist-section'].includes(parent)) {
+        await $('[data-settings-target=settings-background-section]').click();
+      }
+      const summary=target.locator('xpath=ancestor::details[not(@open)][1]/summary');
+      if (!selector.endsWith(' summary') && await summary.isVisible()) await summary.click();
+    }
+    await target.click();
+  };
   const key = k=>page.keyboard.press(k);
   const saved = name=>page.evaluate(name=>JSON.parse(localStorage.getItem('dashboard_'+name)),name);
   const ready = async () => {
@@ -69,6 +101,7 @@ async function dashboard(t, width=1440, height=900, seed={}, options={}) {
     await page.waitForTimeout(70);
   };
   const reload = async () => {await page.reload();await ready()};
+  if (beforeOpen) await beforeOpen(page);
   await page.goto(origin);
   await ready();
   return {page,$,click,key,saved,external,resize,add,reload};
@@ -132,7 +165,7 @@ test('responsive home, app filter, keyboard navigation and local suggestions wor
     await resize(w,h);
     const issues=await page.evaluate(()=>{
       const issues=[];
-      const nodes=[...document.querySelectorAll('.launcher-header nav, .launcher-actions, .shelf-heading, .apps-item, .add-shortcut, .one-button-widget')];
+      const nodes=[...document.querySelectorAll('.launcher-header #corner-menu:not([hidden]) nav, .launcher-actions, .shelf-heading, .apps-item, .add-shortcut, .one-button-widget')];
       const rects=nodes.map(el=>({name:el.dataset.id || el.className,r:el.getBoundingClientRect()}));
       for (const [i,{name,r}] of rects.entries()) {
         if(!r.width || r.x < -.5 || r.right>innerWidth+.5) issues.push(name+' outside viewport');
@@ -188,6 +221,7 @@ test('grid arrows follow the visible columns through partial rows, groups and fi
   await key('Escape');
   await click('.add-shortcut');
   await $('[name=address]').fill('https://example.test/');
+  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('Testing');
   await click('#shortcut-form .primary');
   await $('#app-filter').focus();
@@ -230,6 +264,7 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   await click('#shortcut-form .primary');
   assert.match(await $('.form-error').innerText(),/website/);
   await $('[name=address]').fill('localhost:8000/dashboard');
+  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=label]').fill('Local app');
   await click('#shortcut-form .primary');
   await $('.apps-item[aria-label="Local app"]').waitFor();
@@ -277,7 +312,7 @@ test('drag ordering, freeform movement and phone fallback preserve desktop layou
 });
 
 test('notes, to-do and calendar entries survive editing, navigation and reload',async t=>{
-  const {page,$,click,saved,reload,key}=await dashboard(t);
+  const {page,$,click,saved,reload,key}=await dashboard(t,1440,900,withCalendar);
   await $('.one-button-notes-editor').fill('Trip notes');
   await reload();
   assert.equal(await $('.one-button-notes-editor').innerText(),'Trip notes');
@@ -400,7 +435,7 @@ test('all widget types fit, have settings and reload on phone and desktop',async
   }
   await click('#single-button-edit-btn');
   for (const tile of await page.locator('.one-button-widget').all()) {
-    await tile.locator('.single-settings-handle').click();
+    await cardSettings(tile,page);
     await $('#widget-settings-modal.open').waitFor();
     assert.ok((await $('#widget-settings-title').innerText()).trim().length>0);
     await key('Escape');
@@ -430,6 +465,7 @@ test('backup downloads exclude credentials and restore user data with the device
   const {page,$,saved,click}=await dashboard(t);
   await click('#settings-icon');
   await click('[data-settings-target=settings-ai-section]');
+  await $('#ai-remember').check();
   await $('#openai-api-key').fill('fixture-only-key');
   await click('[data-settings-target=settings-backup-section]');
   const download=page.waitForEvent('download');
@@ -445,11 +481,11 @@ test('backup downloads exclude credentials and restore user data with the device
   assert.ok(!JSON.stringify(await saved('single_widget_settings')).includes('Restored'));
   await click('#restore-backup .primary');
   await page.waitForFunction(()=>document.querySelector('.one-button-notes-editor')?.innerText==='Restored');
-  assert.equal((await saved('settings_global')).geminiApiKey,'fixture-only-key');
+  assert.equal((await saved('ai_profiles_v1')).profiles.gemini.key,'fixture-only-key');
 });
 
 test('accessibility checks for navigation, editors, dialogs and mobile views',async t=>{
-  const {page,click,key,add,resize}=await dashboard(t);
+  const {page,click,key,add,resize}=await dashboard(t,1440,900,withCalendar);
   const issues=[];
   const scan=async view=>{
     await page.waitForTimeout(280);
@@ -477,6 +513,8 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
     if (name==='shortcut') {
       await click('#browse-apps');
       await scan('popular apps');
+      await key('Escape');
+      await page.locator('#browse-apps[aria-expanded=false]').waitFor();
     }
     await key('Escape');
   }
@@ -515,6 +553,7 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
   await click('button[data-view=home]');
   await click('#single-button-edit-btn');
   await click('#apps-loop .apps-item .single-settings-handle');
+  await click('.shortcut-appearance summary');
   await page.selectOption('[data-setting=iconSource]','text');
   await page.fill('[data-setting=iconText]','TV');
   await scan('standard tile');
@@ -605,6 +644,7 @@ test('expired Google sessions reconnect, upload without credentials, download an
   await page.waitForFunction(()=>window.google);
   await page.waitForFunction(()=>localStorage.getItem('google_access_token')==='fixture-token');
   await click('[data-settings-target=settings-ai-section]');
+  await $('#ai-remember').check();
   await $('#openai-api-key').fill('device-only-key');
   await click('[data-settings-target=settings-backup-section]');
   await click('#cloud-upload-btn');
@@ -633,7 +673,7 @@ test('expired Google sessions reconnect, upload without credentials, download an
   await click('#cloud-sync-btn');
   await click('#restore-backup .primary');
   await page.waitForFunction(()=>document.querySelector('.one-button-notes-editor')?.innerText==='From simulated Drive');
-  assert.equal((await saved('settings_global')).geminiApiKey,'device-only-key');
+  assert.equal((await saved('ai_profiles_v1')).profiles.gemini.key,'device-only-key');
   if(!await $('#cloud-auth-btn').isVisible())await click('#user-profile-pic');
   await click('#cloud-auth-btn');
   await page.waitForFunction(()=>!localStorage.getItem('google_access_token')&&!localStorage.getItem('google_user_info'));
@@ -775,9 +815,11 @@ test('built-in themes and designs preserve current tasks and notes, including sh
   await $('.one-button-todo-input').fill('Private task');
   await key('Enter');
   await click('#settings-icon');
+  await click('[data-settings-target=settings-accent-section]');
   await click('.built-in-theme[data-bg="./assets/aurora.webp"]');
   assert.equal((await saved('settings_global')).background,'./assets/aurora.webp');
   await click('#settings-icon');
+  await click('[data-settings-target=settings-designs-section]');
   await $('#design-name-input').fill('Working day');
   await key('Enter');
   await $('.design-item').waitFor();
@@ -792,10 +834,12 @@ test('built-in themes and designs preserve current tasks and notes, including sh
   await click('#design-export-go');
   const exported=await fs.readFile(await (await download).path(),'utf8');
   assert.ok(exported.includes('Working day')&&!exported.includes('Do not share')&&!exported.includes('Private task'));
+  await click('[data-settings-target=settings-accent-section]');
   await click('.built-in-theme[data-bg="./assets/dunes.webp"]');
   await $('.one-button-notes-editor').fill('Updated since saving design');
   await resize(390,800);
   await click('#settings-icon');
+  await click('[data-settings-target=settings-designs-section]');
   await click('.design-item-actions .settings-btn');
   await click('.confirm-action .primary');
   await page.waitForFunction(()=>document.body.dataset.wallpaper==='aurora');
@@ -856,7 +900,7 @@ test('large app shelves avoid per-icon layout work and reuse controls while resi
 });
 
 test('removing and restoring primary search reuses live suggestions and launcher buttons',async t=>{
-  const {page,click,$,add,reload,key}=await dashboard(t);
+  const {page,click,$,add,reload,key}=await dashboard(t,1440,900,withCalendar);
   await click('#single-button-edit-btn');
   await click('#single-button-delete-btn');
   await click('#search');
@@ -883,7 +927,9 @@ test('popular shortcuts, custom names, private addresses and local icon options'
   await click('.add-shortcut');
   assert.equal(await page.locator('#app-suggestions button').count(),6);
   await click('#browse-apps');
-  assert.equal(await page.locator('#app-suggestions button').count(),require('../features/catalog.json').length-5);
+  await $('#site-category:enabled').waitFor();
+  assert.equal(await page.locator('#app-suggestions button').count(),
+    require('../features/catalog.json').length+Object.values(require('../features/sites.json')).flat().length);
   await $('#filter-popular').fill('whats');
   assert.equal(await page.locator('#app-suggestions button').count(),1);
   await click('#app-suggestions [aria-label="WhatsApp"]');
@@ -1371,6 +1417,7 @@ test('touch editing supports scrolling on cards, grip dragging and tapping a set
   });
   assert.ok(gripped);
   await $('#single-button-edit-btn').tap();
+  if (await $('#add-widget').isHidden()) await $('#dock-toggle').tap();
   await $('#add-widget').tap();
   await $('.widget-picker-item[data-widget-type=calculator]').tap();
   await $('.one-button-calculator-widget').waitFor();
@@ -1432,13 +1479,18 @@ test('panel focus follows the keyboard and returns to each opener',async t=>{
   for (const [opener,inside] of [['#settings-icon','#settings-search-input'],['#add-widget','#widget-picker-search'],
     ['.apps-item .single-settings-handle','#widget-settings-close-btn']]){
     if(opener.startsWith('.apps')) await click('#single-button-edit-btn');
+    if (opener==='#add-widget') {
+      await $('#dock-toggle').focus();
+      await key('Enter');
+      await $('#corner-menu button[aria-current]:focus').waitFor();
+    }
     await $(opener).focus();
     await key('Enter');
     await $(inside+':focus').waitFor();
     await key('Shift+Tab');
     assert.ok(await page.locator('.open [role=dialog] :focus,[role=dialog].open :focus').count());
     await key('Escape');
-    await $(opener+':focus').waitFor();
+    await $((opener==='#add-widget'?'#dock-toggle':opener)+':focus').waitFor();
   }
 });
 
@@ -1488,6 +1540,7 @@ test('photo albums accept local files, select covers, undo removal and stay out 
   await $('[data-setting=text]').fill('Private quote');
   await key('Escape');
   await click('#settings-icon');
+  await click('[data-settings-target=settings-designs-section]');
   await $('#design-name-input').fill('Photo layout');
   await key('Enter');
   await $('.design-item').waitFor();
@@ -1505,6 +1558,7 @@ test('a resized custom icon replaces the brand, survives a reload and has a remo
   const {page,$,click,key,reload,saved}=await dashboard(t);
   await click('#single-button-edit-btn');
   await click('.apps-item .single-settings-handle');
+  await click('.shortcut-appearance summary');
   await $('[data-setting=iconSource]').selectOption('custom');
   await $('#widget-settings-icon-file').setInputFiles(path.join(root,'assets','alpine.webp'));
   await $('.icon-preview img').waitFor();
@@ -1518,6 +1572,7 @@ test('a resized custom icon replaces the brand, survives a reload and has a remo
   assert.equal(await $('.apps-item').getAttribute('data-brand'),null);
   await click('#single-button-edit-btn');
   await click('.apps-item .single-settings-handle');
+  await click('.shortcut-appearance summary');
   await click('.icon-preview button');
   assert.equal((await saved('single_widget_settings'))['app-1'].customIcon,'');
   assert.ok(await $('[data-setting=customIcon]').isVisible());
@@ -1525,7 +1580,7 @@ test('a resized custom icon replaces the brand, survives a reload and has a remo
 
 
 test('due dates stay in sync between tasks, agenda, calendar search and the saved list',async t=>{
-  const {page,$,click,key,saved,reload}=await dashboard(t,1366,768,{}, {timezoneId:'America/Los_Angeles'});
+  const {page,$,click,key,saved,reload}=await dashboard(t,1366,768,withCalendar, {timezoneId:'America/Los_Angeles'});
   await page.clock.install({time:new Date('2027-01-31T22:20:00Z')});
   await reload();
   const addTask=async (name,date)=>{
@@ -1593,7 +1648,7 @@ test('due dates stay in sync between tasks, agenda, calendar search and the save
 });
 
 test('calendar supports keyboard month boundaries, multi-day events and local search',async t=>{
-  const {page,$,click,key,saved,reload}=await dashboard(t,390,844,{}, {timezoneId:'America/New_York'});
+  const {page,$,click,key,saved,reload}=await dashboard(t,390,844,withCalendar, {timezoneId:'America/New_York'});
   await page.clock.install({time:new Date('2027-01-31T20:20:00Z')});
   await reload();
   await click('.classic-calendar-launcher');
@@ -1637,7 +1692,7 @@ test('calendar supports keyboard month boundaries, multi-day events and local se
 });
 
 test('a new day updates task labels, overdue state and the calendar across the year boundary',async t=>{
-  const {page,$,click,reload}=await dashboard(t,1440,900,{}, {timezoneId:'Europe/London'});
+  const {page,$,click,reload}=await dashboard(t,1440,900,withCalendar, {timezoneId:'Europe/London'});
   await page.clock.install({time:new Date('2026-12-31T23:59:45Z')});
   await reload();
   await $('.one-button-todo-input').fill('Decide on resolutions');
@@ -1684,6 +1739,7 @@ test('shortcut groups filter Apps and Home suggestions, and links respect the ta
   const {page,click,$,key,saved,reload}=await dashboard(t,390,844);
   await click('.add-shortcut');
   await $('[name=address]').fill('github.com');
+  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('  My   work  ');
   await click('#shortcut-form .primary');
   await click('button[data-view=apps]');
@@ -1693,6 +1749,7 @@ test('shortcut groups filter Apps and Home suggestions, and links respect the ta
   await click('.add-shortcut');
   assert.equal(await $('[name=group]').inputValue(),'My work');
   await $('[name=address]').fill('https://example.net/plans');
+  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=label]').fill('Plans');
   await click('#shortcut-form .primary');
   assert.equal(await page.locator('.apps-item:visible').count(),2);
@@ -1709,6 +1766,7 @@ test('shortcut groups filter Apps and Home suggestions, and links respect the ta
   await key('Escape');
   await click('#single-button-edit-btn');
   await click('.apps-item[aria-label="Plans"] .single-settings-handle');
+  await click('.shortcut-options summary');
   await $('[data-app-setting=group]').fill('Holiday');
   await key('Tab');
   await key('Escape');
@@ -2015,6 +2073,7 @@ test('launcher views support direct links, reload and browser Back without expos
   await page.goForward();
   await $('body[data-view=widgets]').waitFor();
   assert.equal(await $('.one-button-notes-editor').innerText(),'Remember me');
+  await click('#dock-toggle');
   await $('button[data-view=widgets]').focus();
   await key('ArrowRight');
   await key('Enter');
@@ -2034,7 +2093,7 @@ test('launcher views support direct links, reload and browser Back without expos
 });
 
 test('Google Calendar paginates, searches, signs out across tabs and handles expired access',async t=>{
-  const {page,$,click,key,reload,external}=await dashboard(t);
+  const {page,$,click,key,reload,external}=await dashboard(t,1440,900,withCalendar);
   const account={name:'Test account',email:'fixture@example.com',picture:'./assets/google-icon.svg'};
   const calls=[];
   let expired=false;
@@ -2116,6 +2175,7 @@ test('shortcut preview follows individual artwork choices and keeps large labels
   await click('#single-button-edit-btn');
   await click('#apps-loop .apps-item .single-settings-handle');
   await $('#shortcut-preview [data-brand=youtube]').waitFor();
+  await click('.shortcut-appearance summary');
   const source=$('[data-setting=iconSource]');
   assert.ok(!await $('[data-setting=labelText]').isVisible());
   await source.selectOption('standard');
@@ -2473,6 +2533,7 @@ test('optional web suggestions run in an isolated frame, cancel promptly, and sk
 test('app catalogue search, keyboard focus and local artwork work on compact screens',async t=>{
   const {page,$,click,key,external,reload}=await dashboard(t,360,700);
   await click('.add-shortcut');
+  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name="group"]').fill('Watch');
   await click('#browse-apps');
   const search=$('#filter-popular');
@@ -2505,7 +2566,7 @@ test('app catalogue search, keyboard focus and local artwork work on compact scr
   await reload();
   await click('.add-shortcut');
   await click('#browse-apps');
-  assert.equal(await page.locator('#app-suggestions [aria-label=Plex]').count(),0);
+  assert.equal(await page.locator('#app-suggestions [aria-label=Plex][data-added=true]').count(),1);
   await click('#browse-apps');
   assert.ok(await $('[name=address]').isVisible());
   assert.deepEqual(external,[]);
@@ -2591,7 +2652,7 @@ test('reduced motion follows the device and saved preference, and high contrast 
   await click('#settings-icon');
   await click('[data-settings-target=settings-background-section]');
   await click('#bg-expand-btn');
-  assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.background-option')].every(el=>!el.getAnimations().length)));
+  assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.background-option')].every(el=>el.getAnimations().every(a=>a.effect.getTiming().duration<=1))));
   if (!useChromium) return;
   await page.emulateMedia({forcedColors:'active'});
   await click('[data-settings-target=settings-interface-section]');
@@ -2761,7 +2822,11 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   context.setDefaultTimeout(9000);
   context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
   const p=await context.newPage();
-  const click=selector=>p.locator(selector).first().click();
+  const click=async selector=>{
+    const target=p.locator(selector).first();
+    if (await target.isHidden() && await target.count() && await target.evaluate(el=>!!el.closest('#corner-menu,#dock-actions'))) await p.locator('#dock-toggle').click();
+    await target.click();
+  };
   async function serverSettings(){
     await click('#settings-icon');
     await click('[data-settings-target=settings-server-section]');
@@ -2820,6 +2885,136 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   assert.equal(await p.locator('#server-code').inputValue(),'');
 });
 
+// Pixel positions in an older saved desktop. The fourth column is only
+// 11px from its neighbour, and the clock is 10px above the search row.
+function previousPage() {
+  const box=(x,y,w,h)=>({x,y,w:(w+12)/89,h:(h+12)/89});
+  const widgetLayout={
+    'widget-time':box(620,20,620,110),'widget-search':box(332,140,1240,77),
+    'widget-weather':box(1718,19,183,77)
+  };
+  const apps=Array.from({length:15},(_,i)=>{
+    const id='shortcut-'+i;
+    widgetLayout[id]=box([463,668,873,1068,1273][i%5],[240,401,561][Math.floor(i/5)],184,139);
+    return {id,name:'Bookmark '+i,url:'https://example.test/'+i};
+  });
+  const widgetSettings={'widget-ai':{activeConversationId:'a',conversations:[
+    {id:'a',title:'Saved conversation',messages:[{role:'user',content:'Private question'}]}
+  ]}};
+  return {apps:apps.reverse(),widgetLayout,widgetSettings};
+}
+
+for (const upgraded of [false,true,'resized']) test('imported shortcuts retain visual order and chat stays private '+
+  (upgraded==='resized'?'after resizing a displaced grid':upgraded?'after an earlier upgrade':'on first upgrade'),async t=>{
+  const state=previousPage();
+  const seed={dashboard_apps_widgets:state.apps,dashboard_single_widget_settings:state.widgetSettings,
+    dashboard_single_button_layout:state.widgetLayout,dashboard_unified_migration_v9:1};
+  if (upgraded) {
+    seed.dashboard_workspace_v1={version:1,pages:[{id:'home',name:'Page 1'}],start:'home',assigned:{},
+      views:{home:{mode:'grid',style:'glass',legacy:state.widgetLayout}},layouts:[]};
+    seed.dashboard_single_button_layout={...state.widgetLayout,'widget-ai':{x:0,y:0,w:3,h:3}};
+    if (upgraded==='resized') {
+      // Desktop positions recorded by the previous release after a resize.
+      const desktop={
+        'widget-time':{x:18.334,y:0,w:19.896,h:4.097},
+        'widget-search':{x:0,y:22.064,w:39.261,h:3.032},
+        'widget-weather':{x:52.629,y:0,w:6.247,h:3.032},
+        'widget-ai':{x:39.261,y:22.064,w:16,h:14}
+      };
+      for (let i=0;i<15;i++) desktop['shortcut-'+i]={
+        x:[13.431,19.833,26.236,0,38.73][i%5],y:[6.677,11.871,17.032][Math.floor(i/5)],
+        w:i?6.278:5.278,h:i?5.032:4.532
+      };
+      seed.dashboard_workspace_v1.views.home.desktop=desktop;
+    }
+  } else seed.dashboard_pages_v1={activePageId:'first',pages:[{id:'first',name:'Page 1',state}]};
+  const ui=await dashboard(t,1915,920,seed);
+  const {page,$,saved,reload,resize,key,click,add}=ui;
+  const checkGrid=async()=>{
+    await page.mouse.move(1,1);
+    const boxes=await page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#apps [data-id]')]
+      .map(el=>[el.dataset.id,{x:el.offsetLeft,y:el.offsetTop,w:el.offsetWidth,h:el.offsetHeight}])));
+    const clock=boxes['widget-time'],search=boxes['widget-search'],weather=boxes['widget-weather'];
+    assert.ok(clock.y+clock.h<=search.y && weather.x>clock.x+clock.w);
+    for (const box of [clock,search,boxes['shortcut-2']]) assert.ok(Math.abs(box.x+box.w/2-1915/2)<2);
+    for (let i=0;i<15;i++) {
+      const b=boxes['shortcut-'+i];
+      assert.equal(b.x,boxes['shortcut-'+i%5].x);
+      assert.equal(b.y,boxes['shortcut-'+(i-i%5)].y);
+      const above=i<5?search:boxes['shortcut-'+(i-5)];
+      assert.ok(b.y>=above.y+above.h && b.y+b.h<820);
+      if (i%5) {
+        const prev=boxes['shortcut-'+(i-1)];
+        assert.ok(b.x>prev.x+prev.w);
+      }
+      assert.equal(await $('[data-id="shortcut-'+i+'"]').getAttribute('href'),'https://example.test/'+i);
+    }
+    assert.equal(await page.locator('.one-button-ai-widget').count(),0);
+    assert.ok(!(await saved('single_button_layout'))['widget-ai']);
+  };
+  await checkGrid();
+  if (upgraded==='resized') {
+    const tile=$('[data-id=shortcut-0]');
+    const size=()=>tile.evaluate(el=>[el.offsetWidth,el.offsetHeight]);
+    const normal=await size();
+    await click('#single-button-edit-btn');
+    const {x,y}=await tile.locator('.single-resize-handle').boundingBox();
+    await page.mouse.move(x+16,y+16);
+    await page.mouse.down();
+    await page.mouse.move(x-125,y-91,{steps:10});
+    await page.mouse.up();
+    await page.waitForTimeout(260);
+    await reload();
+    const small=await size();
+    assert.ok(small[0]>=93 && small[0]<normal[0] && small[1]>=81 && small[1]<normal[1]);
+    await click('#single-button-edit-btn');
+    await tile.locator('.card-more').click();
+    await click('#card-menu button:has-text("Restore size")');
+    await click('#single-button-edit-btn');
+    await reload();
+    assert.deepEqual(await size(),normal);
+    await checkGrid();
+  }
+  await click('.classic-ai-launcher');
+  await page.getByText('Private question',{exact:true}).waitFor();
+  await key('Escape');
+  await $('.one-button-ai-widget:visible').waitFor({state:'hidden'});
+  await resize(390,844);
+  assert.equal(await page.locator('.apps-item:visible').count(),15);
+  assert.equal(await page.locator('.one-button-ai-widget:visible').count(),0);
+  await resize(1915,920);
+  await reload();
+  await checkGrid();
+  await add('ai');
+  await $('.one-button-ai-widget:visible').waitFor();
+  await reload();
+  assert.equal(await page.locator('.one-button-ai-widget:visible').count(),1);
+  assert.equal((await saved('single_widget_settings'))['widget-ai'].conversations[0].messages[0].content,'Private question');
+});
+
+test('imported launcher chats with duplicate IDs stay on their own pages',async t=>{
+  const home=previousPage(), work=previousPage();
+  work.widgetSettings['widget-ai'].conversations[0].messages[0].content='Work question';
+  const {page,click,key,reload}=await dashboard(t,1366,800,{
+    dashboard_pages_v1:{activePageId:'a',pages:[{id:'a',name:'Home',state:home},{id:'b',name:'Work',state:work}]},
+    dashboard_apps_widgets:home.apps,dashboard_single_widget_settings:home.widgetSettings,dashboard_single_button_layout:home.widgetLayout,
+    dashboard_unified_migration_v9:1
+  });
+  async function check(text) {
+    assert.equal(await page.locator('.one-button-ai-widget:visible').count(),0);
+    await click('.one-button-search-widget:visible .classic-ai-launcher');
+    await page.locator('.one-button-ai-widget.fullscreen').getByText(text,{exact:true}).waitFor();
+    await key('Escape');
+  }
+  await check('Private question');
+  await click('#page-tabs button');
+  await check('Work question');
+  await reload();
+  await check('Work question');
+  await click('.launcher-header [data-view=home]');
+  await check('Private question');
+});
+
 async function createPage(ui,name,template='blank'){
   const {click,$,page}=ui;
   await click('#page-new');
@@ -2842,7 +3037,8 @@ test('compact controls, page-specific wallpaper and saved layouts work together'
   const collapsed=async()=>{
     assert.ok(await $('#dock-toggle').isVisible());
     assert.equal(await $('#dock-toggle').getAttribute('aria-expanded'),'false');
-    assert.ok(await $('#single-button-edit-btn').isHidden());
+    assert.ok(await $('#corner-menu').isHidden());
+    assert.equal(await $('#single-button-edit-btn').evaluate(el=>getComputedStyle(el).fontSize),'0px');
   };
   await click('#settings-icon');
   await click('[data-settings-target=settings-interface-section]');
@@ -2851,7 +3047,7 @@ test('compact controls, page-specific wallpaper and saved layouts work together'
   await $('#page-scene').selectOption('aurora');
   await key('Escape');
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/aurora\.webp/);
-  assert.ok(await $('#dock-toggle').evaluate(button=>document.activeElement===button),'Compact controls restore keyboard focus');
+  assert.ok(await $('#settings-icon').evaluate(button=>document.activeElement===button),'Compact controls restore keyboard focus');
   await reload();
   await collapsed();
   assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/aurora\.webp/);
@@ -2958,7 +3154,7 @@ test('freeform grid drag, resize, lock, undo, duplicate and independent phone pl
 });
 
 test('freeform pages support empty and copied pages, moving a card, search and last page startup',async t=>{
-  const ui=await dashboard(t,1440,900);
+  const ui=await dashboard(t,1440,900,withCalendar);
   const {page,$,click,key,saved,add,reload}=ui;
   await $('.one-button-notes-editor').fill('Home reference');
   await $('.one-button-notes-editor').blur();
@@ -3001,7 +3197,8 @@ test('freeform pages support empty and copied pages, moving a card, search and l
   await key('Escape');
   await click('#page-tabs button:text-is("Work copy")');
   await page.goto(origin);
-  await $('#page-tabs button[aria-current]').waitFor();
+  await $('#page-tabs button[aria-current]').waitFor({state:'attached'});
+  await $('#page-previous').waitFor();
   assert.equal(await $('#page-tabs button[aria-current]').innerText(),'Work copy');
   assert.equal(await $('.one-button-notes-editor:visible').innerText(),'Independent');
   await reload();
@@ -3036,6 +3233,7 @@ test('new-tab preference and individual shortcut override affect actual navigati
   await page.goto(origin);
   await click('#single-button-edit-btn');
   await click('[data-id="test-link"] .single-settings-handle');
+  await click('.shortcut-options summary');
   await $('[data-setting=openTarget]').selectOption('new');
   await click('#widget-settings-close-btn');
   await click('#single-button-edit-btn');
@@ -3080,6 +3278,7 @@ test('saved layouts export only placement and links, can be imported and reused 
   await $('.one-button-notes-editor:visible').fill('My fresh note');
   await $('.one-button-notes-editor:visible').blur();
   await click('#settings-icon');
+  await click('[data-settings-target=settings-designs-section]');
   await $('#design-include-links').uncheck();
   await $('#design-name-input').fill('Keep my pages');
   await key('Enter');
@@ -3092,6 +3291,7 @@ test('saved layouts export only placement and links, can be imported and reused 
   await $('.one-button-notes-editor:visible').fill('Edited since saving');
   await $('.one-button-notes-editor:visible').blur();
   await click('#settings-icon');
+  await click('[data-settings-target=settings-designs-section]');
   await click('.design-item-actions .settings-btn');
   await Promise.all([page.waitForEvent('domcontentloaded'),click('.confirm-action .primary')]);
   await reload();
@@ -3104,7 +3304,7 @@ test('saved layouts export only placement and links, can be imported and reused 
 });
 
 test('Google handles a blocked popup, partial consent, switching accounts and rejected Drive permissions',async t=>{
-  const {page,$,click,key,reload}=await dashboard(t);
+  const {page,$,click,key,reload}=await dashboard(t,1440,900,withCalendar);
   const drive='https://www.googleapis.com/auth/drive.appdata';
   const calendar='https://www.googleapis.com/auth/calendar.events.readonly';
   const calendarCalls=[],driveCalls=[];
@@ -3131,6 +3331,7 @@ test('Google handles a blocked popup, partial consent, switching accounts and re
     return route.fulfill({status:403,json:{error:{errors:[{reason:'insufficientPermissions'}]}}});
   });
   await click('#user-profile-pic');
+  await $('#cloud-calendar-enabled').check();
   await click('#cloud-auth-btn');
   await $('#cloud-status-text:text("Allow pop-ups")').waitFor();
   await click('#cloud-auth-btn');
@@ -3151,7 +3352,9 @@ test('Google handles a blocked popup, partial consent, switching accounts and re
   assert.equal(await $('[data-access=calendar]').textContent(),'Read only');
   await click('#cloud-switch-btn');
   await $('#cloud-user-card:has-text("Second")').waitFor();
-  assert.deepEqual(await page.evaluate(()=>window.prompts[3]),{prompt:'select_account'});
+  const switched=await page.evaluate(()=>window.prompts[3]);
+  assert.equal(switched.prompt,'select_account');
+  assert.ok(!switched.login_hint && switched.scope.includes(calendar) && switched.scope.includes(drive));
   assert.equal(await $('[data-access=calendar]').textContent(),'Permission needed');
   assert.ok(await $('#cloud-upload-btn').isVisible());
   await reload();
@@ -3195,6 +3398,9 @@ test('a slow deferred script added by the host cannot delay search, editing or l
     assert.equal(await page.locator('#main-search').inputValue(),'YouTube');
     await page.keyboard.press('Escape');
     await page.locator('#single-button-edit-btn').click();
+    await page.locator('body.one-button-edit .card-more').first().waitFor();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    if (await page.locator('#edit-tools').isHidden()) await page.locator('#dock-toggle').click();
     await page.locator('body.one-button-edit #layout-save').waitFor();
     release();
     await page.waitForLoadState('load');
@@ -3424,7 +3630,7 @@ test('rotating between mobile and landscape uses the new width and keeps the edi
     assert.equal(result.width,width);
     assert.ok(Math.abs(result.scale-1)<.02);
     assert.equal(result.slice,width<600?'phone':width<1060?'tablet':'desktop');
-    assert.ok(result.top>height*.55 && result.bottom<=height && result.edge>=0,JSON.stringify(result));
+    assert.ok(result.top>=0 && result.top<result.bottom && result.bottom<=height && result.edge>=0,JSON.stringify(result));
     assert.ok(await $('#single-button-edit-btn').evaluate(el=>{const rect=el.getBoundingClientRect();return document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)?.closest('button')===el;}));
   }
 });
@@ -3434,7 +3640,7 @@ test('selecting a group, lining up, locking and repacking preserve the selected 
   const apps=page.locator('#apps-loop .apps-item');
   const [a,b]=await apps.evaluateAll(els=>els.slice(0,2).map(el=>el.dataset.id));
   const map=async()=>(await saved('workspace_v1')).views.home.desktop;
-  await $('button[data-view=home]').focus();
+  await $('#single-button-edit-btn').focus();
   await key('e');
   await $('.card-more').waitFor();
   await apps.nth(0).click();
@@ -3483,6 +3689,7 @@ test('precise movement, overlapping layers, keyboard copies and free pixel movem
   assert.equal((await apps.nth(0).boundingBox()).x,before.x+1);
   const other=(await map())[b];
   await apps.nth(0).click({button:'right'});
+  await click('#card-menu .position-options summary');
   await $('#card-menu input[name=x]').fill(String(other.x));
   await click('#card-menu .primary');
   assert.equal((await map())[a].x,other.x);
@@ -3582,6 +3789,7 @@ test('page tabs navigate by keyboard and keep the active label and controls visi
   const {page,resize,$,key,click}=ui;
   for (const title of ['Office work','In the kitchen','Sunday evening','Travel']) await createPage(ui,title,'launcher');
   await click('button[data-view=home]');
+  await click('#dock-toggle');
   await $('button[data-view=home]').focus();
   for (const title of ['Office work','In the kitchen','Sunday evening','Travel','Apps','Widgets']) {
     await key('ArrowRight');
@@ -3598,13 +3806,16 @@ test('page tabs navigate by keyboard and keep the active label and controls visi
   for (const [w,h] of [[1064,640],[811,700],[640,360],[390,844],[320,640]]) {
     await resize(w,h);
     await key('Alt+PageDown');
+    await click('#dock-toggle');
     for (const control of ['#page-new','#manage-pages','button[data-view=apps]','button[data-view=widgets]','nav button[aria-current]']) {
+      await $(control).scrollIntoViewIfNeeded();
       const fits=await $(control).evaluate(el=>{
         const box=el.getBoundingClientRect(),hit=x=>document.elementFromPoint(x,box.top+box.height/2)?.closest('button')===el;
         return box.width>=24&&hit(box.left+4)&&hit(box.right-4);
       });
       assert.ok(fits,w+' '+control);
     }
+    await click('#dock-toggle');
   }
 });
 
@@ -3658,6 +3869,7 @@ test('the built-in icon library works for private shortcuts offline and survives
   await $('[data-app-setting=name]').fill('Home library');
   await $('[data-app-setting=url]').fill('http://library.local:8090/');
   await $('[data-app-setting=url]').blur();
+  await click('.shortcut-appearance summary');
   await $('[data-setting=iconSource]').selectOption('library');
   const controls=page.locator('.local-art-grid button');
   assert.ok(await controls.count()>=100);
@@ -3706,4 +3918,509 @@ test('glass shortcuts respect hidden labels before and after reloading',async t=
   });
   assert.ok(geometry<2);
   await page.waitForFunction(()=>JSON.parse(localStorage.dashboard_launch_geometry_v1)?.tiles.every(tile=>tile[7]===1));
+});
+
+test('AI providers stay separate across chats, tabs, changed endpoints and portable backups',async t=>{
+  const {page,$,click,key,reload,saved}=await dashboard(t);
+  const seen=[];
+  const endpoints=[
+    ['openai','api.openai.com','/v1/responses','responses','azure-fixture'],
+    ['anthropic','api.anthropic.com','/v1/messages','messages','sonnet-fixture'],
+    ['openrouter','openrouter.ai','/api/v1/chat/completions','chat','open/model-fixture'],
+    ['custom','private-llm.test','/v1/chat/completions','chat','custom-fixture']
+  ];
+  for (const [id,host,path,format,model] of endpoints) {
+    await page.route('https://'+host+'/**',async route=>{
+      const r=route.request();
+      const url=new URL(r.url());
+      const header=await r.headerValue(format==='messages'?'x-api-key':'authorization');
+      seen.push({id,url:url.href,path:url.pathname,header,body:r.postData()||'',referer:await r.headerValue('referer')});
+      if (r.method()==='GET') return route.fulfill({json:{data:[{id:model},{id:'embedding-sample'}]}});
+      const text='**Reply from '+id+'**';
+      const packets=format==='responses'?[{type:'response.output_text.delta',delta:text},{type:'response.completed'}]:
+        format==='messages'?[{type:'content_block_delta',delta:{type:'text_delta',text}},{type:'message_stop'}]:
+        [{choices:[{delta:{content:text},finish_reason:'stop'}]}];
+      return route.fulfill({contentType:'text/event-stream',body:packets.map(x=>'data: '+JSON.stringify(x)+'\n\n').join('')});
+    });
+    await click('#settings-icon');
+    await click('[data-settings-target=settings-ai-section]');
+    await $('#ai-provider').selectOption(id);
+    if (id==='custom') {
+      assert.ok(await $('#openai-api-key').isDisabled());
+      const base=$('#ai-base');
+      await base.fill('http://remote.example/v1');
+      await base.blur();
+      assert.equal(await base.getAttribute('aria-invalid'),'true');
+      await base.fill('https://'+host+'/v1/chat/completions');
+      await base.blur();
+      assert.equal(await base.inputValue(),'https://'+host+'/v1');
+    }
+    assert.equal(await $('#openai-api-key').inputValue(),'');
+    assert.equal(await $('#ai-remember').isChecked(),false);
+    if (id==='anthropic') await $('#ai-remember').check();
+    await $('#openai-api-key').fill('fixture-for-'+id);
+    await click('#refresh-ai-models');
+    await page.waitForFunction(id=>document.getElementById('default-ai-model').value===id,model);
+    await key('Escape');
+    await reload();
+    await click('.classic-ai-launcher');
+    await $('.one-button-ai-input').fill('question about '+id);
+    await key('Enter');
+    await page.getByText('Reply from '+id,{exact:true}).waitFor();
+    await key('Escape');
+    const calls=seen.filter(call=>call.id===id);
+    assert.equal(calls.length,2);
+    assert.equal(calls[1].path,path);
+    assert.ok(calls.every(c=>!c.referer&&c.header===(format==='messages'?'':'Bearer ')+'fixture-for-'+id));
+    assert.ok(calls.every(c=>!c.url.includes('fixture-for-')&&!c.body.includes('fixture-for-')));
+    assert.deepEqual([...calls[1].body.matchAll(/question about (\w+)/g)].map(m=>m[1]),[id]);
+    assert.equal(JSON.parse(calls[1].body).model,model);
+  }
+  const data=JSON.stringify(await saved('ai_profiles_v1'));
+  assert.ok(data.includes('fixture-for-anthropic'));
+  assert.doesNotMatch(data,/fixture-for-(?:openai|custom|openrouter)/);
+  await click('#settings-icon');
+  await click('[data-settings-target=settings-ai-section]');
+  await $('#ai-protocol').selectOption('responses');
+  assert.equal(await $('#openai-api-key').inputValue(),'');
+  await $('#openai-api-key').fill('private-server-key');
+  await $('#openai-api-key').blur();
+  await $('#ai-model-id').fill('fixture-manual');
+  await click('#ai-model-apply');
+  assert.equal(await $('#default-ai-model').inputValue(),'fixture-manual');
+  await $('#ai-base').fill('https://alternate.private-llm.test/v1');
+  await $('#ai-base').blur();
+  assert.equal(await $('#openai-api-key').inputValue(),'');
+  assert.ok(!await page.evaluate(()=>sessionStorage.dashboard_ai_tab_v1.includes('private-server-key')));
+  await click('[data-settings-target=settings-backup-section]');
+  const download=page.waitForEvent('download');
+  await click('#export-settings-btn');
+  const file=await fs.readFile(await (await download).path(),'utf8');
+  assert.doesNotMatch(file,/fixture-for-|private-server-key|private-llm\.test|ai_profiles_v1/);
+  assert.match(file,/Reply from anthropic/);
+  const second=await page.context().newPage();
+  await second.goto(origin);
+  await second.click('#settings-icon');
+  await second.click('[data-settings-target=settings-ai-section]');
+  await second.selectOption('#ai-provider','openai');
+  assert.equal(await second.locator('#openai-api-key').inputValue(),'');
+  await second.selectOption('#ai-provider','anthropic');
+  assert.equal(await second.locator('#openai-api-key').inputValue(),'fixture-for-anthropic');
+  await second.click('#ai-forget');
+  await second.close();
+  await click('[data-settings-target=settings-ai-section]');
+  await $('#ai-provider').selectOption('openrouter');
+  assert.equal(await $('#openai-api-key').inputValue(),'fixture-for-openrouter');
+  await $('#ai-provider').selectOption('anthropic');
+  assert.equal(await $('#openai-api-key').inputValue(),'');
+  assert.doesNotMatch(JSON.stringify(await saved('ai_profiles_v1')),/fixture-for-/);
+});
+
+test('weather follows current location on first visit and after moving, respects forget and never sends exact GPS',async t=>{
+  const locations=[];
+  const ui=await dashboard(t,1915,920,{},{
+    geolocation:{latitude:52.23648,longitude:-1.68741},
+    permissions:['geolocation'],
+    beforeOpen:page=>page.route('https://api.open-meteo.com/**',route=>{
+      const query=new URL(route.request().url()).searchParams;
+      const latitude=Number(query.get('latitude')),longitude=Number(query.get('longitude'));
+      locations.push([latitude,longitude]);
+      return route.fulfill({json:{latitude,longitude,current_weather:{
+        is_day:1,temperature:latitude>52?8:16,weathercode:3,windspeed:15
+      }}});
+    })
+  });
+  const {page,$,click,reload,external}=ui;
+  const widget=$('.one-button-weather-widget');
+  await $('.weather-temp').waitFor();
+  assert.equal(await widget.getAttribute('data-place'),'Current location');
+  assert.deepEqual(locations,[[52.24,-1.69]]);
+  assert.equal(await $('.weather-temp').innerText(),'8°C');
+  for (const [sel,min] of [['.weather-temp',26],['.weather-desc',13],['.one-button-time-value',80],['.one-button-time-date',17]]) {
+    assert.ok(await $(sel).evaluate(el=>parseFloat(getComputedStyle(el).fontSize))>=min,sel);
+  }
+  await reload();
+  await $('.one-button-weather-widget[aria-busy=false] .weather-temp').waitFor();
+  assert.equal(locations.length,1);
+  await page.context().setGeolocation({latitude:48.86558,longitude:2.33284});
+  await reload();
+  await page.waitForFunction(()=>document.querySelector('.weather-temp')?.textContent==='16°C');
+  assert.deepEqual(locations,[[52.24,-1.69],[48.87,2.33]]);
+  await click('.weather-temp');
+  await click('#change-location');
+  await click('.forget-weather');
+  await $('.weather-setup').waitFor();
+  await reload();
+  await $('.weather-setup').waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.dashboard_weather_mode),'off');
+  assert.equal(locations.length,2);
+  assert.deepEqual(external,[]);
+});
+
+test('declining location leaves a city picker and does not look up a place by IP',async t=>{
+  const {page,$,external,click}=await dashboard(t,390,800);
+  await page.getByText('Choose a city',{exact:false}).first().waitFor();
+  assert.ok(await $('.retry-forecast').isHidden());
+  await click('.weather-setup');
+  await $('dialog[open] .device-location').waitFor();
+  assert.equal(await $('dialog[open] input').inputValue(),'');
+  assert.deepEqual(external,[]);
+});
+
+test('wallpaper gallery keeps the page scope, indicates the active photo and confirms a shared change',async t=>{
+  const ui=await dashboard(t,1440,900,{dashboard_settings_global:{background:'./assets/dunes.webp'}});
+  const {page,click,$,key,saved,reload,external}=ui;
+  const gallery=async()=>{
+    await click('#settings-icon');
+    await click('[data-settings-target=settings-background-section]');
+  };
+  const active=()=>$('#background-options [aria-pressed=true]').getAttribute('data-bg');
+  await gallery();
+  assert.equal(await page.locator('#background-options .background-option:not(.shuffle-card)').count(),11);
+  await $('#page-scene').selectOption('aurora');
+  assert.equal(await active(),'./assets/aurora.webp');
+  await click('[data-bg="./assets/scene-ripples.webp"]');
+  assert.equal(await active(),'./assets/scene-ripples.webp');
+  assert.equal((await saved('workspace_v1')).views.home.scene,'scene-ripples');
+  assert.equal((await saved('settings_global')).background,'./assets/dunes.webp');
+  await key('Escape');
+  await reload();
+  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/scene-ripples\.webp/);
+  await gallery();
+  await click('.shuffle-card');
+  await click('dialog.confirm-action[open] .dialog-actions [data-dismiss]');
+  assert.equal(await active(),'./assets/scene-ripples.webp');
+  await click('[data-settings-target=settings-background-playlist-section]');
+  assert.ok(await $('#share-wallpaper').isVisible());
+  await click('#share-wallpaper');
+  assert.equal((await saved('workspace_v1')).views.home.scene,'');
+  assert.match(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),/dunes\.webp/);
+  assert.deepEqual(external,[]);
+});
+
+test('home server shortcuts use private addresses, local artwork and exact path matching',async t=>{
+  const {page,$,click,reload,resize,external}=await dashboard(t,360,740);
+  const browse=async()=>{
+    await click('.add-shortcut');
+    await click('#browse-apps');
+    await $('#site-category:enabled').waitFor();
+  };
+  await browse();
+  await $('#site-category').selectOption('Home server');
+  for (const name of ['Overseerr','Immich','PlexPoint','ZimaOS','Seerr','Tautulli','FileFlows','Home Assistant']) {
+    const button=$('#app-suggestions [aria-label="'+name+'"]');
+    await button.scrollIntoViewIfNeeded();
+    await button.locator('.local-art').waitFor();
+    assert.ok(await button.evaluate(button=>getComputedStyle(button).backgroundColor==='rgba(0, 0, 0, 0)' || button.matches(':hover,:focus-visible')));
+  }
+  await $('#filter-popular').fill('Image');
+  await click('#app-suggestions [aria-label="Immich"]');
+  assert.equal(await $('[name=address]').inputValue(),'');
+  assert.equal(await $('[name=label]').inputValue(),'Immich');
+  await $('[name=address]').fill('http://photos.test:2283');
+  await click('#shortcut-form .primary');
+  const art=$('.apps-item[aria-label="Immich"] [data-artwork="site-immich"]');
+  await art.waitFor();
+  await reload();
+  await art.waitFor();
+  await page.waitForFunction(()=>document.querySelector('.apps-item [data-artwork="site-immich"]')?.getBBox().width>0);
+  await resize(1440,900);
+  await browse();
+  await $('#filter-popular').fill('Flights');
+  await click('#app-suggestions [aria-label="Google Flights"]');
+  await $('[name=address]').fill('https://www.google.com/');
+  assert.equal(await $('[name=label]').inputValue(),'');
+  await click('#shortcut-form .primary');
+  await $('.apps-item[aria-label=Google] [data-artwork="site-google"]').waitFor();
+  assert.deepEqual(external,[]);
+});
+
+test('carousel arrows wrap, animate, accept swipes and remain clear of the grid and edit mode',async t=>{
+  const ui=await dashboard(t,1440,900);
+  const {page,$,key,click,resize}=ui;
+  assert.ok(await $('#page-next').isHidden());
+  await createPage(ui,'Work','launcher');
+  const title=()=>page.title();
+  assert.match(await title(),/^Work/);
+  const arrows=async()=>{
+    for (const selector of ['#page-previous','#page-next']) {
+      await $(selector).waitFor();
+      assert.ok(await $(selector).evaluate(el=>{
+        const {left,right,top,bottom}=el.getBoundingClientRect();
+        const middle=document.elementFromPoint((left+right)/2,(top+bottom)/2);
+        return middle?.closest('button')===el && [...document.querySelectorAll('#apps [data-id]:not(.other-page)')].every(item=>{
+          const b=item.getBoundingClientRect();
+          return left>=b.right || right<=b.left || top>=b.bottom || bottom<=b.top;
+        });
+      }),selector);
+    }
+  };
+  const settled=()=>page.waitForFunction(()=>!document.body.classList.contains('changing-page'));
+  await arrows();
+  await page.evaluate(()=>{
+    window.slides=[];
+    const original=Element.prototype.animate;
+    Element.prototype.animate=function(frames,...args) {
+      if (frames[0]?.translate) window.slides.push([frames[0].translate,frames[1].translate]);
+      return original.call(this,frames,...args);
+    };
+  });
+  await click('#page-next');
+  assert.equal(await title(),'Dashboard X');
+  assert.ok(await page.evaluate(()=>window.slides.some(([from])=>from==='100vw 0')));
+  // Reverse direction while an outgoing animation may still be playing.
+  await click('#page-previous');
+  await settled();
+  assert.match(await title(),/^Work/);
+  assert.equal(await page.locator('.page-leaving').count(),0);
+  assert.equal(await page.locator('#apps [data-id]:not(.other-page)[inert]').count(),0);
+  await key('Alt+PageUp');
+  await settled();
+  assert.equal(await title(),'Dashboard X');
+  await click('#single-button-edit-btn');
+  assert.ok(await $('#page-previous').isHidden());
+  await click('#single-button-edit-btn');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>{window.slides=[]});
+  await resize(320,740);
+  await arrows();
+  assert.ok((await $('#dock-actions').boundingBox()).width<=48);
+  await click('#dock-toggle');
+  for (const button of ['#settings-icon','#user-profile-pic','#single-button-edit-btn']) assert.ok(await $(button).isVisible());
+  await click('#settings-icon');
+  await $('#settings-panel.open').waitFor();
+  await key('Escape');
+  await $('#dock-toggle:focus').waitFor();
+  const swipe=async(target,from,to)=>$(target).evaluate((el,[from,to])=>{
+    const touch=x=>({clientX:x,clientY:200});
+    for (const type of ['touchstart','touchend']) el.dispatchEvent(Object.assign(new Event(type,{bubbles:true}),
+      {touches:[touch(from)],changedTouches:[touch(to)]}));
+  },[from,to]);
+  await swipe('#main-search',275,75);
+  assert.equal(await title(),'Dashboard X');
+  await swipe('#container',275,75);
+  assert.match(await title(),/^Work/);
+  await swipe('#container',75,275);
+  assert.equal(await title(),'Dashboard X');
+  assert.deepEqual(await page.evaluate(()=>window.slides),[]);
+});
+
+for (const touch of [false,true]) test('smallest shortcuts, search, clock and weather have separate centred controls '+(touch?'on touch':'with a mouse'),async t=>{
+  const ui=await dashboard(t,1440,900,{}, {hasTouch:touch});
+  const {page,$,click,resize,reload,key}=ui;
+  await page.evaluate(()=>{
+    const small=Object.fromEntries([...document.querySelectorAll('#apps [data-id]')].filter(el=>el.offsetWidth>0)
+      .map((el,i)=>[el.dataset.id,{x:0,y:i*5,w:.1,h:.1}]));
+    localStorage.dashboard_workspace_v1=JSON.stringify({version:1,pages:[{id:'home',name:'Home'}],assigned:{},
+      start:'home',views:{home:{mode:'grid',desktop:small,phone:small,tablet:small}},layouts:[]});
+  });
+  await reload();
+  await click('#single-button-edit-btn');
+  if (await $('#edit-tools').isVisible()) await click('#dock-toggle');
+  for (const width of [1440,320,820]) {
+    await resize(width,800);
+    const issues=await page.evaluate(()=>{
+      const failures=[];
+      for (const card of document.querySelectorAll('#apps [data-id]')) {
+        if (!card.offsetWidth) continue;
+        const type=card.dataset.widgetType;
+        const [w,h]=({app:[94,82],time:[194,86],weather:[145,60],search:[244,51]})[type]||[92,64];
+        const bounds=card.getBoundingClientRect();
+        if (bounds.width<w-1 || bounds.height<h-1) failures.push([type,'size',bounds.width,bounds.height]);
+        const buttons=[...card.querySelectorAll(':scope > :is(.card-more,.single-resize-handle,.single-settings-handle,.tile-grip)')].filter(b=>b.offsetWidth);
+        if(!buttons.some(b=>b.matches('.card-more'))||!buttons.some(b=>b.matches('.single-resize-handle'))) failures.push([type,'missing']);
+        const previous=[];
+        for (const btn of buttons) {
+          const r=btn.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+          if(r.width<24 || r.height<24 || r.left<bounds.left-1 || r.top<bounds.top-1 || r.right>bounds.right+1 || r.bottom>bounds.bottom+1) failures.push([type,btn.className,'outside']);
+          if (previous.some(b=>b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top)) failures.push([type,btn.className,'overlap']);
+          previous.push(r);
+          if (y>1 && y<innerHeight-72 && !btn.contains(document.elementFromPoint(x,y))) failures.push([type,btn.className,'covered']);
+          const glyph=btn.querySelector('i')?.getBoundingClientRect();
+          if (glyph && (Math.abs(x-glyph.x-glyph.width/2)>1.1 || Math.abs(y-glyph.y-glyph.height/2)>1.1)) failures.push([type,btn.className,'off centre']);
+        }
+      }
+      return failures;
+    });
+    assert.deepEqual(issues,[],width+'px '+JSON.stringify(issues));
+    await cardSettings($('.one-button-search-widget'),page);
+    await $('#widget-settings-modal.open').waitFor();
+    await key('Escape');
+  }
+});
+
+test('Drive can sign in alone and Calendar opt-in is independent, read-only and synchronised across tabs',async t=>{
+  const {page,$,click,reload}=await dashboard(t,1440,900,withCalendar);
+  const calendar='https://www.googleapis.com/auth/calendar.events.readonly';
+  const drive='https://www.googleapis.com/auth/drive.appdata';
+  const calls=[];
+  await page.context().route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
+    window.requests=[];
+    window.google={accounts:{oauth2:{initTokenClient:config=>({requestAccessToken(options){
+      window.requests.push({...options,initialScope:config.scope});
+      config.callback({access_token:'test-'+window.requests.length,expires_in:3600,scope:options.scope});
+    }})}}};
+  `}));
+  await page.context().route('https://www.googleapis.com/oauth2/v3/userinfo',route=>route.fulfill({json:{name:'Drive test',email:'drive@example.test'}}));
+  await page.context().route('https://www.googleapis.com/calendar/**',route=>{
+    calls.push(route.request().method());
+    return route.fulfill({json:{items:[]}});
+  });
+  await click('#user-profile-pic');
+  await $('#cloud-auth-btn').waitFor();
+  const toggle=$('#cloud-calendar-enabled');
+  assert.ok(!await toggle.isChecked());
+  await click('#cloud-auth-btn');
+  await $('#cloud-user-card:has-text("Drive test")').waitFor();
+  const first=await page.evaluate(()=>window.requests[0]);
+  assert.ok(first.scope.includes(drive) && !first.scope.includes('calendar') && !first.initialScope.includes('calendar'));
+  assert.equal(first.include_granted_scopes,false);
+  assert.ok(await $('#cloud-upload-btn').isVisible());
+  assert.ok(await $('#cloud-grant-btn').isHidden());
+  assert.equal(await $('[data-access=calendar]').textContent(),'Off');
+  const other=await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('body:not(.dashboard-layout-pending) #user-profile-pic[title="Drive test"]').waitFor();
+  await other.locator('#user-profile-pic').click();
+  await other.locator('#cloud-auth-btn').waitFor();
+  assert.deepEqual(calls,[]);
+  await toggle.check();
+  const grant=await page.evaluate(()=>window.requests[1]);
+  assert.ok(grant.scope.includes(calendar) && grant.scope.includes(drive));
+  assert.equal(grant.prompt,'consent');
+  await other.locator('[data-access=calendar]:text("Read only")').waitFor();
+  await other.waitForFunction(()=>document.querySelector('#cloud-calendar-enabled').checked);
+  await other.keyboard.press('Escape');
+  await other.locator('.classic-calendar-launcher').click();
+  await other.locator('.calendar-mode-toggle').first().waitFor();
+  await other.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('googleapis.com/calendar/')));
+  assert.ok(calls.length && calls.every(v=>v==='GET'));
+  await toggle.uncheck();
+  await other.keyboard.press('Escape');
+  await other.locator('#user-profile-pic').click();
+  await other.locator('[data-access=calendar]:text("Off")').waitFor();
+  assert.ok(await other.locator('#cloud-upload-btn').isVisible());
+  await other.close();
+  const count=calls.length;
+  await reload();
+  await click('#user-profile-pic');
+  await $('#cloud-auth-btn').waitFor();
+  assert.ok(!await toggle.isChecked());
+  assert.equal(calls.length,count);
+  assert.ok(await $('#cloud-upload-btn').isVisible());
+});
+
+test('a custom AI service changed in a different tab requires review and retires the old tab key',async t=>{
+  const {page,$,click}=await dashboard(t);
+  const requested=[];
+  await page.context().route('https://*.example.test/**',async route=>{
+    requested.push([route.request().url(),await route.request().headerValue('authorization')]);
+    await route.fulfill({json:{data:[{id:'new-service-model'}]}});
+  });
+  const settings='[data-settings-target=settings-ai-section]';
+  await click('#settings-icon');
+  await click(settings);
+  await $('#ai-provider').selectOption('custom');
+  await $('#ai-base').fill('https://first.example.test/v1');
+  await $('#ai-base').blur();
+  await $('#openai-api-key').fill('first-fixture');
+  await $('#openai-api-key').blur();
+  const other=await page.context().newPage();
+  await other.goto(origin);
+  await other.click('#settings-icon');
+  await other.click(settings);
+  const endpoint=other.locator('#ai-base');
+  await endpoint.waitFor();
+  assert.equal(await endpoint.inputValue(),'https://first.example.test/v1');
+  assert.equal(await other.locator('#openai-api-key').inputValue(),'');
+  // A path change on the same host can switch to another recipient.
+  await endpoint.fill('https://first.example.test/alternate/v1');
+  await endpoint.blur();
+  const review=$('#ai-confirm-server');
+  await review.waitFor();
+  assert.equal(await $('#ai-base').inputValue(),'https://first.example.test/alternate/v1');
+  assert.ok(await $('#openai-api-key').isDisabled());
+  assert.equal(await $('#openai-api-key').inputValue(),'');
+  assert.doesNotMatch(await page.evaluate(()=>sessionStorage.dashboard_ai_tab_v1),/first-fixture/);
+  await click('#refresh-ai-models');
+  assert.ok(await review.evaluate(el=>el===document.activeElement));
+  assert.deepEqual(requested,[]);
+  await review.click();
+  assert.ok(await $('#openai-api-key').isEnabled());
+  await $('#openai-api-key').fill('second-fixture');
+  await click('#refresh-ai-models');
+  await page.waitForFunction(()=>document.querySelector('#default-ai-model').value==='new-service-model');
+  assert.deepEqual(requested,[['https://first.example.test/alternate/v1/models','Bearer second-fixture']]);
+  await other.close();
+});
+
+test('opening Edit fits tools around a full grid and keeps compact shortcut labels above their handles',async t=>{
+  const state=previousPage();
+  const {page,$,click,resize}=await dashboard(t,1915,920,{
+    dashboard_apps_widgets:state.apps,dashboard_single_widget_settings:state.widgetSettings,
+    dashboard_single_button_layout:state.widgetLayout,dashboard_unified_migration_v9:1,
+    dashboard_pages_v1:{activePageId:'first',pages:[{id:'first',name:'Page 1',state}]}
+  });
+  for (const [width,height] of [[1915,920],[1600,900],[1440,900],[1366,768],[1280,720],[390,844],[320,640]]) {
+    await resize(width,height);
+    await click('#single-button-edit-btn');
+    await page.waitForFunction(()=>document.querySelector('body.one-button-edit .card-more')?.offsetWidth>0);
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+    const shape=await page.evaluate(()=>{
+      const tools=document.querySelector('#edit-tools');
+      const panel=tools.getBoundingClientRect();
+      const issues=[];
+      for (const item of document.querySelectorAll('#apps [data-id]')) {
+        const box=item.getBoundingClientRect();
+        if (!box.width) continue;
+        if (panel.width && panel.top<box.bottom && panel.bottom>box.top && panel.right>box.left && panel.left<box.right)
+          issues.push([item.dataset.id,'covered']);
+        if (item.matches('.apps-item.board-small')) {
+          const label=getComputedStyle(item,'::after');
+          if (label.content==='none'||!item.dataset.editLabel) issues.push([item.dataset.id,'no label']);
+          for (const button of item.querySelectorAll(':scope > :is(.tile-grip,.single-resize-handle,.card-more)')) {
+            if (button.offsetWidth && button.getBoundingClientRect().top+2<box.bottom-parseFloat(label.bottom)) issues.push([item.dataset.id,'control on label']);
+          }
+        }
+      }
+      if (tools.scrollWidth>tools.clientWidth+1) issues.push('horizontal overflow');
+      const pair=['grid-undo','grid-redo'].map(id=>document.getElementById(id).getBoundingClientRect().top);
+      if (pair[0]!==pair[1]) issues.push('split history');
+      return {hidden:tools.hidden,issues};
+    });
+    assert.deepEqual(shape.issues,[],width+'px '+JSON.stringify(shape));
+    if (width>=1366) assert.ok(!shape.hidden,width+'px should have room for the palette');
+    if (width===390) {
+      assert.ok(shape.hidden);
+      assert.equal(await $('#dock-toggle').getAttribute('aria-label'),'Show editing tools');
+      await click('#dock-toggle');
+      assert.ok(await $('#edit-shortcut').isVisible());
+      await click('#dock-toggle');
+    }
+    await click('#single-button-edit-btn');
+  }
+});
+
+test('a narrow clock replaces its long date with a single compact date in both viewing and editing',async t=>{
+  const {page,click,$}=await dashboard(t);
+  const date=$('#time-widget .one-button-time-date');
+  const style=await page.addStyleTag({content:'body #apps #time-widget {width:204px!important;height:108px!important}'});
+  const check=async()=>{
+    const state=await date.evaluate(el=>({
+      full:parseFloat(getComputedStyle(el).fontSize),
+      small:parseFloat(getComputedStyle(el,'::after').fontSize),
+      label:el.dataset.short,
+      compact:getComputedStyle(el,'::after').content,
+      clipped:el.scrollWidth>el.clientWidth+1
+    }));
+    assert.equal(state.full,0);
+    assert.ok(state.small>=12&&state.label&&state.compact!=='none'&&!state.clipped,JSON.stringify(state));
+  };
+  await check();
+  await click('#single-button-edit-btn');
+  await $('.card-more').waitFor();
+  await check();
+  await click('#single-button-edit-btn');
+  await style.evaluate(el=>el.remove());
+  assert.ok(await date.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>14 && getComputedStyle(el,'::after').content==='none'));
 });

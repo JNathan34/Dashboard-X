@@ -5357,7 +5357,7 @@ body.one-button-mode.one-button-edit .one-button-calculator-widget.is-resizing {
     animation-iteration-count: 1 !important;
     animation-delay: 0s !important;
     transition-delay: 0s !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 
   #settings-icon:hover {

@@ -1,13 +1,14 @@
 // Google may split an SSE record, a CRLF pair or a UTF-8 character between
 // reads. Only pass complete events to the renderer. Never save partial output.
-async function readEvents(body,signal,accept) {
+export async function readEvents(body,signal,accept,onDone) {
   const reader=body.getReader();
   const decoder=new TextDecoder();
   let pending='', finished=false, data=[];
   function dispatch() {
     const payload=data.join('\n').trim();
     data=[];
-    if (!payload || payload==='[DONE]') return;
+    if (payload==='[DONE]') return onDone?.();
+    if (!payload) return;
     let event;
     try { event=JSON.parse(payload); }
     catch { throw Error('The response was interrupted. Try sending your message again.'); }
@@ -38,7 +39,7 @@ async function readEvents(body,signal,accept) {
 export async function readGeminiReply(response,signal,onText) {
   let answer='', reason='';
   function accept(event) {
-    if (event?.error) throw Error(event.error.message || 'Gemini could not finish this answer.');
+    if (event?.error) throw Error('Gemini could not finish this answer. Check your model and try again.');
     if (event?.promptFeedback?.blockReason) throw Error('Gemini declined this request. Edit your message to try again.');
     const candidate=event?.candidates?.[0];
     if (!candidate) return;

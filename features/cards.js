@@ -159,12 +159,19 @@ export function setupCards(editor,tools) {
     for (const el of shelf.querySelectorAll('.tool-widget:not(.live-widget)')) el.syncTool?.();
   }
   function launch(type,opener) {
+    const workspace=editor.launcher.workspace;
     const choices=editor.getWidgetsByType(type);
-    const existing=choices.find(el=>editor.launcher.workspace.owns(el.dataset.id))||choices[0];
-    const id=existing?.dataset.id||editor.buildUtilityWidgetId(type);
+    const existing=choices.find(el=>workspace.owns(el.dataset.id)) || (type==='ai'?null:choices[0]);
+    const id=existing?.dataset.id || (type==='ai' && editor.savedAssistantId()) || editor.buildUtilityWidgetId(type);
     const tile=existing||editor.ensureUtilityWidget(type,id);
     if (!tile) return;
-    if (!editor.layoutById[id]) tile.dataset.launcherOverlay='true';
+    if (!editor.layoutById[id]) {
+      tile.dataset.launcherOverlay='true';
+      if (type==='ai' && !workspace.owns(id)) {
+        workspace.placeOnPage(id,workspace.page);
+        workspace.persist();
+      }
+    }
     toggleExpanded(tile,opener);
   }
   return {ensure,apply,destroy,sync,launch,server};

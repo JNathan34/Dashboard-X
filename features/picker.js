@@ -7,7 +7,7 @@ const baseGroups=[
     ['notes','Notes','uil-notes','Write and format notes','memo notebook'],
     ['todo','To-do list','uil-check-square','Track tasks and due dates','checklist reminders'],
     ['calendar','Calendar','uil-calendar-alt','See your events and tasks','agenda schedule Google'],
-    ['ai','AI chat','uil-robot','Ask Gemini a question','assistant conversation'],
+    ['ai','AI chat','uil-robot','Chat with your chosen provider','assistant conversation claude openai gemini ollama'],
     ['image','Photos','uil-image','Show an album or slideshow','image picture gallery photo'],
     ['text','Text','uil-align-center','Display a short message','label quote'],
   ]],
