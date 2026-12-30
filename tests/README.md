@@ -12,7 +12,7 @@ npx playwright install firefox
 npm run test:all
 ```
 
-The full run builds the distribution, verifies both ZIPs, executes the Node and Chrome suites, then checks normal and throttled startup in Chrome and new tabs in Firefox. Avoid rebuilding while the performance checks are in progress. The browser suite takes a snapshot of the files when it starts.
+The full run builds the distribution, verifies both ZIPs, executes the Node and Chrome suites, then checks normal and throttled startup in Chrome and both new tabs and full browser restarts in Firefox. Avoid rebuilding while the performance checks are in progress. The browser suite takes a snapshot of the files when it starts.
 
 | Command | What it checks |
 | --- | --- |
@@ -21,9 +21,12 @@ The full run builds the distribution, verifies both ZIPs, executes the Node and 
 | `npm run test:browser` | Real interactions in clean browser contexts, including recovery of an already resized legacy grid, page transitions, device location and shortcut artwork. Run `npm run build` first after editing source. |
 | `npm run test:performance` | Cold start, repeat visit, saved data, offline use, simulated release updates and recovery from a failed optional script |
 | `npm run test:performance:slow` | The same checks at four times CPU slowdown |
+| `npm run test:reopen` | Saves a note and tab preference to a temporary browser profile, closes the browser and shuts down the local site, then relaunches offline and checks all five default shortcuts |
 | `npm run test:startup` | Checks clickable shortcut positions in a new tab with 15 saved apps, on cached tabs and with the origin stopped |
 
 To verify migration from the previous project revision, run `npm run test:upgrade` after building. This optional test needs Git history that includes commit `7bdf249`. It reads that release directly from Git, creates a note and a task in its editor, and saves a real JSON download. It tests updates at both the root and a subdirectory, checks offline reopening, and imports the download in a clean browser context. The main test suite also runs from a source folder without Git history.
+
+The restart test uses a new on-disk profile and deletes it when the check finishes. It defaults to Firefox and also supports `DASH_BROWSER=chrome`, `msedge`, `chromium` or `webkit`.
 
 The new-tab benchmark defaults to Playwright Firefox, a 1920 × 920 viewport, five warm tabs and 90 ms of server response delay. Override `DASH_BROWSER`, `DASH_SAMPLES` or `DASH_LATENCY`. It measures the first frame where all 15 links can receive clicks at their centres, including time spent on navigation. It does not measure launching a browser process or fetching an external destination. The interaction suite also holds the application and stylesheet back to exercise the early links, including a click that spans startup. A separate case holds a host-injected script open, uses search and starts editing before releasing it, then verifies that the dashboard starts exactly once.
 
