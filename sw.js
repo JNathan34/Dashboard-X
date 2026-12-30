@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v59-809f93dec5d1';
+const APP_CACHE_VERSION = 'dashboard-x-v59-b104ca5d49fd';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
@@ -125,20 +125,71 @@ self.addEventListener('message', event => {
   }
 });
 
+// An edge can briefly serve the previous HTML or bundle alongside a new
+// worker. Validate only at install time. Warm starts remain cache-only.
+async function matchesRelease(path, response) {
+  if (!response.ok || new URL(response.url).origin!==self.location.origin) return false;
+  const type=response.headers.get('Content-Type')||'';
+  if (path==='./') {
+    const html=await response.clone().text();
+    return html.includes('<meta name="dashboard-version" content="'+APP_CACHE_VERSION+'">');
+  }
+  if (/\.js(?:\?|$)/.test(path) && !/(?:java|ecma)script/i.test(type)) return false;
+  if (/\.css(?:\?|$)/.test(path) && !/text\/css/i.test(type)) return false;
+  const digest=path.match(/\?v=\d+-([a-f0-9]{12})$/)?.[1];
+  if (!digest) return true;
+  const bytes=await response.clone().arrayBuffer();
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return Array.from(hash.slice(0,6),n=>n.toString(16).padStart(2,'0')).join('')===digest;
+}
+
+async function fetchReleaseFile(path) {
+  const url=new URL(path,self.location.href);
+  for (const delay of [0,450,1600,4000]) {
+    if (delay) {
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      url.searchParams.set('dx-retry',APP_CACHE_VERSION+'-'+delay);
+    }
+    try {
+      const response=await fetch(url,{cache:'reload'});
+      if (await matchesRelease(path,response)) return response;
+      response.body?.cancel().catch(()=>{});
+    } catch { /* Retry only the unavailable file. */ }
+  }
+  throw Error('Dashboard update is incomplete: '+path);
+}
+
+async function cacheRelease(artworkReady) {
+  // Use a single verified document for both names, including on hosts that
+  // redirect index.html to the directory. Never activate a partial update.
+  const paths=APP_SHELL.filter(path=>path!=='./index.html' && !artwork.includes(path));
+  const [files]=await Promise.all([
+    Promise.all(paths.map(async path=>[path,await fetchReleaseFile(path)])),
+    artworkReady
+  ]);
+  const home=files.find(([path])=>path==='./')[1];
+  files.push(['./index.html',home.clone()]);
+  const app=await caches.open(APP_CACHE);
+  try {
+    await Promise.all(files.map(([path,response])=>app.put(new URL(path,self.location.href),response)));
+  } catch (error) {
+    await caches.delete(APP_CACHE);
+    throw error;
+  }
+}
+
 self.addEventListener('install', event => {
   event.waitUntil((async()=>{
-    const app=await caches.open(APP_CACHE);
     const art=await caches.open(VISUAL_CACHE);
     const installed=new Set((await art.keys()).map(request=>request.url));
-    const request=(path,priority)=>new Request(new URL(path,self.location.href),{cache:'reload',priority});
     // Extra scenery is downloaded and retained only when viewed. The base
     // themes, icons and font are always available for an offline start.
     const required=artwork.filter(path=>!path.startsWith('./assets/scene-') &&
       !installed.has(new URL(path,self.location.href).href));
-    await Promise.all([
-      app.addAll(APP_SHELL.filter(path=>!artwork.includes(path)).map(path=>request(path,'auto'))),
-      art.addAll(required.map(path=>request(path,'low')))
-    ]);
+    const loadArt=art.addAll(required.map(path=>new Request(new URL(path,self.location.href),{
+      cache:'reload',priority:'low'
+    })));
+    await cacheRelease(loadArt);
     await self.skipWaiting();
   })());
 });

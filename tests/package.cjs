@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const {readFileSync}=require('node:fs');
+const {createHash}=require('node:crypto');
 const path=require('node:path');
 const http=require('node:http');
 const {unzipSync}=require('fflate');
@@ -103,8 +104,11 @@ test('ZIP installs in two folders and the previous tab can still open its tools 
   }
   upgrade[newName]=upgrade[oldName];
   delete upgrade[oldName];
+  const digest=createHash('sha256').update(upgrade['script.min.js']).digest('hex').slice(0,12);
   for (const file of ['sw.js','index.html']) {
-    upgrade[file]=Buffer.from(upgrade[file].toString().replace(/dashboard-x-v\d+-[a-f0-9]+/,'dashboard-x-v99-0123456789ab'));
+    upgrade[file]=Buffer.from(upgrade[file].toString()
+      .replace(/dashboard-x-v\d+-[a-f0-9]+/,'dashboard-x-v99-0123456789ab')
+      .replace(/script\.min\.js\?v=\d+-[a-f0-9]+/g,'script.min.js?v=99-'+digest));
   }
   sites[0]=serveSite(upgrade,installs[0]);
   await first.evaluate(async()=>await (await navigator.serviceWorker.ready).update());
@@ -229,4 +233,113 @@ test('a controlled HTTPS page caches its tools but never private server response
   await page.locator('#server-login:visible').waitFor();
   assert.equal(await page.locator('.live-widget:visible').count(),0);
   assert.equal(await privateCacheEntries(),0);
+});
+
+function deploymentBrowser() {
+  const engine=process.env.DASH_BROWSER||'chrome';
+  if (['firefox','webkit'].includes(engine)) return require('playwright')[engine].launch();
+  return chromium.launch(engine==='chromium'?{}:{channel:engine});
+}
+
+test('a rolling deployment cannot mix old HTML, stale entry files or a fallback page into a new offline cache',{timeout:40000},async t=>{
+  const files=readSite();
+  const version=String(files['sw.js']).match(/const APP_CACHE_VERSION = '([^']+)'/)[1];
+  const next='dashboard-x-v99-9adecade0123';
+  const later={...files};
+  for (const file of ['sw.js','index.html']) later[file]=Buffer.from(String(files[file]).replace(version,next));
+  const settings='/'+Object.keys(files).find(path=>path.startsWith('chunks/settings-'));
+  const previous=serveSite(files),current=serveSite(later);
+  const hits=new Map([['/',0],['/script.min.js',0],['/style.min.css',0],[settings,0]]);
+  let upgrading=false;
+  const server=http.createServer((req,res)=>{
+    if (!upgrading) return previous(req,res);
+    const path=new URL(req.url,'http://localhost').pathname;
+    if (hits.has(path)) {
+      hits.set(path,hits.get(path)+1);
+      if (hits.get(path)===1) {
+        if(path==='/') return previous(req,res);
+        if(path===settings) return res.writeHead(200,{'Content-Type':'text/html'}).end(files['index.html']);
+        const type=path.endsWith('.js')?'application/javascript':'text/css';
+        return res.writeHead(200,{'Content-Type':type}).end('/* stale */');
+      }
+    }
+    current(req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const origin='http://127.0.0.1:'+server.address().port+'/';
+  const browser=await deploymentBrowser();
+  t.after(()=>browser.close());
+  const context=await browser.newContext();
+  await context.route(/^https:/,r=>r.abort());
+  const page=await context.newPage();
+  page.setDefaultTimeout(13500);
+  await page.goto(origin);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  await page.locator('#main-search').fill('unfinished');
+  upgrading=true;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
+  await page.locator('#update-ready button').waitFor();
+  for (const [path,count] of hits) assert.ok(count>=2,'Bad file was not retried: '+path);
+  assert.equal(await page.locator('#main-search').inputValue(),'unfinished');
+  // Firefox's offline emulation can block navigation before the worker
+  // receives it. Stop the actual origin for the same check in every engine.
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  await page.locator('#update-ready button').click();
+  await page.waitForFunction(v=>document.querySelector('meta[name=dashboard-version]')?.content===v,next);
+  await page.locator('body:not(.dashboard-layout-pending) #settings-icon').click();
+  await page.locator('#settings-panel.open').waitFor();
+  assert.equal(await page.locator('#startup-error[open]').count(),0);
+});
+
+test('a deployment that never finishes leaves the last working release available offline',{timeout:40000},async t=>{
+  const files=readSite();
+  const current=serveSite(files);
+  const version=String(files['sw.js']).match(/const APP_CACHE_VERSION = '([^']+)'/)[1];
+  const broken='dashboard-x-v99-afafafafafaf';
+  const incomplete=serveSite({...files,'sw.js':Buffer.from(String(files['sw.js']).replace(version,broken))});
+  let publish=false,attempts=0;
+  const server=http.createServer((req,res)=>{
+    if(publish&&req.url.split('?')[0]==='/') attempts++;
+    (publish?incomplete:current)(req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();});
+  const origin='http://127.0.0.1:'+server.address().port+'/';
+  const browser=await deploymentBrowser();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.route(/^https:/,r=>r.abort());
+  page.setDefaultTimeout(14000);
+  await page.goto(origin);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  const notes=page.locator('.one-button-notes-editor').first();
+  await notes.fill('Keep this note');
+  await notes.blur();
+  await page.waitForFunction(()=>localStorage.dashboard_single_widget_settings?.includes('Keep this note'));
+  publish=true;
+  const state=await page.evaluate(async()=>{
+    const service=navigator.serviceWorker;
+    const current=service.controller;
+    const reg=await service.ready;
+    const outcome=new Promise(resolve=>reg.addEventListener('updatefound',()=>{
+      const candidate=reg.installing;
+      candidate.addEventListener('statechange',()=>{
+        if (['activated','redundant'].includes(candidate.state)) resolve(candidate.state);
+      });
+    },{once:true}));
+    await reg.update();
+    return {result:await outcome,unchanged:service.controller===current,caches:await caches.keys()};
+  });
+  assert.ok(attempts>1);
+  assert.equal(state.result,'redundant');
+  assert.ok(state.unchanged);
+  assert.ok(!state.caches.includes(broken+'-shell'));
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  const nav=await page.reload();
+  assert.ok(nav.fromServiceWorker());
+  assert.equal(await page.locator('meta[name="dashboard-version"]').getAttribute('content'),version);
+  assert.equal(await notes.innerText(),'Keep this note');
+  await page.locator('#settings-icon').click();
+  await page.locator('#settings-panel.open').waitFor();
 });
