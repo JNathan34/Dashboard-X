@@ -316,7 +316,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     renderTabs();
     const g=geometry=board.g;
     body.dataset.boardSize=g.slice;
-    body.style.setProperty('--corner-scale',g.scale);
+    body.style.setProperty('--control-scale',g.scale);
     body.style.setProperty('--pitch-x',g.dx*g.scale+'px');
     body.style.setProperty('--pitch-y',g.dy*g.scale+'px');
     body.style.setProperty('--board-edge',g.offsetY+g.edge*g.scale+'px');
@@ -325,7 +325,6 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     body.style.setProperty('--board-left',gutter+'px');
     body.style.setProperty('--board-gap',g.gap*g.scale+'px');
     body.style.setProperty('--board-height',innerHeight+'px');
-    body.style.setProperty('--board-middle',Math.round(g.middle)+'px');
     body.style.setProperty('--arrow-y',g.arrowY+'px');
     let changed=false;
     for (const {id,type} of list) {

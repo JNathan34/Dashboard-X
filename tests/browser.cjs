@@ -3937,7 +3937,9 @@ test('keyboard carousel navigation works with long page names on phones',async t
     for (const control of ['#page-new','#manage-pages','#page-next','#page-previous','#edit-shortcut','#grid-options']) {
       const fits=await $(control).evaluate(el=>{
         const box=el.getBoundingClientRect();
-        return box.width>=24 && document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)?.closest('button')===el;
+        const cx=box.left+box.width/2,cy=box.top+box.height/2;
+        if (!el.closest('#page-arrows') && box.width<24) return false;
+        return [-11.5,0,11.5].every(dx=>document.elementFromPoint(cx+dx,cy)?.closest('button')===el);
       });
       assert.ok(fits,w+' '+control);
     }

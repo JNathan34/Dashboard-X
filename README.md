@@ -20,7 +20,7 @@ A new dashboard starts with the clock, search and five shortcuts. The top-left p
 
 Choose **Edit** to show the tools at the bottom centre. Pick **Designs** to preview 14 starting points, including **Simple apps**, **Day planner**, **Movie night** and **Deep focus**. You can also copy the current page, start blank or reuse a saved layout. Press **Done** when you finish.
 
-Your cards, profile picture, settings gear and **Edit** button scale together when you resize, zoom or move the window between monitors. Cards keep their relative positions and sizes. The three corner buttons stay anchored to the edges, with extra room to tap them in small windows. A different screen shape leaves more wallpaper at the sides or above and below. The dashboard does not scroll or split into extra pages.
+Your cards, profile picture, page arrows, settings gear and **Edit** button scale together when you resize, zoom or move the window between monitors. Cards keep their relative positions and sizes. The arrows and corner buttons stay at the edges with extra room to tap them in small windows. A different screen shape leaves more wallpaper at the sides or above and below. The dashboard does not scroll or split into extra pages.
 
 The side arrows only appear when you have more than one page. To switch, use the arrows, swipe across the background or press **Alt Page Up** or **Alt Page Down**.
 

@@ -4,7 +4,7 @@ const modules=Promise.all([import('../features/board-layout.js'),import('../feat
   import('../features/designs.js'),import('../features/workspace-data.js'),import('../features/canvas.js')]);
 const shortcuts=[{type:'time',id:'clock'},{type:'weather',id:'weather'},{type:'search',id:'search'},
   ...Array.from({length:15},(_,i)=>({type:'app',id:'link-'+i}))];
-const sizes=[[1920,920],[3840,2160],[2560,1080],[1680,830],[1536,720],[1366,640],[1280,600],[1060,585],
+const sizes=[[1920,920],[3840,2160],[7680,4320],[2560,1080],[1680,830],[1536,720],[1366,640],[1280,600],[1060,585],
   [1059,800],[900,720],[800,580],[700,500],[620,540],[609,440],[600,900],[599,730],[480,720],[393,851],
   [375,680],[320,548],[300,600],[1024,408],[844,390],[667,375],[568,320],[480,320],[340,320],
   [768,320],[540,266],[460,218],[384,195],[320,240],[320,180],[273,184]];
@@ -30,8 +30,9 @@ function check(cards,board,{width,height,multiple,editing},[{pixels,hit},,,,{pro
     const point=gridPoint(x,y,g);
     assert.ok(Math.abs(point.x-box.x)<.001 && Math.abs(point.y-box.y)<.001,label+' cannot be edited');
     if (multiple) {
-      const margin=width<=800?29:43;
-      const half=height<=160?13:height<=360?18:width<=800?26:29;
+      // Include the 4% hover enlargement of both the arrow and its click padding.
+      const margin=Math.max(15,24.5*s)+Math.max(13,18.5*s)*1.04;
+      const half=Math.max(13,29*s)*1.04;
       const top=g.arrowY-half;
       assert.ok(top>=0 && top+2*half<=height,label+' arrow outside screen');
       if (y<top+half*2 && y+h>top) assert.ok(x>=margin && x+w<=width-margin,label+' under arrow');
@@ -178,6 +179,20 @@ test('a tall layout with intentional empty rows stays together and preserves the
     assert.deepEqual({...board.map},phone);
     assert.equal(board.g.slice,'phone');
     assert.ok(board.g.height>844);
+  }
+});
+
+test('hovering over either arrow clears the edge of a nearby card at 4× scale',async()=>{
+  const [,,,,{canvasGrid,fitCanvas,projectRect}]=await modules;
+  const g=canvasGrid();
+  // At 8K the hover animation extends the arrow by more than the 3px gutter.
+  const edge=[g.left,g.width-g.left-120].map(x=>({x,y:350,w:120,h:80}));
+  const frame=fitCanvas(g,edge,{},{width:7680,height:4320,multiple:true});
+  const s=frame.scale,margin=(6+18.5+18.5*1.04)*s;
+  const top=frame.arrowY-29*1.04*s;
+  for (const card of edge) {
+    const {x,y,w,h}=projectRect(card,frame);
+    assert.ok(y+h<=top || (x>=margin && x+w<=7680-margin));
   }
 });
 

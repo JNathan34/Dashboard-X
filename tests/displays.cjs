@@ -46,7 +46,7 @@ async function inspect(p,label='') {
     const rect=e=>{
       const {x,y,width:w,height:h}=e.getBoundingClientRect();
       const id=e.dataset.id||e.id||e.className;
-      if (e.matches('#dock-actions button,#user-profile-pic')) {
+      if (e.matches('#dock-actions button,#user-profile-pic,#page-arrows button')) {
         const dx=Math.max(0,(26-w)/2),dy=Math.max(0,(26-h)/2);
         return {x:x-dx,y:y-dy,w:w+2*dx,h:h+2*dy,id};
       }
@@ -253,6 +253,63 @@ test('the scaled profile clears the Simple apps filter and groups on saved phone
       assert.equal(await state(p),saved);
     }
   }
+});
+
+test('both carousel buttons and chevrons follow the grid scale with a usable click area',async t=>{
+  const p=await context(t,1.25);
+  assert.equal(await p.locator('#page-next').isVisible(),false);
+  await addPage(p,'copy');
+  // Copy keeps the editor open so the new page can be customised.
+  if (await p.locator('#edit-tools').isVisible()) await edit(p);
+  await settled(p);
+  const saved=await state(p);
+  const measure=()=>p.evaluate(()=>{
+    const card=document.querySelector('a.apps-item:not(.other-page)').getBoundingClientRect();
+    const arrows=['page-previous','page-next'].map(id=>{
+      const button=document.getElementById(id);
+      const {x,y,width,height}=button.getBoundingClientRect();
+      const icon=button.querySelector('i').getBoundingClientRect();
+      const cx=x+width/2,cy=y+height/2;
+      const reachable=[-11.5,0,11.5].every(dx=>[-11.5,0,11.5].every(dy=>
+        document.elementFromPoint(cx+dx,cy+dy)?.closest('button')===button));
+      return {width,height,cx,cy,iconWidth:icon.width,iconHeight:icon.height,reachable};
+    });
+    return {cardWidth:card.width,arrows};
+  });
+  const start=await measure();
+  assert.deepEqual(start.arrows.map(a=>[a.width,a.height]),[[37,58],[37,58]]);
+  for (const editing of [false,true]) {
+    if (editing) await edit(p);
+    await p.mouse.move(1,1);
+    for (const size of [[1366,660],[960,460],[801,600],[800,600],[390,844],[320,180],[2560,1440],desktop]) {
+      await resize(p,size);
+      await inspect(p,'carousel');
+      const {cardWidth,arrows}=await measure(),ratio=cardWidth/start.cardWidth;
+      assert.ok(Math.abs(arrows[0].cx+arrows[1].cx-size[0])<.2);
+      assert.ok(Math.abs(arrows[0].cy-arrows[1].cy)<.2);
+      for (const [i,button] of arrows.entries()) {
+        assert.ok(button.reachable,'arrow '+i+' hit area at '+size);
+        for (const key of ['width','height','iconWidth','iconHeight']) {
+          const delta=button[key]-start.arrows[i][key]*ratio;
+          assert.ok(Math.abs(delta)<.25,'arrow '+i+' '+key+' off by '+delta+'px at '+size);
+        }
+      }
+      if (!editing && size[0]===960) assert.ok(Math.abs(arrows[0].height-29)<.1);
+      assert.equal(await state(p),saved);
+    }
+    if (editing) await edit(p);
+  }
+  assert.deepEqual(await measure(),start);
+  await resize(p,[390,844]);
+  const page=await p.title();
+  for (const [i,dx] of [[0,10],[1,-10]]) {
+    const {cx,cy,width}=(await measure()).arrows[i];
+    assert.ok(width/2<Math.abs(dx));
+    await p.mouse.click(cx+dx,cy);
+    await settled(p);
+    assert.equal(await p.title(),i?page:'Dashboard X');
+  }
+  assert.equal(await state(p),saved);
 });
 
 test('high zoom keeps the arrows clear of the profile, settings and wrapped toolbar',async t=>{

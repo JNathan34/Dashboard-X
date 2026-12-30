@@ -8,7 +8,7 @@
   --glass-shadow:inset 0 1px #ffffff0d,0 18px 62px #03081145;
   --soft-text:#e0e5ef;
   --soft-hover:rgb(255 255 255 / .13);
-  --corner-scale:1;
+  --control-scale:1;
   --corner-bottom:max(18px,env(safe-area-inset-bottom));
 }
 @supports not (backdrop-filter:blur(2px)) {
@@ -23,20 +23,19 @@ body.one-button-mode.board-layout :is(#container,#apps) {
 }
 body.one-button-mode.board-layout #container {overflow:clip}
 body.one-button-mode.board-layout #info-section {display:none!important}
-/* Keep these controls anchored to the viewport. Scaling their common
-   parent would also shrink the edit toolbar and move the page arrows. */
+/* Scale each floating control in place. Keep the edit toolbar at screen size. */
 body.one-button-mode.board-layout .launcher-header {
   position:fixed;inset:0;padding:0;z-index:180;pointer-events:none;
-  --corner-target:calc(26px / var(--corner-scale));
-  --dock-inset:max(18px * var(--corner-scale),15px - 22.5px * var(--corner-scale));
+  --control-target:calc(26px / var(--control-scale));
+  --dock-inset:max(18px * var(--control-scale),15px - 22.5px * var(--control-scale));
 }
 body.one-button-mode.board-layout:not(.board-dragging) .launcher-header > * {pointer-events:auto}
 body.one-button-mode.board-layout .launcher-header #dock-actions {
   position:fixed;right:max(var(--dock-inset),env(safe-area-inset-right));
   bottom:max(var(--dock-inset),env(safe-area-inset-bottom));
   display:flex;flex-direction:column;align-items:center;
-  gap:max(9px,27px / var(--corner-scale) - 45px);
-  scale:var(--corner-scale);transform-origin:bottom right;
+  gap:max(9px,27px / var(--control-scale) - 45px);
+  scale:var(--control-scale);transform-origin:bottom right;
 }
 body.one-button-mode.board-layout .launcher-header #dock-actions button {
   position:relative;inset:auto;
@@ -48,19 +47,19 @@ body.one-button-mode .launcher-header #page-arrows button {
   border-radius:100px;box-shadow:0 3px 16px #05102a1f;height:45px;width:45px;font-size:22px;overflow:hidden;
 }
 body.one-button-mode.board-layout .launcher-header button#user-profile-pic {
-  --min-inset:calc(15px - 26.5px * var(--corner-scale));
-  position:fixed;top:max(26px * var(--corner-scale),var(--min-inset),env(safe-area-inset-top));
-  left:max(28px * var(--corner-scale),var(--min-inset),env(safe-area-inset-left));
-  scale:var(--corner-scale);transform-origin:top left;
+  --min-inset:calc(15px - 26.5px * var(--control-scale));
+  position:fixed;top:max(26px * var(--control-scale),var(--min-inset),env(safe-area-inset-top));
+  left:max(28px * var(--control-scale),var(--min-inset),env(safe-area-inset-left));
+  scale:var(--control-scale);transform-origin:top left;
   width:53px;height:53px;font-size:24px;isolation:isolate;
 }
 body.one-button-mode.board-layout .launcher-header #user-profile-pic img {width:100%;height:100%;min-width:0;border-radius:50%;object-fit:cover}
 /* At very small scales keep a distinct click target around each button
    without enlarging the visible glass, avatar, label or icon. */
-body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic) {overflow:visible}
-body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic)::after {
+body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic,#page-arrows button) {overflow:visible}
+body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic,#page-arrows button)::after {
   content:"";position:absolute;top:50%;left:50%;translate:-50% -50%;
-  width:var(--corner-target);height:var(--corner-target);
+  width:var(--control-target);height:var(--control-target);
 }
 body.one-button-mode.board-layout .launcher-header #dock-actions #single-button-edit-btn {
   width:auto;padding:0 18px;gap:9px;font-size:.96rem;letter-spacing:-.01em
@@ -96,17 +95,21 @@ body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button
 body.one-button-mode.one-button-edit .launcher-header #edit-tools #selection-options {background:#cedfff26;box-shadow:inset 0 0 0 1px #fff5}
 .launcher-header #page-arrows {display:contents}
 body.one-button-mode .launcher-header #page-arrows button {
-  position:fixed;top:calc(50% - 29px);width:37px;height:58px;font-size:23px;color:white;
+  /* Keep the centre at least 15px inside the viewport so the enlarged
+     click area stays on screen, even when the chevron is very small. */
+  --arrow-center:max(15px,24.5px * var(--control-scale));
+  position:fixed;top:var(--arrow-y,50%);width:37px;height:58px;font-size:23px;color:white;
+  scale:var(--control-scale);
   z-index:160;transition:transform .18s,background-color .18s;
 }
 body.one-button-mode .launcher-header #page-arrows button:is(:hover,:focus-visible) {background:#f9fbff;color:#121621;transform:scale(1.04)}
-#page-previous {left:6px}
-#page-next {right:6px}
+#page-previous {left:var(--arrow-center);translate:-50% -50%}
+#page-next {right:var(--arrow-center);translate:50% -50%}
 #page-announcement {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 body.changing-page #apps .page-leaving {pointer-events:none!important}
 body.board-layout.board-dragging .launcher-header {opacity:0}
 body.board-layout.simple-page {
-  --profile-end:calc(90px * var(--corner-scale));
+  --profile-end:calc(90px * var(--control-scale));
   --shelf-left:var(--board-left);
 }
 /* A saved portrait grid can have a much larger scale than the default
@@ -138,9 +141,6 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
 }
 @media(max-width:800px) {
   :root {--corner-bottom:max(12px,env(safe-area-inset-bottom))}
-  body.one-button-mode .launcher-header #page-arrows button {top:calc(var(--arrow-y,50%) - 26px);width:28px;height:52px;font-size:18px}
-  #page-previous {left:1px}
-  #page-next {right:1px}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button span,
   body.one-button-mode.one-button-edit .launcher-header #edit-tools .dock-divider {display:none}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:40px;padding-inline:9px;font-size:.86rem}
@@ -159,8 +159,6 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
    the controls beside the board and centre arrows above a wrapped toolbar. */
 @media(max-height:360px) {
   :root {--corner-bottom:max(7px,env(safe-area-inset-bottom))}
-  body.one-button-mode .launcher-header #page-arrows button {height:36px;top:min(calc(50% - 18px),calc(100dvh - 129px))}
-  body.one-button-mode.one-button-edit .launcher-header #page-arrows button {top:calc(var(--board-middle) - 18px)}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools {max-width:calc(100vw - 12px);gap:2px;padding:4px;border-radius:20px}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:32px;min-width:32px;padding:0 6px;gap:4px;font-size:.82rem}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:32px}
@@ -174,13 +172,8 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
   body.board-layout.simple-page.one-button-edit .apps-heading,
   body.board-layout.simple-page.one-button-edit #app-groups:not([hidden]) {display:none}
 }
-@media(max-height:200px) {
-  body.one-button-mode .launcher-header #page-arrows button {top:min(calc(50% - 18px),calc(100dvh - 113px))}
-}
 @media(max-height:160px) {
   :root {--corner-bottom:4px}
-  body.one-button-mode .launcher-header #page-arrows button {height:26px;top:min(calc(50% - 13px),calc(100dvh - 90px))}
-  body.one-button-mode.one-button-edit .launcher-header #page-arrows button {top:calc(var(--board-middle) - 13px)}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools {padding:2px}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:26px;min-width:26px;padding-inline:4px}
   body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:26px}

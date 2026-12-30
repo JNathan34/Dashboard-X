@@ -39,32 +39,32 @@ export function gridPoint(x,y,g) {
   return {x:((x-g.offsetX)/g.scale-g.left)/g.dx,y:((y-g.offsetY)/g.scale-g.edge)/g.dy};
 }
 
-// The three corner buttons use the card scale. Leave room for their
-// invisible hit areas too. The editor and arrows stay at screen size.
+// The corner buttons and page arrows use the card scale. Their click
+// areas have a minimum size, and the open editor stays at screen size.
 export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,banner=0,editingHeight=0,gutter=0}) {
   const w=Math.max(1,width-clamp(gutter,0,32)), h=Math.max(1,height);
   const narrow=w<620,short=h<=360;
-  const side=multiple?(w<=800?32:48):0;
   const shelf=view.simple?short?(editing?0:50+(groups?42:0)):(narrow?114:106)+(groups?48:0):0;
   const top=Math.min(h-1,banner+shelf);
   const tools=editing?(editingHeight || (narrow?96:62))+(short?13:24):0;
   const bottom=Math.max(top+1,h-tools);
   let {scale}=frame(g,w,h);
-  // Bound the corners at the largest possible scale. Any reduction below
+  // Bound the controls at the largest possible scale. Any reduction below
   // this also shrinks the buttons and never pushes an individual card.
   const profile=Math.max(39,86*scale);
   const dockWidth=Math.max(47,126*scale);
   const dockHeight=Math.max(62,125*scale);
   const half=g.width/2;
-  const middle=(top+bottom)/2;
-  const arrowHalf=h<=160?13:h<=360?18:w<=800?26:29;
-  // A tall window has spare wallpaper below the wide grid. Keep the side
-  // arrows there on every page to avoid losing precious horizontal space.
+  // A 37 × 58 arrow sits 6px from the edge at full size. Include its
+  // hover effect and the 26px minimum hit area when reserving space.
+  const side=multiple?Math.max(32,48*scale):0;
+  const arrowHalf=Math.max(13,29*scale)*1.04;
+  // On tall screens keep arrows in the spare space below the wide grid.
+  // In short windows respect the actual height of the wrapped toolbar.
   const tall=w<=800 && h>w;
-  // At high zoom the edit bar may wrap onto three or more rows.
-  const arrowLimit=Math.min(h-dockHeight-8,bottom)-arrowHalf;
-  const arrowY=short?(editing?middle:Math.min(h/2,h-(h<=160?77:h<=200?95:111))):
-    tall?Math.min(h/2+w*.39,arrowLimit):h/2;
+  const desiredY=short && editing?(top+bottom)/2:tall?h/2+w*.39:h/2;
+  const limit=(editing?bottom:h-dockHeight-4)-arrowHalf;
+  const arrowY=Math.max(arrowHalf,Math.min(desiredY,limit));
   const end=Math.max(g.edge+1,g.height-84);
   scale=Math.min(scale,(bottom-top)/(end-g.edge));
   const vertical=s=>clamp((h-g.height*s)/2,top-g.edge*s,bottom-end*s);
@@ -90,6 +90,6 @@ export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,ban
       if (scale===before) break;
     }
   }
-  return {scale,offsetX:w/2-half*scale,offsetY:vertical(scale),middle,arrowY,
+  return {scale,offsetX:w/2-half*scale,offsetY:vertical(scale),arrowY,
     windowWidth:width,windowHeight:height};
 }
