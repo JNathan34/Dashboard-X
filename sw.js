@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v59-b104ca5d49fd';
+const APP_CACHE_VERSION = 'dashboard-x-v59-c7a3479e9416';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
@@ -159,22 +159,26 @@ async function fetchReleaseFile(path) {
   throw Error('Dashboard update is incomplete: '+path);
 }
 
-async function cacheRelease(artworkReady) {
-  // Use a single verified document for both names, including on hosts that
-  // redirect index.html to the directory. Never activate a partial update.
-  const paths=APP_SHELL.filter(path=>path!=='./index.html' && !artwork.includes(path));
-  const [files]=await Promise.all([
-    Promise.all(paths.map(async path=>[path,await fetchReleaseFile(path)])),
-    artworkReady
-  ]);
-  const home=files.find(([path])=>path==='./')[1];
-  files.push(['./index.html',home.clone()]);
+async function cacheRelease(art, required) {
   const app=await caches.open(APP_CACHE);
-  try {
-    await Promise.all(files.map(([path,response])=>app.put(new URL(path,self.location.href),response)));
-  } catch (error) {
+  const paths=APP_SHELL.filter(path=>path!=='./index.html' && !artwork.includes(path));
+  // Consume each response as soon as it arrives. Holding every stream open
+  // until the last one arrives can exhaust the browser's HTTP/1 connections.
+  const writes=paths.map(async path=>{
+    const response=await fetchReleaseFile(path);
+    if (path==='./') {
+      // Some hosts redirect index.html. Both names use the same document.
+      await Promise.all([app.put('./index.html',response.clone()),app.put(path,response)]);
+    } else await app.put(path,response);
+  });
+  const loadArt=art.addAll(required.map(path=>new Request(new URL(path,self.location.href),{
+    cache:'reload',priority:'low'
+  })));
+  const results=await Promise.allSettled([...writes,loadArt]);
+  const failure=results.find(result=>result.status==='rejected');
+  if (failure) {
     await caches.delete(APP_CACHE);
-    throw error;
+    throw failure.reason;
   }
 }
 
@@ -186,10 +190,7 @@ self.addEventListener('install', event => {
     // themes, icons and font are always available for an offline start.
     const required=artwork.filter(path=>!path.startsWith('./assets/scene-') &&
       !installed.has(new URL(path,self.location.href).href));
-    const loadArt=art.addAll(required.map(path=>new Request(new URL(path,self.location.href),{
-      cache:'reload',priority:'low'
-    })));
-    await cacheRelease(loadArt);
+    await cacheRelease(art,required);
     await self.skipWaiting();
   })());
 });

@@ -70,10 +70,8 @@ const mime = { '.webmanifest':'application/manifest+json', '.txt':'text/plain', 
     };
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await measure('cold');
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.ready;
-      if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
-    });
+    // A stalled first install must fail the run instead of hanging CI.
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, {timeout:20000});
     await page.waitForTimeout(1200);
     assert.equal(navigations, 1, 'First installation must not reload the dashboard');
     requests = [];
