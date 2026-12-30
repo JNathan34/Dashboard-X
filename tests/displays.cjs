@@ -45,7 +45,12 @@ async function inspect(p,label='') {
   const board=await p.evaluate(()=>{
     const rect=e=>{
       const {x,y,width:w,height:h}=e.getBoundingClientRect();
-      return {x,y,w,h,id:e.dataset.id||e.id||e.className};
+      const id=e.dataset.id||e.id||e.className;
+      if (e.matches('#dock-actions button,#user-profile-pic')) {
+        const dx=Math.max(0,(26-w)/2),dy=Math.max(0,(26-h)/2);
+        return {x:x-dx,y:y-dy,w:w+2*dx,h:h+2*dy,id};
+      }
+      return {x,y,w,h,id};
     };
     const visible=s=>[...document.querySelectorAll(s)].filter(el=>el.offsetWidth && el.offsetHeight);
     const hit=(a,b)=>a.x+.8<b.x+b.w&&b.x+.8<a.x+a.w&&a.y+.8<b.y+b.h&&b.y+.8<a.y+a.h;
@@ -121,6 +126,135 @@ async function swap(p){
   await p.mouse.move(1,1);
   await settled(p);
 }
+// Measure the visible controls independently of the invisible click padding.
+// Use a real card as the scale reference so a change in canvas fit is covered.
+async function corners(p) {
+  return p.evaluate(()=>{
+    const rect=el=>{
+      const {width:w,height:h,x,y}=el.getBoundingClientRect();
+      return {w,h,cx:x+w/2,cy:y+h/2};
+    };
+    const buttons=['user-profile-pic','settings-icon','single-button-edit-btn'].map(id=>{
+      const el=document.getElementById(id),box=rect(el);
+      const reachable=[[0,0],[0,-11],[0,11],[-11,0],[11,0]].every(([dx,dy])=>
+        document.elementFromPoint(box.cx+dx,box.cy+dy)?.closest('button')===el);
+      return {id,...box,reachable};
+    });
+    const artwork=['#user-profile-pic :is(img,i)','#settings-icon i'].map(s=>rect(document.querySelector(s)));
+    return {buttons,artwork,card:rect(document.querySelector('#apps a.apps-item:not(.other-page)'))};
+  });
+}
+test('profile photo, Settings and Edit scale with the cards in both corner styles',async t=>{
+  const p=await context(t,1.25);
+  await p.mouse.move(1,1);
+  for (const compact of [false,true]) {
+    if (compact) {
+      await click(p,'#settings-icon');
+      await click(p,'[data-settings-target=settings-interface-section]');
+      await p.locator('#compact-dock').check();
+      await p.keyboard.press('Escape');
+      await p.locator('#settings-panel').waitFor({state:'hidden'});
+      // Use the account loader with a local, non-square image.
+      await p.route('https://www.googleapis.com/oauth2/v3/userinfo',r=>r.fulfill({
+        json:{name:'Test account',email:'profile@example.test',picture:'./assets/alpine.webp'}
+      }));
+      await p.evaluate(()=>{
+        localStorage.google_access_token='profile-fixture';
+        localStorage.google_token_expiry=String(Date.now()+3600000);
+      });
+      await p.reload();
+      await p.locator('body:not(.dashboard-layout-pending) #user-profile-pic img').waitFor();
+      await p.evaluate(()=>document.fonts.ready);
+      await settled(p);
+      assert.equal(await p.locator('#user-profile-pic img').evaluate(i=>getComputedStyle(i).borderRadius),'50%');
+    }
+    const reference=await corners(p),saved=await state(p);
+    assert.deepEqual(reference.buttons.map(b=>Math.round(b.h)),[53,45,45]);
+    assert.equal(reference.buttons[2].w<46,compact);
+    assert.equal(reference.artwork.length,2);
+    if (compact) {
+      const photo=reference.artwork[0];
+      assert.ok(photo.w>=50 && photo.w<=53 && Math.abs(photo.w-photo.h)<.1,JSON.stringify(photo));
+    }
+    for (const size of [[960,460],[1366,640],[844,390],[390,844],[320,180],[2560,1440],desktop]) {
+      await resize(p,size);
+      await inspect(p,'corners');
+      const current=await corners(p),scale=current.card.w/reference.card.w;
+      for (const group of ['buttons','artwork']) {
+        assert.equal(current[group].length,reference[group].length);
+        current[group].forEach((box,i)=>{
+          for (const dim of ['w','h']) {
+            const delta=box[dim]-reference[group][i][dim]*scale;
+            assert.ok(Math.abs(delta)<.25,group+' '+i+' '+dim+' off by '+delta+' at '+size);
+          }
+        });
+      }
+      const [avatar,gear,pencil]=current.buttons;
+      assert.ok(Math.abs(gear.cx-pencil.cx)<.2 && gear.cy<pencil.cy);
+      for (const button of current.buttons) assert.ok(button.reachable,button.id+' hit area at '+size);
+      if (scale>=.5) {
+        assert.ok(Math.abs(avatar.cx-54.5*scale)<.2 && Math.abs(avatar.cy-52.5*scale)<.2);
+        assert.ok(Math.abs(size[0]-pencil.cx-pencil.w/2-18*scale)<.2);
+        assert.ok(Math.abs(size[1]-pencil.cy-40.5*scale)<.2);
+      }
+      if (size[0]===960) {
+        assert.ok(Math.abs(avatar.h-26.5)<.1);
+        assert.ok(Math.abs(pencil.h-22.5)<.1);
+      }
+      assert.equal(await state(p),saved);
+    }
+    assert.deepEqual(await corners(p),reference);
+  }
+});
+
+test('a click just outside each tiny corner icon opens its own full-size controls',async t=>{
+  const p=await context(t);
+  await resize(p,[390,844]);
+  const [avatar,gear,pencil]=(await corners(p)).buttons;
+  const press=button=>p.mouse.click(button.cx+10,button.cy);
+  for (const button of [avatar,gear]) {
+    await press(button);
+    await p.locator('#settings-panel').waitFor();
+    if (button===avatar) await p.locator('#cloud-auth-btn').waitFor();
+    assert.ok((await p.locator('#settings-panel').boundingBox()).width>300);
+    await p.keyboard.press('Escape');
+    await p.locator('#settings-panel').waitFor({state:'hidden'});
+  }
+  await press(pencil);
+  await p.locator('#edit-tools').waitFor();
+  assert.ok((await p.locator('#edit-tools #single-button-edit-btn').boundingBox()).height>=32);
+  await edit(p);
+  await p.locator('#dock-actions').waitFor();
+  assert.deepEqual((await corners(p)).buttons,[avatar,gear,pencil]);
+});
+
+test('the scaled profile clears the Simple apps filter and groups on saved phone and tablet grids',async t=>{
+  const p=await context(t);
+  await addPage(p,'simple');
+  for (const arrangement of ['phone','tablet']) {
+    await p.evaluate(key=>{
+      const space=JSON.parse(localStorage.dashboard_workspace_v1);
+      const page=space.pages.at(-1).id,view=space.views[page];
+      const apps=JSON.parse(localStorage.dashboard_apps_widgets);
+      const app=apps.find(a=>space.assigned[a.id]===page);
+      app.group='Favourites';
+      view[key]={[app.id]:{x:0,y:0,w:5,h:6}};
+      view.arrangement=key;
+      localStorage.dashboard_apps_widgets=JSON.stringify(apps);
+      localStorage.dashboard_workspace_v1=JSON.stringify(space);
+    },arrangement);
+    await p.reload();
+    await p.locator('body:not(.dashboard-layout-pending) #app-groups').waitFor();
+    const saved=await state(p);
+    for (const size of [[390,844],[598,1290],[800,1400],[1160,1030],[1280,1800],desktop]) {
+      await resize(p,size);
+      assert.equal(await p.locator('body').getAttribute('data-board-size'),arrangement);
+      await inspect(p,arrangement+' Simple apps');
+      assert.equal(await state(p),saved);
+    }
+  }
+});
+
 test('high zoom keeps the arrows clear of the profile, settings and wrapped toolbar',async t=>{
   const p=await context(t,2);
   for (const preset of ['home','simple','plan']) {

@@ -39,9 +39,8 @@ export function gridPoint(x,y,g) {
   return {x:((x-g.offsetX)/g.scale-g.left)/g.dx,y:((y-g.offsetY)/g.scale-g.edge)/g.dy};
 }
 
-// The editor, account button and page arrows are screen controls. If a
-// corner card would land underneath one, fit the entire canvas a little
-// further in. Moving or shrinking just that card would distort the layout.
+// The three corner buttons use the card scale. Leave room for their
+// invisible hit areas too. The editor and arrows stay at screen size.
 export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,banner=0,editingHeight=0,gutter=0}) {
   const w=Math.max(1,width-clamp(gutter,0,32)), h=Math.max(1,height);
   const narrow=w<620,short=h<=360;
@@ -50,10 +49,12 @@ export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,ban
   const top=Math.min(h-1,banner+shelf);
   const tools=editing?(editingHeight || (narrow?96:62))+(short?13:24):0;
   const bottom=Math.max(top+1,h-tools);
-  const profile=h<=440?54:narrow?62:86;
-  const dockWidth=h<=360?50:h<=440?64:narrow?105:126;
-  const dockHeight=h<=160?64:h<=200?78:h<=360?94:h<=440?101:narrow?106:125;
   let {scale}=frame(g,w,h);
+  // Bound the corners at the largest possible scale. Any reduction below
+  // this also shrinks the buttons and never pushes an individual card.
+  const profile=Math.max(39,86*scale);
+  const dockWidth=Math.max(47,126*scale);
+  const dockHeight=Math.max(62,125*scale);
   const half=g.width/2;
   const middle=(top+bottom)/2;
   const arrowHalf=h<=160?13:h<=360?18:w<=800?26:29;

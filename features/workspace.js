@@ -316,6 +316,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     renderTabs();
     const g=geometry=board.g;
     body.dataset.boardSize=g.slice;
+    body.style.setProperty('--corner-scale',g.scale);
     body.style.setProperty('--pitch-x',g.dx*g.scale+'px');
     body.style.setProperty('--pitch-y',g.dy*g.scale+'px');
     body.style.setProperty('--board-edge',g.offsetY+g.edge*g.scale+'px');

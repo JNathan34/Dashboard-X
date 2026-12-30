@@ -12,8 +12,12 @@ const sizes=[[1920,920],[3840,2160],[2560,1080],[1680,830],[1536,720],[1366,640]
 function check(cards,board,{width,height,multiple,editing},[{pixels,hit},,,,{projectRect,gridPoint}]) {
   const {g,map}=board;
   const context=width+' × '+height+' '+(editing?'edit':'view');
-  const short=height<=440;
-  const reserve=short?53:width<620?60:83;
+  // Check the actual visual extents plus a 13px click radius even at high zoom.
+  const s=g.scale;
+  const profile=Math.max(54.5*s,15)+Math.max(26.5*s,13);
+  const inset=Math.max(18*s,15-22.5*s);
+  const dockWidth=inset+Math.max(96*s,48*s+13);
+  const dockHeight=inset+22.5*s+Math.max(54*s,27)+Math.max(22.5*s,13);
   assert.deepEqual(Object.keys(map).sort(),cards.map(c=>c.id).sort(),context+' missing cards');
   assert.ok(Number.isFinite(g.scale) && g.scale>0);
   const boxes=[];
@@ -33,10 +37,8 @@ function check(cards,board,{width,height,multiple,editing},[{pixels,hit},,,,{pro
       if (y<top+half*2 && y+h>top) assert.ok(x>=margin && x+w<=width-margin,label+' under arrow');
     }
     if (!editing) {
-      assert.ok(x>=reserve || y>=reserve,label+' under avatar');
-      const foot=height-(height<=200?75:short?(width<=800?93:99):width<620?99:117);
-      const right=width-(short?(width<=800?49:55):width<620?96:118);
-      assert.ok(x+w<=right || y+h<=foot,label+' under corner actions');
+      assert.ok(x>=profile || y>=profile,label+' under avatar');
+      assert.ok(x+w<=width-dockWidth || y+h<=height-dockHeight,label+' under corner actions');
     } else {
       const tools=(width<620?96:62)+(height<=360?13:24);
       assert.ok(y+h<=height-tools+.001,label+' under edit tools');

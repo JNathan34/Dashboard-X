@@ -20,7 +20,7 @@ A new dashboard starts with the clock, search and five shortcuts. The top-left p
 
 Choose **Edit** to show the tools at the bottom centre. Pick **Designs** to preview 14 starting points, including **Simple apps**, **Day planner**, **Movie night** and **Deep focus**. You can also copy the current page, start blank or reuse a saved layout. Press **Done** when you finish.
 
-Your whole page scales together when you resize, zoom or move the window between monitors. Your cards keep their places, sizes relative to one another and order. A different screen shape leaves more wallpaper at the sides or above and below. The dashboard does not scroll or split into extra pages.
+Your cards, profile picture, settings gear and **Edit** button scale together when you resize, zoom or move the window between monitors. Cards keep their relative positions and sizes. The three corner buttons stay anchored to the edges, with extra room to tap them in small windows. A different screen shape leaves more wallpaper at the sides or above and below. The dashboard does not scroll or split into extra pages.
 
 The side arrows only appear when you have more than one page. To switch, use the arrows, swipe across the background or press **Alt Page Up** or **Alt Page Down**.
 
@@ -39,7 +39,7 @@ The side arrows only appear when you have more than one page. To switch, use the
 
 ![The freeform editor with a selected card, snap grid and resize handles](docs/grid.webp)
 
-An edit on a smaller monitor updates the same layout you see on your main display. Shortcuts still open with one click. In very small windows, select a multi-button widget such as the calculator to use its controls at full size. Press **Esc** to return. Settings, the edit bar and expanded widgets always use the space available in the current window.
+An edit on a smaller monitor updates the same layout you see on your main display. Shortcuts still open with one click. In very small windows, select a multi-button widget such as the calculator to use its controls at full size. Press **Esc** to return. The open settings panel, edit bar and expanded widgets use the available window space.
 
 Removing a page keeps it in **Edit → Pages** for recovery. Its shortcuts, notes and tasks stay with it. Applying a layout to a page reuses matching cards and keeps extra ones.
 
