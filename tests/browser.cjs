@@ -4518,3 +4518,39 @@ test('a pending or denied location prompt never exposes the previous device fore
   }));
   assert.equal(calls,1);
 });
+
+test('the forecast transaction completes before the first reading, but a failed write still shows weather',async t=>{
+  const {page,$,reload}=await dashboard(t,1440,900,{},{
+    geolocation:{latitude:51.37,longitude:-0.11},permissions:['geolocation'],
+    beforeOpen:async page=>{
+      await page.addInitScript(()=>{
+        const put=IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put=function(value,key) {
+          if (this.name==='responses' && key==='weather') {
+            if (sessionStorage.blockForecast) throw new DOMException('Storage full','QuotaExceededError');
+            this.transaction.addEventListener('complete',()=>{
+              window.committedBeforeReading=!document.querySelector('.weather-temp');
+            });
+          }
+          return put.apply(this,arguments);
+        };
+      });
+      await page.route('https://api.open-meteo.com/**',route=>{
+        const coords=new URL(route.request().url()).searchParams;
+        const latitude=Number(coords.get('latitude')),longitude=Number(coords.get('longitude'));
+        return route.fulfill({json:{latitude,longitude,current_weather:{temperature:latitude>50?12:24,weathercode:1,is_day:1}}});
+      });
+    }
+  });
+  const value=$('.one-button-weather-widget[aria-busy=false] .weather-temp');
+  await value.waitFor();
+  assert.equal(await value.textContent(),'12°C');
+  await page.waitForFunction(()=>window.committedBeforeReading!==undefined);
+  assert.equal(await page.evaluate(()=>window.committedBeforeReading),true);
+  await page.evaluate(()=>{sessionStorage.blockForecast='1';});
+  await page.context().setGeolocation({latitude:40.8,longitude:0.74});
+  await reload();
+  await value.waitFor();
+  assert.equal(await value.textContent(),'24°C');
+  assert.equal(await page.evaluate(()=>window.committedBeforeReading),undefined);
+});

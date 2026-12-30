@@ -405,9 +405,17 @@ export function createWeather(editor,getTimeFormat) {
       const data=await fetchForecast(coords,controller.signal);
       if (generation!==request) return;
       const source=city || {device:true,...coords};
+      // A reload as soon as the temperature appears can abort an in-flight
+      // IndexedDB write in WebKit. Allow the transaction to finish first.
+      // A stalled or disabled cache must never keep a forecast off screen.
+      clearTimeout(timeout);
+      await Promise.race([
+        writeWeatherCache(data,source).catch(()=>{}),
+        new Promise(resolve=>{timeout=setTimeout(resolve,500);})
+      ]);
+      if (generation!==request) return;
       cached={data,source,savedAt:Date.now()};
       status='';
-      writeWeatherCache(data,source).catch(()=>{});
     } catch (error) {
       if (generation!==request) return;
       if (!coords && unverified) cached=unverified;
