@@ -1,6 +1,6 @@
 // Pages serves the start page statically. Only the private API is forwarded.
 // A deployment without both production bindings has no upstream or session.
-const reads=/^\/api\/(?:session|dashboard|media\/(?:streams|recent|queue|requests)|(?:plex|tmdb)-art)$/;
+const reads=/^\/api\/(?:session|dashboard|uptime|media\/(?:streams|recent|queue|requests)|(?:plex|tmdb)-art)$/;
 const writes=/^\/api\/(?:google\/(?:config|exchange|renew|logout)|session(?:\/logout)?|media-request\/\d+\/(?:approve|decline))$/;
 const cookie='__Host-dashboard';
 const defaults={

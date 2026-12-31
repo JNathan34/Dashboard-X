@@ -55,7 +55,7 @@ export function minimum(type,{cols,dx,dy,gap}) {
     countdate:[164,122],'page-link':[96,80],'page-previous':[94,76],'page-next':[94,76],
     'calendar-launcher':[94,76],'ai-launcher':[94,76],storage:[196,151],'top-processes':[204,167],
     'plex-recent':[190,170],'plex-streams':[190,170],'overseerr-requests':[190,170],
-    'fileflows-queue':[190,170]})[type]||[120,96];
+    'service-uptime':[225,160],'fileflows-queue':[190,170]})[type]||[120,96];
   const width=Math.min(cols,Math.max(1,(w+gap)/dx));
   return {w:Math.ceil(width*100)/100,h:Math.ceil((h+gap)/dy*100)/100};
 }
@@ -65,7 +65,7 @@ const ideal={
   timer:[290,235],countdown:[290,240],calculator:[288,363],image:[361,253],
   weather:[346,216],alarm:[290,249],counter:[230,164],world:[280,147],progress:[315,174],
   'page-previous':[110,80],'page-next':[110,80],'page-link':[200,95],'ai-launcher':[92,88],'calendar-launcher':[92,88],
-  'plex-recent':[454,337],'plex-streams':[448,320],'overseerr-requests':[446,378],'fileflows-queue':[427,290],
+  'service-uptime':[418,310],'plex-recent':[454,337],'plex-streams':[448,320],'overseerr-requests':[446,378],'fileflows-queue':[427,290],
   'top-processes':[520,350],storage:[436,302],thermals:[404,340],agenda:[372,316],focus:[320,278],countdate:[293,159],
   links:[377,278],habit:[372,236],converter:[346,286]
 };

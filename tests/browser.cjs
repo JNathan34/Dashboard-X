@@ -3316,6 +3316,14 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   const second=await context.newPage();
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();
+  await createPage({page:p,click,$:selector=>p.locator(selector).first()},'Monitors');
+  await click('#single-button-add-btn');
+  await click('.widget-picker-item[data-widget-type="service-uptime"]');
+  const monitors=p.locator('.live-ready[data-widget-type="service-uptime"]');
+  await monitors.locator('.uptime-row').first().waitFor();
+  assert.equal(await monitors.locator('.tool-extra').innerText(),'1 down');
+  assert.match(await monitors.locator('.uptime-row').first().textContent(),/Test player.*Down since/);
+  assert.match(await monitors.locator('.uptime-row').last().textContent(),/42 ms/);
   await serverSettings();
   await click('#server-lock');
   await p.locator('#server-settings [role=status]').filter({hasText:'Locked on this browser'}).waitFor();

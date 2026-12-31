@@ -125,3 +125,9 @@ The two addresses have independent browser storage and cookies. Export and impor
 ## UPS monitoring
 
 Set `"ups":{"host":"nut.internal","port":3493,"device":"ups"}` in the private dashboard configuration, using your NUT server and device name. Keep the NUT service on the private network. Only the dashboard server reads it. Unlock server widgets and search for UPS to add individual readings. The dashboard sends only LIST VAR and never controls the UPS.
+
+### Service uptime
+
+The optional **Service uptime** widget uses Uptime Kuma's SQLite data for a single-owner installation. Run `node /uptime.mjs` with Node 24 in a separate non-root container with networking disabled. Mount the collector script and Kuma data directory (`/kuma`) read-only. Only the collector needs database access. Use a dedicated output directory at `/uptime` writable by the collector and mounted read-only in the dashboard container. Use a shared group for reading the 0640 snapshot. Keep this directory outside the public site.
+
+The collector replaces the snapshot every 15 seconds. The authenticated `/api/uptime` endpoint rejects snapshots older than one minute. The widget lists active monitors only. Stale or absent checks appear as Unknown. Down since uses the earliest retained consecutive failed heartbeat. Monitor labels are visible to anyone with private widget access, so keep sensitive information out of names.

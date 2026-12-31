@@ -67,7 +67,7 @@ test('server sessions protect charts, posters, requests and private actions thro
   const headers=writeHeaders(origin);
   const session=(data,extra={})=>call('/api/session',{method:'POST',headers:{...headers,...extra},body:JSON.stringify(data)});
   assert.deepEqual(asJSON(await call('/api/session')),{service:'dashboard',unlocked:false});
-  for (const path of ['/api/dashboard','/api/media/recent','/api/media/queue','/api/media/streams','/api/media/requests','/api/plex-art','/api/tmdb-art']) {
+  for (const path of ['/api/dashboard','/api/uptime','/api/media/recent','/api/media/queue','/api/media/streams','/api/media/requests','/api/plex-art','/api/tmdb-art']) {
     const denied=await call(path);
     assert.equal(denied.status,401);
     assert.match(denied.headers['cache-control'],/no-store/);
@@ -83,7 +83,7 @@ test('server sessions protect charts, posters, requests and private actions thro
   assert.match(cookie,/^__Host-dashboard=[a-f0-9]{64}; Secure; HttpOnly; Path=\/; SameSite=Strict; Max-Age=2592000$/);
   headers.cookie=cookie.split(';')[0];
   assert.ok(asJSON(await call('/api/session',{headers})).unlocked);
-  for (const path of ['/api/dashboard','/api/media/recent','/api/plex-art?path=saved','/api/media/queue']) {
+  for (const path of ['/api/dashboard','/api/uptime','/api/media/recent','/api/plex-art?path=saved','/api/media/queue']) {
     const response=await call(path,{headers});
     assert.equal(response.status,200);
     assert.match(response.headers['cache-control'],/no-store/);
@@ -262,4 +262,23 @@ test('UPS polling reads only measurements and handles a fragmented battery alert
   assert.equal(data.runtime,null);
   assert.ok(!JSON.stringify(data).includes('private'));
   assert.equal(await readUps({...config,device:'bad\nname'}),null);
+});
+
+test('service uptime sorts outages, reports their start and ages out old checks',async t=>{
+  const {DatabaseSync}=require('node:sqlite');
+  const {collect}=await import('../server/uptime.mjs');
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  db.exec(`CREATE TABLE user(id);INSERT INTO user VALUES(1);
+    CREATE TABLE monitor(id,name,interval,active);
+    INSERT INTO monitor VALUES(1,'Online',60,1),(2,'Offline',60,1),(3,'Late',60,1),(4,'Paused',60,0),(5,'Retry',60,1);
+    CREATE TABLE heartbeat(id,monitor_id,status,time,ping);
+    INSERT INTO heartbeat VALUES(1,1,1,'2026-12-01 10:59',42),(2,2,0,'2026-12-01 08:00',NULL),
+    (3,2,1,'2026-12-01 09:00',40),(4,2,0,'2026-12-01 10:00',NULL),(5,2,0,'2026-12-01 10:59',NULL),
+    (6,3,1,'2026-12-01 09:00',32),(7,5,2,'2026-12-01 10:59',NULL);`);
+  const {items}=collect(db,Date.parse('2026-12-01T11:00Z'));
+  assert.deepEqual(items.map(i=>i.state),['Down','Pending','Unknown','Up']);
+  assert.equal(items[0].since,Date.parse('2026-12-01T10:00Z'));
+  assert.equal(items[2].ms,null);
+  assert.equal(items[3].ms,42);
 });

@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v84-1924a5bb8d2e';
+const APP_CACHE_VERSION = 'dashboard-x-v85-d58353fb9ea6';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
@@ -13,8 +13,8 @@ const VISUAL_DIGESTS = {"./assets/alpine.webp":"fe7d830b002d","./assets/app-180.
 const APP_SHELL = [
   './',
   './index.html',
-  './style.min.css?v=84-65c3eab39cfa',
-  './script.min.js?v=84-60b7f08ccfb3',
+  './style.min.css?v=85-4c16d6d09cb5',
+  './script.min.js?v=85-6a55da60ed0b',
   // BEGIN GENERATED CHUNKS
   './assets/alpine.webp',
   './assets/app-180.png',
@@ -85,21 +85,21 @@ const APP_SHELL = [
   './assets/youtube-icon.svg',
   './assets/youtube.svg',
   './assets/zimaos.png',
-  './chunks/ai-NYADXQVU.js',
+  './chunks/ai-HDOBWUPY.js',
   './chunks/chunk-2FDNQJVQ.js',
-  './chunks/chunk-5VCBHEZ2.js',
-  './chunks/chunk-AT6LZF67.js',
+  './chunks/chunk-5IN5MXNM.js',
   './chunks/chunk-HRQKQEEL.js',
+  './chunks/chunk-HSZQ3RMP.js',
   './chunks/chunk-T6QGWFH3.js',
-  './chunks/chunk-ZF5OSBCX.js',
-  './chunks/cloud-P4TN7PEI.js',
+  './chunks/chunk-ZPWHIMTX.js',
+  './chunks/cloud-FXGWQKBZ.js',
   './chunks/common-MIDZGY7R.js',
-  './chunks/server-access-NUPSYN7R.js',
-  './chunks/settings-HIEEXOWG.js',
-  './chunks/site-directory-FUMOJNTJ.js',
-  './chunks/tools-DPB3GO3G.js',
-  './chunks/widget-settings-UJYKRVJA.js',
-  './chunks/workspace-studio-D6B44U3M.js',
+  './chunks/server-access-E73FHCCX.js',
+  './chunks/settings-S6E5NX7F.js',
+  './chunks/site-directory-SYVIMDV4.js',
+  './chunks/tools-LB2TXPP3.js',
+  './chunks/widget-settings-WL55LGCE.js',
+  './chunks/workspace-studio-2BGXZBGJ.js',
   './home-server.svg',
   './site-icons.svg',
   // END GENERATED CHUNKS

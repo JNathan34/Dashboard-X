@@ -1,8 +1,8 @@
 import {confirmAction, notify} from './shared.js';
 
-const serviceByType={'plex-recent':'media/recent','plex-streams':'media/streams',
+const serviceByType={'service-uptime':'uptime','plex-recent':'media/recent','plex-streams':'media/streams',
   'overseerr-requests':'media/requests','fileflows-queue':'media/queue'};
-const periods={'media/recent':60000,'media/streams':10000,'media/requests':30000,'media/queue':10000,dashboard:4000};
+const periods={uptime:15000,'media/recent':60000,'media/streams':10000,'media/requests':30000,'media/queue':10000,dashboard:4000};
 const palette={'ups-charge':'#85e9cc','ups-runtime':'#9cc4ff','ups-load':'#ffce90','ups-voltage':'#c7adff',cpu:'#9cc4ff',ram:'#c7adff',gpu:'#94edc6',vram:'#74e0da',network:'#97d9ff',power:'#ffce90',
   thermals:'#ffbd91',load:'#9cc4ff',swap:'#c7adff','gpu-fan':'#97d9ff','gpu-clock':'#94edc6',
   'cpu-power':'#ffce90','gpu-power':'#ffce90',
@@ -183,7 +183,31 @@ function containers(root,data,prefs,save) {
     });
   }
 }
+function serviceStatus(root,{items,observed}) {
+  if (!items.length) return append(root,'div','tool-empty','No active monitors');
+  const list=append(root,'div','uptime-list');
+  for (const item of items) {
+    const row=append(list,'div','uptime-row');
+    row.dataset.state=item.state;
+    const title=append(row,'strong','',item.name);
+    title.title=item.name;
+    append(row,'span','',item.state);
+    const down=item.state==='Down' && item.since;
+    const at=down?item.since:item.checked;
+    if (at) {
+      const time=new Date(at);
+      const today=time.toDateString()===new Date(observed).toDateString();
+      const label=time.toLocaleString(undefined,{...today?{}:{month:'short',day:'numeric'},hour:'2-digit',minute:'2-digit'});
+      append(row,'small','',(down?'Down since ':'Checked ')+label+(item.ms!=null?' · '+fmt(item.ms,0)+' ms':'')).title=time.toLocaleString();
+    } else append(row,'small','','No check recorded');
+  }
+}
 function itemLabel(type,data) {
+  if (type==='service-uptime') {
+    const down=data.items.filter(item=>item.state==='Down').length;
+    const up=data.items.filter(item=>item.state==='Up').length;
+    return down?down+' down':data.items.length?up+' of '+data.items.length+' up':'';
+  }
   if (type==='fileflows-queue') return data.active+' active · '+data.queued+' queued';
   if (type==='overseerr-requests') return data.pending==null?data.total+' total':data.pending+' pending';
   if (type==='plex-streams') return data.total+(data.total===1?' stream':' streams');
@@ -301,6 +325,7 @@ export function createLive({request,linkTarget,expired,save}) {
     } else if (type==='storage') disks(fragment,data);
     else if (type==='thermals') thermalOverview(fragment,data);
     else if (type==='top-processes') containers(fragment,data,prefs,patch=>save(tile,patch));
+    else if (type==='service-uptime') serviceStatus(fragment,data);
     else if (serviceByType[type]) media(fragment,type,data,prefs,{target:linkTarget(),manage});
     else metric(fragment,type,data,prefs);
     content.replaceChildren(fragment);

@@ -26,6 +26,7 @@ export const toolGroups=[
 
 const liveGroups=[
   ['Private server',[
+    ['service-uptime','Service uptime','uil-activity','Live outages and response times','uptime kuma status down offline monitors'],
     ['uptime','Server status','uil-server','Uptime and system load','host uptime'],
     ['cpu','CPU','uil-cpu','Processor usage','cpu load processor utilisation'],
     ['gpu','GPU','uil-monitor','Graphics usage','gpu nvidia graphics'],

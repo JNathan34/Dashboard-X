@@ -201,7 +201,7 @@ test('the new dashboard can start over cached entry files from the previous vers
 
 test('server archive contains precisely the runtime and the static site, with no local configuration',()=>{
   const files=unzipSync(readFileSync(path.join(root,'dist','Dashboard-X-Server.zip')));
-  const names=['server.mjs','metrics.mjs','session.mjs','google.mjs','media.mjs','queue.mjs'];
+  const names=['server.mjs','metrics.mjs','session.mjs','google.mjs','media.mjs','queue.mjs','uptime.mjs'];
   const site=readSite();
   assert.deepEqual(Object.keys(files).sort(),[...names,...Object.keys(site).map(name=>'public/'+name)].sort());
   for(const file of names) assert.ok(readFileSync(path.join(root,'server',file)).equals(files[file]));

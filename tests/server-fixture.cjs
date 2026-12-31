@@ -65,7 +65,11 @@ async function fixture({pages=false,tls=false,legacy=false}={}) {
     artwork:async()=>({mime:'image/png',body:require('node:fs').readFileSync(root+'/assets/app-192.png')}),
     manage:async (id,key)=>{requests.push([id,key]);return true;}
   };
-  const site=makeServer(config,root,{media,metrics});
+  const uptime=()=>({observed:Date.now(),items:[
+    {name:'Test player',state:'Down',since:Date.now()-600000,checked:Date.now()},
+    {name:'Test host',state:'Up',ms:42,checked:Date.now()}
+  ]});
+  const site=makeServer(config,root,{media,metrics,uptime});
   await new Promise(resolve=>site.listen(0,'127.0.0.1',resolve));
   const call=(path,{method='GET',headers={},body}={})=>new Promise((resolve,reject)=>{
     const req=http.request({hostname:'127.0.0.1',port:site.address().port,path,method,

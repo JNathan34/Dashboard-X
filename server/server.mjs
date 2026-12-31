@@ -1,3 +1,4 @@
+import {readUptime} from './uptime.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {gzipSync,brotliCompressSync,constants} from 'node:zlib';
@@ -69,7 +70,7 @@ function sendFile(files,req,res,url) {
   res.end(req.method==='HEAD'?undefined:body);
 }
 
-export function makeServer(config,folder,{metrics=createMetrics(config),media=createMedia(config)}={}) {
+export function makeServer(config,folder,{uptime=readUptime,metrics=createMetrics(config),media=createMedia(config)}={}) {
   const files=snapshot(folder,config);
   const gate=createGate(config,process.env.DASHBOARD_SESSION_DIR);
   const google=googleSessions(config,gate.secure);
@@ -89,6 +90,7 @@ export function makeServer(config,folder,{metrics=createMetrics(config),media=cr
       if (path.startsWith('/api/google/')) return await google(req,res,path);
       if (!await gate.authorize(req,res,path)) return;
       if (req.method==='GET' && path==='/api/dashboard') return reply(res,200,await metrics());
+      if (req.method==='GET' && path==='/api/uptime') return reply(res,200,await uptime());
       const service=path.match(/^\/api\/media\/(streams|recent|queue|requests)$/);
       if (req.method==='GET' && service) {
         const data=await media.read(service[1]);
