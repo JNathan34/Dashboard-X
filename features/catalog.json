@@ -28,7 +28,7 @@
   {"name":"LinkedIn","url":"https://www.linkedin.com/","logo":"linkedin-icon","label":"LinkedIn"},
   {"name":"Pinterest","url":"https://www.pinterest.com/","logo":"pinterest","label":"Pinterest"},
   {"name":"Bluesky","url":"https://bsky.app/","logo":"bluesky","label":"Bluesky"},
-  {"name":"Docker Hub","url":"https://hub.docker.com/","logo":"docker-icon","label":"Docker"},
+  {"name":"Docker Hub","url":"https://hub.docker.com/","logo":"docker-icon","label":"Docker Hub"},
   {"name":"DuckDuckGo","url":"https://duckduckgo.com/","logo":"duckduckgo","label":"DuckDuckGo"},
   {"name":"YouTube","url":"https://www.youtube.com/","logo":"youtube"},
   {"name":"Gmail","url":"https://mail.google.com/","also":["gmail.com"],"logo":"google-gmail","label":"Gmail"},

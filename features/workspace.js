@@ -216,7 +216,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     });
   }
   function planAdd(type,count=1) {
-    return plan(Array.from({length:count},()=>({type})),page,drop);
+    const types=Array.isArray(type)?type:Array(count).fill(type);
+    return plan(types.map(type=>({type})),page,drop);
   }
   function install(plan,ids,target=view()) {
     const map={...plan.saved};

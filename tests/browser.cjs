@@ -373,6 +373,14 @@ test('full page rejects widgets, shortcuts, duplicate and overflow pushes withou
   const before=await bounds();
   const original=await saved('workspace_v1');
   await click('#single-button-add-btn');
+  await click('#picker-multiple');
+  await click('.widget-picker-item[data-widget-type=notes]');
+  await click('.widget-picker-item[data-widget-type=todo]');
+  await click('#picker-add');
+  await $('#picker-error:has-text("fit")').waitFor();
+  assert.equal(await page.locator('#picker-picks button').count(),2);
+  assert.deepEqual(await saved('workspace_v1'),original);
+  await click('#picker-multiple');
   await click('.widget-picker-item[data-widget-type=notes]');
   await $('#dashboard-notice:has-text("No room")').waitFor();
   assert.equal(await page.locator('.one-button-notes-editor').count(),0);
@@ -5142,4 +5150,28 @@ test('an imported layout can start a new page directly without modifying Home',a
   await click('#page-previous');
   await page.waitForFunction(()=>!document.body.classList.contains('changing-page') && document.querySelectorAll('a.apps-item:not(.other-page)').length===5);
   assert.equal(await $('a.apps-item[href^="https://example.org/"]').isVisible(),false);
+});
+
+test('widget batches survive filtering and add together with distinct slots',async t=>{
+  const {page,$,click,reload,resize}=await dashboard(t);
+  await click('#single-button-add-btn');
+  await click('#picker-multiple');
+  const pick=type=>click('.widget-picker-item[data-widget-type="'+type+'"]');
+  await pick('notes');
+  await $('#widget-category').selectOption('Clocks & timers');
+  await pick('analog');
+  await $('#widget-picker-search').fill('notes');
+  assert.equal(await $('.widget-picker-item[data-widget-type=notes]').getAttribute('aria-pressed'),'true');
+  await click('#picker-picks button');
+  assert.equal(await $('#picker-add').innerText(),'Add 1 widget');
+  await pick('notes');
+  await resize(320,640);
+  assert.ok(await $('.widget-picker-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.equal(await $('#picker-add').innerText(),'Add 2 widgets');
+  await click('#picker-add');
+  for (const check of [0,1]) {
+    if (check) await reload();
+    const [a,b]=await Promise.all(['notes','analog'].map(type=>$('.one-button-widget[data-widget-type="'+type+'"]').boundingBox()));
+    assert.ok(a && b && (a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+  }
 });

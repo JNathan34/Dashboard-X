@@ -3782,36 +3782,49 @@ function startDashboard() {
     },
 
     addUtilityWidget(option) {
-      const weatherView = {'weather-hourly':'hourly','weather-forecast':'forecast'}[option];
-      const type = weatherView ? 'weather' : option === 'clock' ? 'time' : option;
-      if (protectedType(type) && !this.server.unlocked) return notify('Unlock server widgets first.');
-      const overlay = this.getWidgetsByType(type).find(el => el.dataset.launcherOverlay === 'true' &&
-        this.launcher.workspace.owns(el.dataset.id));
-      const id = overlay?.dataset.id || (type==='ai' && this.savedAssistantId()) || this.buildUtilityWidgetId(type);
-      if (!id) return;
-      const placement=this.launcher.workspace.planAdd(type);
-      if (!placement) {
+      const error=this.addUtilityWidgets([option]);
+      if (error) {
         this.closeAddWidgetPanel();
-        return notify('No room for this widget. Resize a card or choose another page.');
+        notify(error);
       }
-      if (this.isWidgetRemoved(id)) {
-        delete this.widgetSettingsById[id].removed;
-        this.saveWidgetSettings();
+    },
+
+    addUtilityWidgets(options) {
+      const requests=options.map(option=>{
+        const weatherView={'weather-hourly':'hourly','weather-forecast':'forecast'}[option];
+        const type=weatherView?'weather':option==='clock'?'time':option;
+        return {type,weatherView};
+      });
+      if (requests.some(({type})=>protectedType(type) && !this.server.unlocked)) return 'Unlock server widgets first.';
+      const space=this.launcher.workspace;
+      const placement=space.planAdd(requests.map(({type})=>type));
+      if (!placement) return requests.length===1
+        ? 'No room for this widget. Resize a card or choose another page.'
+        : 'These widgets won’t all fit. Select fewer or free up space on this page.';
+      const widgets=[];
+      for (const {type,weatherView} of requests) {
+        const overlay=this.getWidgetsByType(type).find(el=>el.dataset.launcherOverlay==='true' && space.owns(el.dataset.id));
+        const id=overlay?.dataset.id || (type==='ai' && this.savedAssistantId()) || this.buildUtilityWidgetId(type);
+        if (this.isWidgetRemoved(id)) {
+          delete this.widgetSettingsById[id].removed;
+          this.saveWidgetSettings();
+        }
+        if (overlay) {
+          delete overlay.dataset.launcherOverlay;
+          overlay.classList.remove('launcher-collapsed');
+        }
+        const widget=overlay||this.ensureUtilityWidget(type,id);
+        widgets.push(widget);
+        if (weatherView) this.setWidgetSettings(id,{view:weatherView},'weather');
       }
-      if (overlay) {
-        delete overlay.dataset.launcherOverlay;
-        overlay.classList.remove('launcher-collapsed');
-      }
-      const widget = overlay || this.ensureUtilityWidget(type,id);
-      if (!widget) return;
-      this.launcher.workspace.register([id],type,placement);
-      if (weatherView) this.setWidgetSettings(id, {view:weatherView},'weather');
+      space.register(widgets.map(widget=>widget.dataset.id),requests[0].type,placement);
       this.closeAddWidgetPanel();
-      // Persist the new slot before the next paint. A reload can happen immediately.
       this.syncWidgetLayouts();
-      this.launcher.reveal(widget);
-      if (type === 'weather') getLocation();
-      if (['image','text','countdate','world','page-link'].includes(type)) this.openWidgetSettingsPanel(widget);
+      this.launcher.reveal(widgets[0]);
+      if (requests.some(({type})=>type==='weather')) getLocation();
+      if (widgets.length===1 && ['image','text','countdate','world','page-link'].includes(requests[0].type)) {
+        this.openWidgetSettingsPanel(widgets[0]);
+      }
     },
 
     buildUniqueAppId(name, url) {

@@ -37,6 +37,45 @@ export function createPicker(editor) {
   const status=document.getElementById('picker-status');
   const category=document.getElementById('widget-category');
   const close=()=>editor.closeAddWidgetPanel();
+  const multiple=document.getElementById('picker-multiple');
+  const batch=document.getElementById('picker-batch');
+  const picks=document.getElementById('picker-picks');
+  const add=document.getElementById('picker-add');
+  const error=document.getElementById('picker-error');
+  const selected=new Map();
+  function updateBatch() {
+    error.textContent='';
+    add.disabled=!selected.size;
+    add.textContent=selected.size?'Add '+selected.size+(selected.size===1?' widget':' widgets'):'Add widgets';
+    picks.replaceChildren();
+    for (const [type,name] of selected) {
+      const chip=document.createElement('button');
+      chip.type='button';
+      chip.textContent=name+' ×';
+      chip.setAttribute('aria-label','Remove '+name);
+      chip.onclick=()=>{
+        selected.delete(type);
+        updateBatch();
+        (picks.firstElementChild||search).focus();
+      };
+      picks.append(chip);
+    }
+    for (const button of grid.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed',String(selected.has(button.dataset.widgetType)));
+    }
+  }
+  function setMultiple(on) {
+    multiple.setAttribute('aria-pressed',String(on));
+    multiple.textContent=on?'Cancel selection':'Select multiple';
+    batch.hidden=!on;
+    selected.clear();
+    updateBatch();
+    render();
+  }
+  multiple.onclick=()=>setMultiple(batch.hidden);
+  add.onclick=()=>{
+    if (selected.size) error.textContent=editor.addUtilityWidgets([...selected.keys()])||'';
+  };
   document.getElementById('widget-picker-close-btn').onclick=close;
   modal.addEventListener('click',e=>{if (e.target===modal) close();});
   window.addEventListener('keydown',event=>{
@@ -50,13 +89,26 @@ export function createPicker(editor) {
     button.dataset.widgetType=type;
     button.innerHTML=`<i class="uil ${icon}" aria-hidden="true"></i>
       <strong>${name}</strong><span>${description}</span>`;
-    button.onclick=()=>type==='shortcut' ? editor.addNewAppShortcutWidget() : editor.addUtilityWidget(type);
+    if (!batch.hidden) {
+      button.setAttribute('aria-pressed',String(selected.has(type)));
+      button.onclick=()=>{
+        if (!selected.delete(type)) selected.set(type,name);
+        updateBatch();
+        picks.scrollLeft=picks.scrollWidth;
+      };
+    } else button.onclick=()=>type==='shortcut' ? editor.addNewAppShortcutWidget() : editor.addUtilityWidget(type);
     grid.append(button);
   }
 
   function render() {
-    const local=[...baseGroups,...toolGroups];
+    const local=[...baseGroups,...toolGroups].map(([group,items])=>
+      [group,batch.hidden?items:items.filter(([type])=>type!=='shortcut')]);
     const server=editor.server?.groups||[];
+    if (!batch.hidden) {
+      const available=new Set([...local,...server].flatMap(([,items])=>items.map(([type])=>type)));
+      for (const type of selected.keys()) if (!available.has(type)) selected.delete(type);
+      updateBatch();
+    }
     const all=[...local,...server];
     const countAll=all.reduce((n,[,list])=>n+list.length,0);
     if (category.dataset.count!==String(countAll)) {
@@ -139,5 +191,5 @@ export function createPicker(editor) {
       first.focus({preventScroll:true});
     }
   }
-  return {render,showPrivate,prepare(){search.value='';category.value='';render();}};
+  return {render,showPrivate,prepare(){search.value='';category.value='';setMultiple(false);}};
 }

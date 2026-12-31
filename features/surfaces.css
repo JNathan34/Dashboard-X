@@ -563,3 +563,17 @@ body.one-button-mode #widget-settings-modal #shortcut-preview :is([data-brand=gi
 body.one-button-mode #apps #apps-loop [data-brand=tiktok] .app-mark img {filter:drop-shadow(0 0 1px #fffd)}
 body.one-button-mode #apps #apps-loop [data-brand=netflix] .app-mark img {filter:brightness(1.35) saturate(1.15)}
 body.one-button-mode #apps #apps-loop [data-brand=steam] .app-mark img {filter:drop-shadow(0 1px 3px #08132344)}
+
+body.one-button-mode #app-suggestions [data-brand="docker hub"] .mark-with-label {
+  font-size:9cqw;gap:4cqw;width:92%;letter-spacing:-.035em
+}
+#app-suggestions [data-brand="docker hub"] .app-mark.mark-with-label img {
+  width:32cqw;max-height:32cqw;flex:none;object-fit:contain
+}
+body.one-button-mode #app-suggestions [data-brand="docker hub"] .mark-with-label b {white-space:nowrap}
+body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand="docker hub"] .app-mark img {
+  width:min(43cqw,50cqh,85px);height:min(43cqw,50cqh,85px);flex:none
+}
+body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="docker hub"] .app-mark.mark-with-label {
+  font-size:calc(var(--tile-size,100cqw)*.095)
+}

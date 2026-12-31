@@ -694,3 +694,26 @@ body :is(#settings-panel,#widget-picker-modal,#widget-settings-modal):not(.open)
 .local-art:is([data-artwork=mark-github-icon],[data-artwork=mark-openai-icon],[data-artwork=mark-tiktok-icon],[data-artwork=mark-twitch],[data-artwork=mark-instagram-icon],[data-artwork=mark-steam]){
   background:#fff;padding:3px;border-radius:22%;box-sizing:border-box
 }
+
+#picker-multiple,#picker-batch button {
+  width:auto;height:auto;border:var(--line);border-radius:999px;background:#ffffff12;color:white;
+  font:inherit;font-size:.88rem;white-space:nowrap;padding:9px 14px;cursor:pointer
+}
+#picker-multiple {margin-left:auto;margin-right:10px}
+#picker-multiple:hover,#picker-batch button:hover {background:#ffffff26}
+#picker-batch:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding-inline:6px}
+#picker-error {grid-column:1/-1;font-size:.88rem;color:#ffe2bc}
+#picker-error:empty {display:none}
+#picker-picks {display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:4px}
+#picker-batch #picker-add {background:var(--accent-fill);color:var(--accent-ink);font-weight:650}
+#picker-batch #picker-add:disabled {opacity:.5;cursor:default}
+body .widget-picker-item[aria-pressed=true] {
+  border-color:var(--tint);background:color-mix(in srgb,var(--tint) 18%,transparent)
+}
+body .widget-picker-item[aria-pressed=true] i {background:var(--tint);color:#122238}
+body .widget-picker-item[aria-pressed=true] i::before {content:'✓';mask:none;background:none;font:bold 18px/1 system-ui;text-align:center}
+@media(max-width:440px) {
+  body .widget-picker-header h3 {font-size:1.05rem}
+  #picker-multiple,#picker-batch button {font-size:.78rem;padding:8px 10px}
+  #picker-multiple {margin-right:5px}
+}
