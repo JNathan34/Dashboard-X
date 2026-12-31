@@ -358,6 +358,28 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   assert.ok(await $('body.board-layout').count());
 });
 
+test('dragging a fractional shortcut flush with a row keeps its neighbours in place',async t=>{
+  const apps=['GitHub','ChatGPT','Reddit','Facebook','Immich'].map((name,i)=>({name,url:'https://'+name.toLowerCase()+'.com/',id:'app-'+(i+1),icon:'uil-globe'}));
+  const desktop=Object.fromEntries(apps.map(({id},i)=>[id,{x:i%3*6,y:i<3?0:i===3?5:5.49,w:6,h:5}]));
+  const workspace={version:1,pages:[{id:'home',name:'Home'}],start:'home',assigned:{},views:{home:{mode:'grid',desktop}},layouts:[]};
+  const {page,click,$,saved,reload}=await dashboard(t,1920,920,{
+    ...withTools('time search',apps),dashboard_workspace_v1:workspace
+  });
+  await click('#single-button-edit-btn');
+  await $('.card-more').waitFor();
+  const tile=id=>$('.apps-item[data-id="app-'+id+'"]');
+  const {x,y}=await tile(5).boundingBox();
+  await page.mouse.move(x+80,y+60);
+  await page.mouse.down();
+  await page.mouse.move(x+80,y+45,{steps:6});
+  await page.mouse.up();
+  const map=(await saved('workspace_v1')).views.home.desktop;
+  for (const [id,box] of Object.entries(desktop))
+    assert.deepEqual(map[id],id==='app-5'?{...box,y:5}:box);
+  await reload();
+  assert.equal((await tile(5).boundingBox()).y,(await tile(4).boundingBox()).y);
+});
+
 test('drag ordering and freeform movement keep the same design on narrow displays',async t=>{
   const {page,$,click,saved,reload,resize}=await dashboard(t,1440,900,automatic);
   const drag = async (node,dx,dy) => {

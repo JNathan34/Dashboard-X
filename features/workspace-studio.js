@@ -1,4 +1,4 @@
-import {arrange, clamp, constrain, displace, gridFor, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {arrange, clamp, constrain, displace, gridFor, hit, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
 import {pageDesigns} from './designs.js';
 import {arrangement,canvasGrid} from './canvas.js';
 import {compactLogos,catalog} from './shared.js';
@@ -113,7 +113,30 @@ export function createStudio(space) {
     if (box.w===current.w && box.h===current.h) return notify('Already at the original size.');
     saveMap(displace(space.map,{[id]:box},space.view.policy||'swap'));
   }
-  function change(base,id,dx,dy,resize) {
+  // Grid steps are relative to the drag origin. Imported or freely placed
+  // cards can land a fraction of a step inside a neighbour and push a row.
+  function alignEdges(base,id,a,g,step) {
+    const others=Object.keys(base).filter(key=>key!==id).map(key=>base[key]);
+    let x=a.x,y=a.y,bestX=step/2,bestY=step/2;
+    for (const b of others) {
+      if (a.y<b.y+b.h && b.y<a.y+a.h) {
+        for (const edge of [b.x+b.w,b.x-a.w]) {
+          const d=Math.abs(edge-a.x);
+          if (d<=bestX && edge>=0 && edge+a.w<=g.cols) {x=round(edge);bestX=d;}
+        }
+      }
+      if (a.x<b.x+b.w && b.x<a.x+a.w) {
+        for (const edge of [b.y+b.h,b.y-a.h]) {
+          const d=Math.abs(edge-a.y);
+          if (d<=bestY && edge>=g.firstRow && edge+a.h<=g.lastRow) {y=round(edge);bestY=d;}
+        }
+      }
+    }
+    if (x===a.x && y===a.y) return;
+    const aligned={...a,x,y};
+    if (!others.some(b=>hit(aligned,b))) Object.assign(a,aligned);
+  }
+  function change(base,id,dx,dy,resize,step=editor.snapScale) {
     const g=space.g;
     const first=base[id];
     if (resize) {
@@ -134,9 +157,11 @@ export function createStudio(space) {
       const box=base[key];
       changes[key]={...box,x:round(box.x+dx),y:round(box.y+dy)};
     }
+    if (group.length===1 && step && (dx || dy) && space.view.policy!=='layer')
+      alignEdges(base,id,changes[id],g,step);
     // Dropping onto another shortcut should reliably exchange the pair,
     // even when the pointer is a few pixels off the exact snap stop.
-    if (group.length===1 && (space.view.policy||'swap')==='swap' && editor.snapScale) {
+    if (group.length===1 && (space.view.policy||'swap')==='swap' && step) {
       const a=changes[id];
       const dest=Object.entries(base).find(([other,b])=>other!==id && !b.locked &&
         Math.abs(a.w-b.w)<.002 && Math.abs(a.h-b.h)<.002 &&
@@ -177,7 +202,7 @@ export function createStudio(space) {
       }
       const step=free?0:editor.snapScale;
       const snap=v=>step?round(Math.round(v/step)*step):round(v);
-      result=change(base,id,snap(dx/(g.dx*g.scale)),snap(dy/(g.dy*g.scale)),resize);
+      result=change(base,id,snap(dx/(g.dx*g.scale)),snap(dy/(g.dy*g.scale)),resize,step);
       const map=result||base;
       for (const [key,el] of space.elements) space.paint(el,map[key],g);
       const rect=pixels(map[id],g);
