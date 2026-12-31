@@ -181,6 +181,7 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
       }
     }
     dirty=true;
+    let changed=false;
     const previous = tentative && new Map(pending);
     for (const [key,value] of Object.entries(values)) pending.set(key,JSON.stringify(value));
     try {
@@ -196,7 +197,8 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
           entries.push([key,JSON.stringify(merged) ?? null]);
         }
       }
-      entries.push([modifiedKey,String(Date.now())]);
+      changed=entries.some(([key,value])=>localStorage.getItem(key)!==value);
+      if (changed) entries.push([modifiedKey,String(Math.max(Date.now(),(Number(localStorage.getItem(modifiedKey))||0)+1))]);
       writeTransaction(localStorage,entries);
       // The UI still reflects this tab's values, not the fields merged from elsewhere.
       for (const [key,value] of pending) baseline.set(key,value);
@@ -212,7 +214,8 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
       return false;
     }
     render();
-    onSave();
+    if (stale) queueRefresh();
+    onSave(changed);
     return true;
   }
   // A timer can keep counting after a different tab paused it. Follow just
@@ -248,6 +251,26 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
     for (const id of changes) refresh(id);
     return synced;
   }
+  // Apply a complete transaction, never a partial storage event. Wait for
+  // the user to finish editing before replacing the rendered document.
+  function canRefresh() {
+    return !temporary && !pending.size && !typing && !document.hidden &&
+      !document.body.matches('.one-button-edit,.board-dragging') &&
+      !document.querySelector('dialog[open],.fullscreen,#settings-panel[aria-hidden=false],#widget-settings-modal[aria-hidden=false]') &&
+      ![...document.querySelectorAll('input.searchbox')].some(input=>input.value) &&
+      !document.activeElement?.matches('input:not(.searchbox),textarea,select,[contenteditable=true]');
+  }
+  let refreshTimer;
+  function queueRefresh() {
+    clearTimeout(refreshTimer);
+    if (!stale || document.hidden || pending.size) return;
+    refreshTimer=setTimeout(()=>{
+      if (!stale || pending.size || document.hidden) return;
+      if (!canRefresh()) return queueRefresh();
+      if ([...baseline].some(([key,value])=>localStorage.getItem(key)!==value)) location.reload();
+      else {stale=false;render();}
+    },900);
+  }
   window.addEventListener('storage',event=>{
     if (event.storageArea !== localStorage || (event.key && !baseline.has(event.key))) return;
     if (!event.key) {
@@ -255,8 +278,10 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
     } else if (followChanges(event.key,event.newValue)) return;
     stale = true;
     render();
+    queueRefresh();
   });
-  document.addEventListener('visibilitychange',()=>{if (document.hidden) flush();});
+  document.addEventListener('visibilitychange',()=>{if (document.hidden) flush();else queueRefresh();});
+  window.addEventListener('pageshow',queueRefresh);
   window.addEventListener('pagehide',flush);
   window.addEventListener('beforeunload',event=>{
     flush();
@@ -285,7 +310,7 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
   render();
   reload.onclick = () => location.reload();
   return {
-    commit,saveTyping,flush,
+    commit,saveTyping,flush,canRefresh,
     follow(key,read){subscriptions.set(key,read);},
     get unsaved(){flush();return temporary || !!pending.size;},
     get(key){flush();return pending.get(key) ?? localStorage.getItem(key);},

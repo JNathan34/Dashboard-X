@@ -1,9 +1,17 @@
-import {confirmAction, localStorage, writeTransaction} from './shared.js';
+import {confirmAction, localStorage, notify, writeTransaction} from './shared.js';
 export function createFeature(runtime) {
 const permissions={drive:'https://www.googleapis.com/auth/drive.appdata',calendar:'https://www.googleapis.com/auth/calendar.events.readonly'};
 const calendarChoice='google_calendar_enabled';
 const driveScopes=permissions.drive+' https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
 const driveFile=/^[\w-]{1,80}\.json$/.test(runtime.CONFIG.GOOGLE.DRIVE_FILE)?runtime.CONFIG.GOOGLE.DRIVE_FILE:'dashboard_save.json';
+const syncKey='google_dashboard_sync_v1';
+function readSync() {
+  return JSON.parse(localStorage.getItem(syncKey)||'{}');
+}
+function recordSync(owner,id,data,stamp,modifiedTime) {
+  if (!owner || !id) return;
+  localStorage.setItem(syncKey,JSON.stringify({owner,id,stamp,modifiedTime,revision:data.syncRevision,legacy:data.timestamp}));
+}
 const markerKey='google_session_id';
 async function accountRequest(action,data={}) {
   const response=await fetch('/api/google/'+action,{
@@ -57,7 +65,7 @@ const CloudManager = {
         this.scheduleAuthorizationExpiry(Date.now()+resp.expires_in*1000);
         this.setUploadState();
         this.updateUI(true,this.profile);
-        if (!this.profile) this.fetchUserInfo();
+        this.fetchUserInfo();
         runtime.CalendarManager.init();
       }).catch(error=>{
         if (!current()) return;
@@ -179,10 +187,16 @@ const CloudManager = {
         this.initialized=true;
         this.restoreSession();
         const resume=()=>{
-          if (!this.sessionId || document.hidden) return;
+          if (document.hidden) return;
+          if (this.accessToken && this.autoToken!==this.accessToken && !this.profileLoading) this.fetchUserInfo();
+          else this.queueSync(350);
+          if (!this.sessionId) return;
           if (!this.accessToken || Date.now()>=this.accessUntil-60000) this.restoreSession();
         };
         window.addEventListener('online',resume);
+        window.addEventListener('focus',resume);
+        document.addEventListener('visibilitychange',()=>{if (document.hidden) this.queueSync();});
+        window.setInterval(()=>{if (!document.hidden && !this.syncing) this.queueSync(500);},90000);
         window.addEventListener('online',()=>{
           if (this.btnEl?.offsetWidth) this.checkRemember();
         });
@@ -190,6 +204,8 @@ const CloudManager = {
         document.addEventListener('visibilitychange',resume);
         window.addEventListener('storage',event=>{
           if (event.storageArea!==localStorage) return;
+          if (event.key==='google_auto_sync') return this.syncPreference();
+          if (event.key===runtime.LOCAL_META_KEYS.LAST_MODIFIED) return this.queueSync(1500);
           if (event.key===calendarChoice) {
             this.setCalendarEnabled(this.readCalendarChoice(),true);
             return;
@@ -201,6 +217,7 @@ const CloudManager = {
           this.sessionRead=setTimeout(()=>this.restoreSession(true),30);
         });
       } else {
+        if (this.lastSyncMessage) this.autoStatus(this.lastSyncMessage);
         const user=this.profile || this.readProfile();
         this.updateUI(!!(this.accessToken || user),user);
         if (this.sessionId && !this.accessToken) this.log('Restoring your Google connection…');
@@ -272,12 +289,15 @@ const CloudManager = {
       return result;
     },
     async findDriveBackup() {
+      return (await this.driveInfo())?.id || null;
+    },
+    async driveInfo() {
       const result=await this.requestGoogle('drive/v3/files',{
         q:"name = '"+driveFile+"' and trashed = false",
-        spaces:'appDataFolder',fields:'files(id,name,modifiedTime)',orderBy:'modifiedTime desc',pageSize:1,
+        spaces:'appDataFolder',fields:'files(id,name,modifiedTime,appProperties)',orderBy:'modifiedTime desc',pageSize:1,
       });
       if (!Array.isArray(result.files)) throw new Error('Could not read the Drive file list.');
-      return result.files[0]?.id || null;
+      return result.files[0] || null;
     },
     prepareSignIn() {
       if (this.tokenClient) return Promise.resolve();
@@ -473,6 +493,10 @@ const CloudManager = {
       },Math.min(delay,2_147_000_000));
     },
     signOut() {
+      clearTimeout(this.saveTimeout);
+      clearTimeout(this.profileRetry);
+      this.autoToken=this.autoAccount=null;
+      this.autoStatus('Sign in with Drive to sync changes.');
       this.cancelAuthorization();
       this.expired=false;
       clearTimeout(this.sessionRead);
@@ -500,9 +524,13 @@ const CloudManager = {
     },
     async fetchUserInfo() {
       const token=this.accessToken;
+      this.profileLoading=token;
+      clearTimeout(this.profileRetry);
       try {
         const data=await this.requestGoogle('oauth2/v3/userinfo');
         if (token!==this.accessToken) return false;
+        this.autoAccount=data.sub;
+        this.autoToken=token;
         this.profile={name:data.name,email:data.email,picture:data.picture};
         this.updateUI(true,this.profile);
         if (!this.sessionOnly && (this.sessionId ? localStorage.getItem(markerKey)===this.sessionId : localStorage.getItem('google_access_token')===token)) {
@@ -510,17 +538,21 @@ const CloudManager = {
           catch {this.log('Connected. Could not save the profile picture and account name.',true);return true;}
         }
         localStorage.removeItem(runtime.LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
+        if (data.sub && !this.sessionOnly) this.syncPreference();
         if (this.sessionOnly) this.log('Connected in this tab only. Browser storage is unavailable or full.',true);
         else if (!this.allows('drive')||(this.calendarEnabled && !this.allows('calendar'))) this.log('Connected. Review permissions to enable more features.');
         else if (this.shortGrant && !this.sessionId) this.log('Google gave temporary access. You can still upload or sync. Choose Stay signed in to try again.');
-        else if (!this.sessionId) this.log('Connected. Choose Upload or Sync.');
+        else if (!this.sessionId) this.log('Google account connected.');
         return true;
       } catch (error) {
         if (token!==this.accessToken) return false;
         if (error.status===401) this.markAuthorizationExpired();
-        else this.log('Could not load your Google profile. Check your connection.',true);
+        else {
+          this.log('Could not load your Google profile. Check your connection.',true);
+          this.profileRetry=setTimeout(()=>{if (token && token===this.accessToken) this.fetchUserInfo();},30000);
+        }
         return false;
-      }
+      } finally {if (this.profileLoading===token) this.profileLoading=null;}
     },
     log(msg, isError = false) {
       if (this.statusEl) {
@@ -600,10 +632,116 @@ const CloudManager = {
         avatar.src = user.picture;
       }
     },
-    scheduleSave() {
-      if (!this.accessToken || this.isRestoring) return;
+    autoStatus(text) {
+      this.lastSyncMessage=text;
+      const label=document.getElementById('cloud-auto-state');
+      if (label) label.textContent=text;
+    },
+    setAutoSync(enabled) {
+      localStorage.setItem('google_auto_sync',enabled?'on':'off');
+      this.syncPreference();
+    },
+    syncPreference() {
+      const enabled=localStorage.getItem('google_auto_sync')!=='off';
+      const control=document.getElementById('cloud-auto');
+      if (control) control.checked=enabled;
       clearTimeout(this.saveTimeout);
-      this.log('Local changes ready to upload');
+      if (!enabled) return this.autoStatus('Paused on this browser. Changes stay here.');
+      if (!this.allows('drive')) return this.autoStatus('Sign in with Drive to sync changes.');
+      // Coalesce first-run widget migrations with any immediate user edits.
+      this.queueSync(localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED)?1100:100);
+    },
+    scheduleSave(design=false) {
+      if (this.isRestoring || localStorage.temporary) return;
+      if (design) localStorage.setItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED,String(Date.now()));
+      if (!this.allows('drive') || localStorage.getItem('google_auto_sync')==='off') return;
+      this.autoStatus('Saved on this device. Waiting for Drive…');
+      this.queueSync(1100);
+    },
+    queueSync(delay=0) {
+      if (!this.autoAccount || this.autoToken!==this.accessToken || this.sessionOnly ||
+          !this.allows('drive') || localStorage.getItem('google_auto_sync')==='off') return;
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout=setTimeout(()=>this.runSync(),delay);
+    },
+    async runSync() {
+      const token=this.accessToken,owner=this.autoAccount;
+      const current=()=>owner && token && this.autoToken===token && token===this.accessToken &&
+        owner===this.autoAccount && !this.sessionOnly && this.allows('drive') &&
+        localStorage.getItem('google_auto_sync')!=='off' &&
+        (this.sessionId?localStorage.getItem(markerKey)===this.sessionId:localStorage.getItem('google_access_token')===token);
+      const conflict=()=>{
+        this.autoStatus('Sync paused. Choose Sync to review Drive or Upload to keep this dashboard.');
+        if (!this.warnedConflict && !document.hidden) {
+          this.warnedConflict=true;
+          notify('Drive sync paused. Review both copies in Account & backup.');
+        }
+      };
+      const check=async()=>{
+        if (!current()) return;
+        if (this.downloading || this.manualUpload || runtime.dashboardStore.unsaved) return this.queueSync(3000);
+        const state=readSync();
+        if (state.owner && state.owner!==owner) return conflict();
+        const stamp=localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED);
+        const dirty=(stamp!==state.stamp && !!stamp) ||
+          (!state.owner && !!localStorage.getItem('dashboard_workspace_v1'));
+        const remote=await this.driveInfo();
+        const unchanged=()=>current() && !runtime.dashboardStore.unsaved && !this.downloading && !this.manualUpload &&
+          stamp===localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED);
+        if (!unchanged()) return this.queueSync(1100);
+        const revision=remote?.appProperties?.dashboardRevision;
+        if (remote && (remote.id!==state.id || revision!==state.revision ||
+            (!revision && (!state.legacy || remote.modifiedTime!==state.modifiedTime)))) {
+          // Never decide competing edits by comparing two devices' clocks.
+          if (dirty) return conflict();
+          if (!runtime.dashboardStore.canRefresh()) {
+            this.autoStatus('Drive changes are ready. Finish editing to load them.');
+            if (!document.hidden) this.queueSync(5000);
+            return;
+          }
+          const data=await this.requestGoogle('drive/v3/files/'+encodeURIComponent(remote.id),{alt:'media'},{timeout:30000});
+          if (!unchanged() || !runtime.dashboardStore.canRefresh()) return this.queueSync(3000);
+          if (data.version!==2 || !data.modes?.widgets || !Number.isFinite(data.timestamp) ||
+              (revision && revision!==data.syncRevision)) return conflict();
+          if (!revision && state.id===remote.id && state.legacy===data.timestamp) {
+            recordSync(owner,remote.id,data,stamp,remote.modifiedTime);
+            return this.autoStatus('Up to date with Drive.');
+          }
+          this.isRestoring=true;
+          try {
+            runtime.applySettingsData(data);
+            recordSync(owner,remote.id,data,localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED),remote.modifiedTime);
+          } finally { this.isRestoring=false; }
+          return;
+        }
+        if (!remote && state.id) return conflict();
+        this.warnedConflict=false;
+        if (!dirty) {
+          if (!state.owner) localStorage.setItem(syncKey,JSON.stringify({owner,stamp}));
+          return this.autoStatus('Up to date with Drive.');
+        }
+        this.autoStatus('Saving to Google Drive…');
+        const sent=await this.saveToCloud({automatic:true,id:remote?.id,stamp,current});
+        if (!current()) return;
+        if (!sent) throw Error('Upload deferred');
+        if (stamp!==localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED)) return this.queueSync(500);
+        this.autoStatus('Saved to Google Drive.');
+      };
+      if (!current()) return;
+      if (this.syncing) return this.queueSync(1200);
+      this.syncing=true;
+      try {
+        if (navigator.locks) await navigator.locks.request('dashboard-drive-sync',check);
+        else await check();
+        this.retryDelay=0;
+      } catch (error) {
+        if (!current()) return;
+        if (error.status===401) return this.markAuthorizationExpired();
+        if (error.status===403) return this.handleDenied('drive',error);
+        this.autoStatus('Saved locally. Drive unavailable, retrying automatically.');
+        this.retryDelay=Math.min(120000,(this.retryDelay||2500)*2);
+        this.queueSync(this.retryDelay);
+      } finally {this.syncing=false;}
     },
     async uploadNow() {
       this.setUploadState();
@@ -613,7 +751,13 @@ const CloudManager = {
       if (!await confirmAction('Upload to Google Drive?', 'This replaces your Drive copy with this dashboard, including notes, photos, events and chats. AI keys and weather location stay on this device.', 'Upload')) return;
       if (token !== this.accessToken || runtime.dashboardStore.unsaved) return;
       this.setUploadState('busy', 'Preparing your dashboard…');
-      const uploaded = await this.saveToCloud();
+      this.manualUpload=true;
+      let uploaded;
+      try {
+        const upload=()=>token===this.accessToken && this.saveToCloud();
+        uploaded=navigator.locks?await navigator.locks.request('dashboard-drive-sync',upload):await upload();
+      } finally {this.manualUpload=false;}
+      if (uploaded) this.queueSync(1200);
       if (this.accessToken!==token) return;
       this.setUploadState(uploaded ? 'success' : 'error', uploaded ? 'Upload complete' : 'Upload failed — try again');
       if (uploaded) window.setTimeout(() => {
@@ -626,20 +770,24 @@ const CloudManager = {
       if (runtime.dashboardStore.unsaved) return this.log('Save pending edits before restoring from Drive.',true);
       await this.syncFromCloud({force:true,review:true});
     },
-    async saveToCloud() {
+    async saveToCloud({automatic=false,id,stamp,current}={}) {
       const token = this.accessToken;
       try {
-        this.setUploadState('busy', 'Connecting to Google Drive…');
-        if (!this.saveFileId) {
+        if (!automatic) this.setUploadState('busy', 'Connecting to Google Drive…');
+        if (automatic) this.saveFileId=id||null;
+        else if (!this.saveFileId) {
           const fileId=await this.findDriveBackup();
           if (this.accessToken!==token) return false;
           this.saveFileId=fileId;
         }
         if (runtime.dashboardStore.unsaved) throw new Error('Resolve unsaved edits before uploading.');
+        stamp??=localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED);
         const data = runtime.backupSnapshot();
+        data.syncRevision=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join('-');
         const fileContent = JSON.stringify(data,runtime.portableSetting);
         const metadata = {
           name: driveFile,
+          appProperties:{dashboardRevision:data.syncRevision},
           mimeType: 'application/json'
         };
 
@@ -658,13 +806,15 @@ const CloudManager = {
         ].join('\r\n');
         const method = this.saveFileId ? 'PATCH' : 'POST';
         const resource = this.saveFileId ? '/'+encodeURIComponent(this.saveFileId) : '';
-        this.setUploadState('busy', 'Uploading dashboard…');
+        if (automatic && !current()) return false;
+        if (!automatic) this.setUploadState('busy', 'Uploading dashboard…');
         const val=await this.requestGoogle('upload/drive/v3/files'+resource,{uploadType:'multipart'},{
           method,body,contentType:'multipart/related; boundary='+boundary,timeout:30000,
         });
         if (this.accessToken!==token) return false;
         if (!this.saveFileId && val.id) this.saveFileId = val.id;
-        this.log('Upload complete');
+        if (this.autoToken===token && (!automatic || current())) recordSync(this.autoAccount,this.saveFileId,data,stamp);
+        if (!automatic) this.log('Upload complete');
         return true;
       } catch (e) {
         if (this.accessToken !== token) return false;
@@ -719,6 +869,7 @@ const CloudManager = {
             const accepted = await runtime.reviewBackup(data,'Google Drive',{download:runtime.exportSettings,restore:backup=>{
               if (this.accessToken!==token || runtime.dashboardStore.unsaved) throw Error('Account or dashboard changed');
               runtime.applySettingsData(backup);
+              if (this.autoToken===token) recordSync(this.autoAccount,fileId,backup,localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED));
             }});
             if (this.accessToken===token && !accepted) this.log('Restore cancelled. Your dashboard is unchanged.');
           } else {

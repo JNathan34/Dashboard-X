@@ -831,6 +831,92 @@ test('a full storage warning keeps a downloadable draft and retry saves it',asyn
   assert.equal(await $('.one-button-notes-editor').innerText(),'Draft');
 });
 
+test('Drive autosaves edits, restores a fresh browser and protects competing changes',async t=>{
+  let copy,uploads=0,owner='account-one',fail=false;
+  const beforeOpen=async page=>{
+    await page.context().route('https://www.googleapis.com/**',async route=>{
+      const request=route.request(),url=new URL(request.url());
+      if (url.pathname.endsWith('/userinfo')) return route.fulfill({json:{sub:owner,name:'Autosave fixture'}});
+      if (fail) return route.abort();
+      if (url.pathname.startsWith('/upload/')) {
+        const boundary=request.headers()['content-type'].split('boundary=')[1];
+        const parts=request.postDataBuffer().toString().split('--'+boundary);
+        const data=JSON.parse(parts[2].split('\r\n\r\n')[1]);
+        assert.equal(JSON.parse(parts[1].split('\r\n\r\n')[1]).appProperties.dashboardRevision,data.syncRevision);
+        assert.ok(!JSON.stringify(data).includes('private-fixture-token'));
+        copy=data;
+        uploads++;
+        return route.fulfill({json:{id:'fixture'}});
+      }
+      if (url.searchParams.get('alt')==='media') return route.fulfill({json:copy});
+      return route.fulfill({json:{files:copy?[{id:'fixture',appProperties:{dashboardRevision:copy.syncRevision}}]:[]}});
+    });
+  };
+  const seed={google_token_expiry:Date.now()+3600000};
+  const open=async cards=>{
+    const ui=await dashboard(t,1440,900,{...cards,...seed},{beforeOpen:async page=>{
+      await beforeOpen(page);
+      await page.context().addInitScript(()=>{
+        localStorage.google_access_token='private-fixture-token';
+        localStorage.google_access_scopes='https://www.googleapis.com/auth/drive.appdata';
+      });
+    }});
+    return ui;
+  };
+  const a=await open(taskCards);
+  const note='.one-button-notes-editor';
+  await a.$(note).fill('Saved across devices');
+  await a.page.waitForFunction(()=>JSON.parse(localStorage.google_dashboard_sync_v1||'{}').revision);
+  assert.equal(uploads,1);
+  const b=await open({});
+  await b.page.waitForSelector(note,{timeout:10000});
+  assert.equal(await b.$(note).innerText(),'Saved across devices');
+  await b.click('#user-profile-pic');
+  await b.$('#cloud-auto').uncheck();
+  await b.page.waitForFunction(()=>localStorage.google_auto_sync==='off');
+  await b.key('Escape');
+  await b.$(note).fill('Local only while paused');
+  await b.page.waitForTimeout(1500);
+  assert.equal(uploads,1);
+  await b.click('#user-profile-pic');
+  await b.$('#cloud-auto').check();
+  await b.page.waitForFunction(()=>localStorage.google_auto_sync==='on');
+  await b.key('Escape');
+  fail=true;
+  await b.$(note).fill('Recover from offline');
+  await b.page.waitForTimeout(1500);
+  assert.equal(uploads,1);
+  fail=false;
+  await b.page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await b.page.waitForFunction(()=>JSON.parse(localStorage.google_dashboard_sync_v1).stamp===localStorage.dashboard_local_last_modified);
+  assert.equal(uploads,2);
+  assert.match(JSON.stringify(copy),/Recover from offline/);
+  await a.$(note).fill('Separate change');
+  await a.page.waitForTimeout(1700);
+  assert.equal(uploads,2);
+  assert.equal(await a.$(note).innerText(),'Separate change');
+  owner='account-two';
+  await a.reload();
+  await a.$(note).fill('Never copy to a different account');
+  await a.page.waitForTimeout(1600);
+  assert.equal(uploads,2);
+});
+
+test('idle tabs automatically follow saved dashboard edits without a Google account',async t=>{
+  const {page,$}=await dashboard(t,1440,900,taskCards);
+  const second=await page.context().newPage();
+  await second.goto(origin);
+  const note='.one-button-notes-editor';
+  await second.locator(note).waitFor();
+  await $(note).fill('Updated from the first tab');
+  await second.bringToFront();
+  await second.getByText('Updated from the first tab',{exact:true}).first().waitFor({timeout:6500});
+  const third=await page.context().newPage();
+  await third.goto(origin);
+  await third.locator(note).waitFor();
+  assert.equal(await third.locator(note).innerText(),'Updated from the first tab');
+});
+
 test('two tabs merge unrelated widget edits and ask before overwriting the same note',async t=>{
   const {page,$,saved,reload}=await dashboard(t,1440,900,taskCards);
   await $('.one-button-notes-editor').fill('Original');

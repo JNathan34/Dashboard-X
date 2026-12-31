@@ -1137,10 +1137,10 @@ function startDashboard() {
   const dashboardStore = createDashboardStore({
     keys: [STORAGE_KEYS.GLOBAL_SETTINGS, STORAGE_KEYS.MODE_SETTINGS.widgets,
       STORAGE_KEYS.MODE_APPS.widgets, STORAGE_KEYS.MODE_SITES.widgets,
-      ONE_BUTTON_WIDGET_SETTINGS_KEY, ONE_BUTTON_LAYOUT_KEY, pagesKey],
+      ONE_BUTTON_WIDGET_SETTINGS_KEY, ONE_BUTTON_LAYOUT_KEY, pagesKey, 'dashboard_designs_v1', 'dashboard_chat_histories'],
     modifiedKey:LOCAL_META_KEYS.LAST_MODIFIED,
     download:exportSettings,
-    onSave:() => { CloudManager.scheduleSave(); cacheLaunch(OneButtonEditor,localStorage); },
+    onSave:changed => { if (changed) CloudManager.scheduleSave(); cacheLaunch(OneButtonEditor,localStorage); },
   });
 
   recoveryDownload=exportSettings;
@@ -5708,7 +5708,7 @@ function startDashboard() {
         const trimmed = sanitized.map((d) => ({ ...d, preview: '' }));
         localStorage.setItem(DASHBOARD_DESIGNS_KEY, JSON.stringify(trimmed));
         if (typeof CloudManager !== 'undefined' && CloudManager && typeof CloudManager.scheduleSave === 'function') {
-          CloudManager.scheduleSave();
+          CloudManager.scheduleSave(true);
         }
         return { ok: true, degraded: true, error };
       } catch (error2) {
@@ -5717,7 +5717,7 @@ function startDashboard() {
     }
 
     if (typeof CloudManager !== 'undefined' && CloudManager && typeof CloudManager.scheduleSave === 'function') {
-      CloudManager.scheduleSave();
+      CloudManager.scheduleSave(true);
     }
     return { ok: true, degraded: false, error: null };
   }
@@ -6339,7 +6339,7 @@ function startDashboard() {
     if (localStorage.temporary===true) return notify('This is a temporary session. Your saved dashboard is unchanged.');
     if (dashboardStore.unsaved) return notify('Save pending edits before resetting.');
     const confirmed = await confirmAction('Reset your dashboard?',
-      'This removes your pages, layouts, apps, widgets, notes, tasks, local events, photos, designs, settings, weather location, AI keys and chats, including older dashboard saves in this browser. Your Google account and Drive backup stay unchanged.',
+      'This removes your pages, layouts, apps, widgets, notes, tasks, local events, photos, designs, settings, weather location, AI keys and chats, including older dashboard saves in this browser. Your Drive backup stays unchanged. Automatic sync pauses on this browser.',
       'Reset dashboard',{danger:true,download:exportSettings});
     if (!confirmed) return;
 
@@ -6350,7 +6350,7 @@ function startDashboard() {
         // A confirmed reset must not let those older copies reappear.
         [STORAGE_KEYS.LEGACY_SETTINGS,null], [STORAGE_KEYS.LEGACY_APPS,null], [STORAGE_KEYS.LEGACY_SITES,null],
         [STORAGE_KEYS.MODE_SETTINGS.classic,null], [STORAGE_KEYS.MODE_APPS.classic,null], [STORAGE_KEYS.MODE_SITES.classic,null],
-        [LOCAL_META_KEYS.CLOUD_PUSH_ON_START,null],
+        [LOCAL_META_KEYS.CLOUD_PUSH_ON_START,null], ['google_auto_sync','off'],
         [pagesKey,null], ['dashboard_launch_geometry_v1',null], ['dashboard_pages_v1',null], ['dashboard_last_page',null], ['dashboard_server_widget_access_v1',null],
         [DASHBOARD_DESIGNS_KEY,null], ['dashboard_chat_histories',null], ['dashboard_ai_profiles_v1',null],
         [STORAGE_KEYS.GLOBAL_SETTINGS,JSON.stringify({dashboardMode:'widgets'})],

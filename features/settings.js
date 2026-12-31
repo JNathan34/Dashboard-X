@@ -348,6 +348,9 @@ export function createSettings(runtime) {
           <label id="cloud-session-choice" hidden><span>Stay signed in for 30 days<small>Only on this browser. You can sign out at any time.</small></span>
             <input type="checkbox" id="cloud-remember" checked>
           </label>
+          <label><span>Automatic Drive sync<small id="cloud-auto-state" role="status">Save changes and restore them on your other devices when signed in.</small><small>Includes notes, photos and chats. AI keys stay on this device.</small></span>
+            <input type="checkbox" id="cloud-auto" checked>
+          </label>
           <label><span>Google Calendar<small>Show read-only events in Calendar and Agenda.</small></span>
             <input type="checkbox" id="cloud-calendar-enabled" disabled>
           </label>
@@ -399,6 +402,9 @@ export function createSettings(runtime) {
         runtime.CloudManager.rememberToggle.checked=true;
         runtime.CloudManager.handleAuthClick('extend');
       };
+      const auto=document.getElementById('cloud-auto');
+      auto.checked=localStorage.getItem('google_auto_sync')!=='off';
+      auto.onchange=()=>runtime.CloudManager.ensureLoaded().then(manager=>manager.setAutoSync(auto.checked));
       runtime.CloudManager.calendarToggle=document.getElementById('cloud-calendar-enabled');
       runtime.CloudManager.calendarToggle.onchange=event=>runtime.CloudManager.setCalendarEnabled(event.target.checked);
       runtime.CloudManager.permissionsEl=document.getElementById('cloud-permissions');
