@@ -1,4 +1,4 @@
-import{c as on,d as cn,f as un}from"./chunk-VD5BOBHF.js";import{p as nt,t as ln}from"./chunk-QBM6EFTI.js";import{c as M,d as Ze,e as Ee,f as tt,g as N,h as Ct}from"./chunk-T6QGWFH3.js";var _e=new WeakMap,vr=[["uil-list-checks","Make a plan",`Turn this into a realistic step-by-step plan with time estimates.
+import{c as on,d as cn,f as un}from"./chunk-DPMDC5FL.js";import{p as nt,t as ln}from"./chunk-O4TQTKIH.js";import{c as M,d as Ze,e as Ee,f as tt,g as N,h as Ct}from"./chunk-T6QGWFH3.js";var _e=new WeakMap,vr=[["uil-list-checks","Make a plan",`Turn this into a realistic step-by-step plan with time estimates.
 
 `],["uil-text-align-start","Summarise",`Summarise the main ideas and list any actions I need to take.
 

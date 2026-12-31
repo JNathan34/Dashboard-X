@@ -93,10 +93,14 @@ export function setupCards(editor,tools) {
     refresh:()=>client?.refresh()
   };
   const mayConnect=serviceOrigin() || (location.protocol==='https:' && /^\/(index\.html)?$/.test(location.pathname));
-  if (mayConnect && ['yes','pending'].includes(localStorage.getItem(enabledKey))) {
+  if (mayConnect) {
     // Start only after local shortcuts are usable. A regular start page never
     // waits for a session, a source server, or a third-party identity provider.
-    requestAnimationFrame(()=>loadClient().then(access=>access?.check()));
+    requestAnimationFrame(()=>{
+      if (['yes','pending'].includes(localStorage.getItem(enabledKey)) || shelf.querySelector('.live-widget')) {
+        loadClient().then(access=>access?.check());
+      }
+    });
   }
   if (mayConnect) window.addEventListener('storage',e=>{
     if (!client && e.key===enabledKey && e.newValue==='yes') loadClient().then(access=>access?.check());

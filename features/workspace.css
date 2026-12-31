@@ -319,3 +319,10 @@ body.one-button-mode.board-layout:not(.one-button-edit) #apps .compact-search.gl
 body.one-button-mode.board-layout:not(.one-button-edit) #apps .compact-search.glass-search:not(.reading-search) .search-wrapper {
   height:54px;justify-content:center;
 }
+
+#empty-board.needs-access > :is(p,div), #empty-board:not(.needs-access) #server-recovery,
+#server-recovery :is(.checking,.offline),
+body:is([data-server-state=checking],[data-server-state=offline]) #server-recovery .locked {display:none}
+body[data-server-state=checking] #server-recovery .checking,
+body[data-server-state=offline] #server-recovery .offline {display:inline}
+#empty-board #reconnect-server {margin-top:18px;background:#f7faff;color:#171d2b}

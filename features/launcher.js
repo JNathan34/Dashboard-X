@@ -102,6 +102,7 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     document.querySelector('[data-settings-target="settings-' + id + '-section"]')?.click();
   }
   byId('user-profile-pic').onclick = () => settingsPage('backup');
+  byId('reconnect-server').onclick = () => settingsPage('server');
   byId('wallpaper-btn').onclick = () => settingsPage('background');
   const setup=new URL(location.href);
   const panel=setup.searchParams.get('setup');

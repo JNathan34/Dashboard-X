@@ -300,6 +300,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
       elements.set(id,tile);
     }
     empty.hidden=!!list.length || searching;
+    if (!empty.hidden) empty.classList.toggle('needs-access',all.some(tile=>owns(tile.dataset.id) && tile.classList.contains('server-locked')));
     byId('simple-empty').hidden=!searching||!!list.length;
     const width=gridWidth();
     const height=innerHeight;

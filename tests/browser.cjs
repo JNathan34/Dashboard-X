@@ -3013,7 +3013,11 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('.confirm-action .primary');
   await p.locator('#dashboard-notice').filter({hasText:'Request updated'}).waitFor();
   assert.deepEqual(env.requests,[['1','approve']]);
+  // A temporary outage and a missing local hint must not strand a saved page.
+  await p.evaluate(()=>localStorage.removeItem('dashboard_private_enabled'));
+  await p.route('**/api/session',route=>route.fulfill({status:503,body:'unavailable'}),{times:1});
   await p.reload();
+  await p.locator('#server-recovery .offline').waitFor();
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready').length===13);
   assert.equal(await viewers.first().textContent(),'CinemaFan');
   const second=await context.newPage();
@@ -3030,8 +3034,9 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   }
   assert.equal((await context.cookies()).filter(c=>c.name==='__Host-dashboard').length,0);
   await p.reload();
-  await p.locator('#empty-board').waitFor();
-  await serverSettings();
+  await p.locator('#server-recovery .locked').waitFor();
+  assert.equal(await p.locator('#empty-add').isVisible(),false);
+  await click('#reconnect-server');
   await p.locator('#server-code').waitFor();
   assert.equal(await p.locator('#server-code').inputValue(),'');
 });

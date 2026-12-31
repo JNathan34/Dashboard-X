@@ -11,7 +11,7 @@ The optional Node service serves the [same dashboard](../README.md) and a small 
 3. Choose **Unlock widgets**, then **New server page** for an editable overview or **Add server widget** to choose individual cards.
 4. Use **Lock** to hide those cards and end the current session. If you use more than one address, lock each site separately.
 
-Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. Restarting the service ends private widget sessions. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
+Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. With `DASHBOARD_SESSION_DIR` set, sessions survive service restarts until they expire or you lock the device. Otherwise sessions end on restart. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
 
 The static build also lets you save a server address and open it. HTTP access on a LAN can show the ordinary start page. Unlocking requires the configured HTTPS origin.
 
@@ -31,6 +31,8 @@ Save the one-time code directly in a password manager. The command creates `priv
 node server.mjs
 ```
 
+For persistent widget access, point `DASHBOARD_SESSION_DIR` at a dedicated writable directory outside the public site, owned by the service account with mode 0700. Mount only this directory read-write. Use one server process per directory. It holds cookie fingerprints and absolute expiry times. Keep it out of backups so revoked sessions cannot be restored. Changing the admin code invalidates existing cookies.
+
 The service listens on port 3008 by default. `PORT`, `DASHBOARD_CONFIG` and `DASHBOARD_PUBLIC` override the port and the configuration and asset paths. Serve the application at the root of a dedicated HTTPS origin. In a container, use a non-root account and read-only mounts for code and data. Recreate or restart the service after changing the configuration or site files. It reads the asset manifest and compresses the site once at startup.
 
 ### Reverse proxy
@@ -44,7 +46,7 @@ Terminate TLS at a trusted proxy, preserve the public Host header and replace `X
 | `GET /api/dashboard` before login | `401` |
 | Private API using the LAN address | `403` |
 | Dashboard after a successful unlock | The picker adds private metrics and media cards. |
-| Lock or restart | A new dashboard data request requires another unlock. |
+| Lock | A new dashboard data request requires another unlock. |
 
 Each login issues an opaque Secure, HttpOnly, SameSite=Strict host cookie. Sessions live in the server process. Run a single instance per installation. Login attempts are rate limited. Protect the HTTPS origin and keep the code private.
 

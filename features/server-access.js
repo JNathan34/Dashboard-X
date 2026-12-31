@@ -67,7 +67,7 @@ export function createAccess(editor,origin,tools) {
   const settings=document.getElementById('settings-panel');
   let unlocked=false,ready=false,revision=0,checking,busy=false,verifiedAt=0,logoutPending=false;
   const live=createLive({request,linkTarget:tools.linkTarget,
-    save:(tile,patch)=>editor.setWidgetSettings(tile.dataset.id,patch,tile.dataset.widgetType),expired:()=>lock('Session expired. Unlock again to continue.')});
+    save:(tile,patch)=>editor.setWidgetSettings(tile.dataset.id,patch,tile.dataset.widgetType),expired:()=>{activate(false);check();}});
   async function request(path,data) {
     if (!supported) throw Error('Use the HTTPS dashboard.');
     const controller=new AbortController();
@@ -131,7 +131,17 @@ export function createAccess(editor,origin,tools) {
     if (document.getElementById('widget-picker-modal').classList.contains('open')) editor.picker.render();
     editor.refresh({persistLayout:false});
   }
+  let retryTimer,retryDelay=1500;
+  function retryLater() {
+    clearTimeout(retryTimer);
+    retryTimer=setTimeout(()=>{
+      if (!document.hidden && !logoutPending) check();
+    },retryDelay);
+    retryDelay=Math.min(30000,retryDelay*2);
+  }
   function lock(message,revoke=true) {
+    clearTimeout(retryTimer);
+    document.body.dataset.serverState='locked';
     revision++;
     checking=null;
     verifiedAt=0;
@@ -142,6 +152,8 @@ export function createAccess(editor,origin,tools) {
   function check() {
     if (!supported || busy || logoutPending) return;
     if (checking) return checking;
+    clearTimeout(retryTimer);
+    if (!unlocked) document.body.dataset.serverState='checking';
     const stamp=++revision;
     status('Checking access…');
     return checking=request('session').then(data=>{
@@ -150,12 +162,17 @@ export function createAccess(editor,origin,tools) {
       detected=true;
       verifiedAt=Date.now();
       const valid=data.unlocked;
+      retryDelay=1500;
+      document.body.dataset.serverState=valid?'online':'locked';
       activate(valid);
       updateFlag(valid?'yes':'no');
       status('');
     }).catch(error=>{
       if (revision!==stamp) return;
-      activate(false);status(error.message,true);
+      document.body.dataset.serverState='offline';
+      activate(false);
+      status(error.message,true);
+      if (localStorage.getItem(enabledKey)==='yes' || document.querySelector('.live-widget')) retryLater();
     }).finally(()=>{if (stamp===revision) checking=null;});
   }
   async function logout() {
@@ -178,6 +195,7 @@ export function createAccess(editor,origin,tools) {
   async function login(event) {
     event.preventDefault();
     if (busy || !supported) return;
+    clearTimeout(retryTimer);
     const form=event.target;
     const code=form.elements.code.value;
     if (!code.trim()) return;
@@ -193,6 +211,7 @@ export function createAccess(editor,origin,tools) {
       if (!result.unlocked) throw Error('Allow first-party cookies for this dashboard, then try again.');
       verifiedAt=Date.now();
       updateFlag('yes');
+      document.body.dataset.serverState='online';
       activate(true);
       busy=false;
       status('');
@@ -249,7 +268,7 @@ export function createAccess(editor,origin,tools) {
           </div>
           <label class="settings-inline-toggle"><input type="checkbox" name="remember"> Keep me connected for 30 days</label>
           <button class="settings-btn" type="submit"><i class="uil uil-lock-open"></i> Unlock widgets</button>
-          <p class="settings-subtitle">Use a trusted device. Restarting the server ends the session.</p>
+          <p class="settings-subtitle">Only stay connected on a trusted device. Lock this device to sign out.</p>
         </form>
         ${privateFeatures}
         <div id="server-online" hidden>
@@ -307,7 +326,7 @@ export function createAccess(editor,origin,tools) {
   if (supported) {
     function resume() {
       if (localStorage.getItem(enabledKey)==='pending') logout();
-      else if (unlocked || localStorage.getItem(enabledKey)==='yes') check();
+      else if (unlocked || localStorage.getItem(enabledKey)==='yes' || document.body.dataset.serverState==='offline') check();
     }
     window.addEventListener('storage',event=>{
       if (event.key!==enabledKey && event.key!==null) return;

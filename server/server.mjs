@@ -71,7 +71,7 @@ function sendFile(files,req,res,url) {
 
 export function makeServer(config,folder,{metrics=createMetrics(config),media=createMedia(config)}={}) {
   const files=snapshot(folder,config);
-  const gate=createGate(config);
+  const gate=createGate(config,process.env.DASHBOARD_SESSION_DIR);
   const google=googleSessions(config,gate.secure);
   return createServer({requestTimeout:15000,headersTimeout:10000},async (req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');

@@ -199,3 +199,27 @@ test('an upgraded dashboard keeps its existing admin code and issues a fresh ser
   await call('/api/session/logout',{method:'POST',headers:{...headers,cookie},body:'{}'});
   assert.equal((await call('/api/dashboard',{headers:{cookie}})).status,401);
 });
+
+test('private sessions survive a restart without saving cookies and stay revoked after locking',async t=>{
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'dashboard-access-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const {createGate}=await import('../server/session.mjs');
+  const {origin,config,code}=await setup(t);
+  async function request(cookie,body,route='/api/session',settings=config) {
+    const req=require('node:stream').Readable.from(body?[JSON.stringify(body)]:[]);
+    Object.assign(req,{headers:{host:new URL(origin).host,...writeHeaders(origin),cookie},method:body?'POST':'GET',socket:{encrypted:true}});
+    let result,headers;
+    await createGate(settings,dir).authorize(req,{writeHead(_,h){headers=h},end(x){result=JSON.parse(x)}},route);
+    return {unlocked:result.unlocked,cookie:headers['Set-Cookie']?.split(';')[0]};
+  }
+  for (const remember of [false,true]) {
+    const {cookie}=await request('',{code,remember});
+    const raw=await fs.readFile(path.join(dir,'widget-sessions.json'),'utf8');
+    assert.ok(!raw.includes(cookie.split('=')[1])&&!raw.includes(code));
+    assert.equal((await request(cookie)).unlocked,true);
+    assert.equal((await request(cookie,null,'/api/session',{...config,verifier:{digest:'0'.repeat(64)}})).unlocked,false);
+    await request(cookie,{},'/api/session/logout');
+    assert.equal((await request(cookie)).unlocked,false);
+  }
+});

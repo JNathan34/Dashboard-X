@@ -1,5 +1,7 @@
 // Optional private server. A static build never contains this file or the verifier.
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
+import {readFileSync,renameSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {promisify} from 'node:util';
 
 const derive=promisify(scrypt);
@@ -39,12 +41,39 @@ export async function readBody(req) {
 }
 
 // All writes, including opening and closing a session, must originate on this site.
-// Sessions are intentionally local to this server process and disappear on restart.
-export function createGate(config) {
+// Single server process. Persist only token fingerprints and absolute deadlines
+// in a dedicated private directory. Never store a usable cookie or admin code.
+export function createGate(config,directory) {
   const publicUrl=new URL(config.origin);
   if (publicUrl.protocol!=='https:' || publicUrl.origin!==config.origin) throw Error('Use a bare HTTPS origin for the dashboard server.');
   if (!/^[a-f0-9]{64}$/.test(config.verifier?.digest)) throw Error('A server access verifier is required.');
-  const sessions=new Map();
+  const file=directory && join(directory,'widget-sessions.json');
+  const fingerprint=token=>createHash('sha256').update([config.origin,config.verifier.digest,token].join(':')).digest('hex');
+  let sessions=new Map();
+  if (file) {
+    try {
+      const now=Date.now();
+      for (const [id,until] of JSON.parse(readFileSync(file,'utf8'))) {
+        if (/^[a-f0-9]{64}$/.test(id) && Number.isSafeInteger(until) && until>now && until<=now+lifetimes.remember*1000)
+          sessions.set(id,until);
+      }
+    } catch (error) {
+      if (error.code!=='ENOENT') throw Error('Cannot load private widget sessions.');
+    }
+  }
+  function commit(previous,token,until) {
+    const next=new Map(sessions);
+    if (previous) next.delete(fingerprint(previous));
+    if (token) {
+      if (next.size>=128) next.delete(next.keys().next().value);
+      next.set(fingerprint(token),until);
+    }
+    if (file) {
+      writeFileSync(file+'.tmp',JSON.stringify([...next]),{mode:0o600,flush:true});
+      renameSync(file+'.tmp',file);
+    }
+    sessions=next;
+  }
   const limits=new Map();
   let attempts=[],verifying=0;
   const tokenFor=req=>String(req.headers.cookie||'').split(/;\s*/).find(v=>v.startsWith(cookie+'='))?.slice(cookie.length+1);
@@ -52,7 +81,7 @@ export function createGate(config) {
   const secure=req=>req.headers.host===publicUrl.host && (req.socket.encrypted || (config.trustProxy && req.headers['x-forwarded-proto']?.split(',')[0].trim()==='https'));
   function valid(req) {
     const token=tokenFor(req);
-    return !!token && sessions.get(token)>Date.now();
+    return !!token && sessions.get(fingerprint(token))>Date.now();
   }
   function prune(now) {
     for (const [id,until] of sessions) if (until<=now) sessions.delete(id);
@@ -74,7 +103,7 @@ export function createGate(config) {
       return false;
     }
     if (path==='/api/session/logout' && req.method==='POST') {
-      sessions.delete(tokenFor(req));
+      commit(tokenFor(req));
       reply(res,200,{unlocked:false},{'Set-Cookie':cookieFor('',0)});
       return false;
     }
@@ -96,11 +125,9 @@ export function createGate(config) {
       finally {verifying--;}
       if (!accepted) return reject(401,'Check the admin code and try again.');
       limits.delete(ip);
-      sessions.delete(tokenFor(req));
-      if (sessions.size>=128) sessions.delete(sessions.keys().next().value);
       const token=randomBytes(32).toString('hex');
       const ttl=data.remember===true ? lifetimes.remember : lifetimes.tab;
-      sessions.set(token,now+ttl*1000);
+      commit(tokenFor(req),token,now+ttl*1000);
       reply(res,200,{unlocked:true},{'Set-Cookie':cookieFor(token,data.remember===true ? ttl : null)});
       return false;
     }

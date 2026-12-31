@@ -306,7 +306,7 @@ export function createLive({request,linkTarget,expired,save}) {
       }
     } catch (error) {
       if (stamp!==version) return;
-      if ([401,403].includes(error.status)) return expired();
+      if (error.status===401) return expired();
       source.error=true;
       source.data=null;
       source.time=Date.now();
