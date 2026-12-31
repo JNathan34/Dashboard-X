@@ -288,6 +288,35 @@ const CloudManager = {
       if (!result || typeof result!=='object') throw new Error('Could not read the Google response.');
       return result;
     },
+    // A separate app-data file survives dashboard replacements. Never merge
+    // the access key into settings, exports, the sync record or local storage.
+    async serverLink(value) {
+      const token=this.accessToken,owner=this.autoAccount;
+      const current=()=>owner && token && this.accessToken===token && this.autoToken===token && this.autoAccount===owner;
+      if (!current() || !this.allows('drive')) throw Error('Connect Drive first.');
+      const name='dashboard-private-access-v1.json';
+      const list=await this.requestGoogle('drive/v3/files',{
+        q:"name = '"+name+"' and trashed = false",spaces:'appDataFolder',
+        fields:'files(id,name)',orderBy:'modifiedTime desc',pageSize:1
+      });
+      if (!current() || !Array.isArray(list.files)) throw Error('Drive account changed.');
+      const file=list.files.find(file=>file.name===name);
+      const resource=file?'/'+encodeURIComponent(file.id):'';
+      if (value===undefined) {
+        if (!file) return null;
+        const saved=await this.requestGoogle('drive/v3/files'+resource,{alt:'media'});
+        return current() && saved.owner===owner && /^[a-f0-9]{64}$/.test(saved.key)?saved.key:null;
+      }
+      if (!value && !file) return;
+      const boundary='server_'+Date.now().toString(36);
+      const part='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n';
+      const metadata=file?{}:{name,parents:['appDataFolder'],mimeType:'application/json'};
+      const body=part+JSON.stringify(metadata)+'\r\n'+part+JSON.stringify({owner,key:value})+'\r\n--'+boundary+'--\r\n';
+      await this.requestGoogle('upload/drive/v3/files'+resource,{uploadType:'multipart'},{
+        method:file?'PATCH':'POST',body,contentType:'multipart/related; boundary='+boundary
+      });
+      if (!current()) throw Error('Drive account changed.');
+    },
     async findDriveBackup() {
       return (await this.driveInfo())?.id || null;
     },
@@ -453,6 +482,7 @@ const CloudManager = {
       if (this.sessionId) return this.restoreGoogle(this.sessionId,true);
       this.cancelAuthorization();
       this.expired=true;
+      if (localStorage.getItem('dashboard_drive_access_owner')) runtime.OneButtonEditor.server?.signOut();
       window.clearTimeout(this.tokenExpiryTimer);
       if (localStorage.getItem('google_access_token')===this.accessToken) {
         localStorage.removeItem('google_access_token');
@@ -493,6 +523,7 @@ const CloudManager = {
       },Math.min(delay,2_147_000_000));
     },
     signOut() {
+      if (localStorage.getItem('dashboard_drive_access_owner')) runtime.OneButtonEditor.server?.signOut();
       clearTimeout(this.saveTimeout);
       clearTimeout(this.profileRetry);
       this.autoToken=this.autoAccount=null;
@@ -538,7 +569,10 @@ const CloudManager = {
           catch {this.log('Connected. Could not save the profile picture and account name.',true);return true;}
         }
         localStorage.removeItem(runtime.LOCAL_META_KEYS.CLOUD_PUSH_ON_START);
-        if (data.sub && !this.sessionOnly) this.syncPreference();
+        if (data.sub && !this.sessionOnly) {
+          this.syncPreference();
+          if (location.protocol==='https:' && (this.allows('drive') || localStorage.getItem('dashboard_drive_access_owner'))) runtime.OneButtonEditor.server?.drive();
+        }
         if (this.sessionOnly) this.log('Connected in this tab only. Browser storage is unavailable or full.',true);
         else if (!this.allows('drive')||(this.calendarEnabled && !this.allows('calendar'))) this.log('Connected. Review permissions to enable more features.');
         else if (this.shortGrant && !this.sessionId) this.log('Google gave temporary access. You can still upload or sync. Choose Stay signed in to try again.');

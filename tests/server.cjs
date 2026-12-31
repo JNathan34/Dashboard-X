@@ -211,8 +211,22 @@ test('private sessions survive a restart without saving cookies and stay revoked
     Object.assign(req,{headers:{host:new URL(origin).host,...writeHeaders(origin),cookie},method:body?'POST':'GET',socket:{encrypted:true}});
     let result,headers;
     await createGate(settings,dir).authorize(req,{writeHead(_,h){headers=h},end(x){result=JSON.parse(x)}},route);
-    return {unlocked:result.unlocked,cookie:headers['Set-Cookie']?.split(';')[0]};
+    return {key:result.key,unlocked:result.unlocked,cookie:headers['Set-Cookie']?.split(';')[0]};
   }
+  const drive=(cookie,action,key)=>request(cookie,{action,key},'/api/session/drive');
+  const admin=await request('',{code});
+  assert.equal((await drive('','link')).key,undefined);
+  const {key}=await drive(admin.cookie,'link');
+  assert.match(key,/^[0-9a-f]{64}$/);
+  assert.ok(!(await fs.readFile(path.join(dir,'widget-sessions.json'),'utf8')).includes(key));
+  assert.equal((await drive('','restore','0'.repeat(64))).unlocked,undefined);
+  const restored=await drive('','restore',key);
+  assert.ok(restored.unlocked);
+  assert.ok((await request(restored.cookie)).unlocked);
+  assert.equal((await drive(restored.cookie,'link')).key,undefined);
+  await drive(admin.cookie,'unlink',key);
+  assert.equal((await request(restored.cookie)).unlocked,false);
+  assert.equal((await drive('','restore',key)).unlocked,undefined);
   for (const remember of [false,true]) {
     const {cookie}=await request('',{code,remember});
     const raw=await fs.readFile(path.join(dir,'widget-sessions.json'),'utf8');

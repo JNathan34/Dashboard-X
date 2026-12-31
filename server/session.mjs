@@ -49,11 +49,17 @@ export function createGate(config,directory) {
   if (!/^[a-f0-9]{64}$/.test(config.verifier?.digest)) throw Error('A server access verifier is required.');
   const file=directory && join(directory,'widget-sessions.json');
   const fingerprint=token=>createHash('sha256').update([config.origin,config.verifier.digest,token].join(':')).digest('hex');
-  let sessions=new Map();
+  let sessions=new Map(),linked=new Set(),grant=null;
   if (file) {
     try {
       const now=Date.now();
-      for (const [id,until] of JSON.parse(readFileSync(file,'utf8'))) {
+      const saved=JSON.parse(readFileSync(file,'utf8'));
+      // The original file was just an array of session fingerprints.
+      if (!Array.isArray(saved)) {
+        grant=saved.grant||null;
+        linked=new Set(saved.linked||[]);
+      }
+      for (const [id,until] of saved.sessions||saved) {
         if (/^[a-f0-9]{64}$/.test(id) && Number.isSafeInteger(until) && until>now && until<=now+lifetimes.remember*1000)
           sessions.set(id,until);
       }
@@ -61,18 +67,21 @@ export function createGate(config,directory) {
       if (error.code!=='ENOENT') throw Error('Cannot load private widget sessions.');
     }
   }
-  function commit(previous,token,until) {
+  function commit(previous,token,until,fromDrive=false,nextGrant=grant) {
     const next=new Map(sessions);
+    if (grant!==nextGrant) for (const id of linked) next.delete(id);
     if (previous) next.delete(fingerprint(previous));
     if (token) {
       if (next.size>=128) next.delete(next.keys().next().value);
       next.set(fingerprint(token),until);
     }
+    const ids=new Set([...linked].filter(id=>next.has(id)));
+    if (fromDrive) ids.add(fingerprint(token));
     if (file) {
-      writeFileSync(file+'.tmp',JSON.stringify([...next]),{mode:0o600,flush:true});
+      writeFileSync(file+'.tmp',JSON.stringify({sessions:[...next],linked:[...ids],grant:nextGrant}),{mode:0o600,flush:true});
       renameSync(file+'.tmp',file);
     }
-    sessions=next;
+    sessions=next;linked=ids;grant=nextGrant;
   }
   const limits=new Map();
   let attempts=[],verifying=0;
@@ -105,6 +114,33 @@ export function createGate(config,directory) {
     if (path==='/api/session/logout' && req.method==='POST') {
       commit(tokenFor(req));
       reply(res,200,{unlocked:false},{'Set-Cookie':cookieFor('',0)});
+      return false;
+    }
+    if (path==='/api/session/drive' && req.method==='POST') {
+      let data;
+      try {data=await readBody(req);} catch {return reject(400,'Invalid request.');}
+      const previous=tokenFor(req);
+      const current=valid(req);
+      const restored=current && linked.has(fingerprint(previous));
+      const matches=grant && /^[a-f0-9]{64}$/.test(data?.key) && fingerprint('drive:'+data.key)===grant;
+      if (data?.action==='restore') {
+        if (!matches) return reject(401,'Server access is no longer linked.');
+        if (current) {reply(res,200,{unlocked:true});return false;}
+        const token=randomBytes(32).toString('hex');
+        commit(previous,token,now+lifetimes.tab*1000,true);
+        reply(res,200,{unlocked:true},{'Set-Cookie':cookieFor(token,null)});
+        return false;
+      }
+      if (!current) return reject(401,'Unlock the server first.');
+      if (data?.action==='unlink' && (matches || !restored)) {
+        commit(null,null,null,false,null);
+        reply(res,200,{unlocked:!restored},restored?{'Set-Cookie':cookieFor('',0)}:{});
+        return false;
+      }
+      if (data?.action!=='link'||restored) return reject(403,'Unlock with the admin code first.');
+      const key=randomBytes(32).toString('hex');
+      commit(null,null,null,false,fingerprint('drive:'+key));
+      reply(res,200,{key});
       return false;
     }
     if (path==='/api/session' && req.method==='POST') {

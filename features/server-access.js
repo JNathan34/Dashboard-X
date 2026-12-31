@@ -91,6 +91,106 @@ export function createAccess(editor,origin,tools) {
       throw Error('Could not reach the server. Check your connection and retry.');
     } finally {clearTimeout(timeout);}
   }
+  const cloud=tools.cloud;
+  const ownerKey='dashboard_drive_access_owner',pauseKey='dashboard_drive_access_paused';
+  let linkedOwner='',driveRevision=0;
+  const owner=()=>cloud?.accessToken && cloud.autoToken===cloud.accessToken && !cloud.sessionOnly &&
+    cloud.allows('drive') && cloud.autoAccount || '';
+  function driveControls() {
+    if (!ready || !supported || !root.querySelector('#server-drive')) return;
+    const account=owner();
+    const linked=account && linkedOwner===account;
+    const label=cloud?.profile?.email || cloud?.profile?.name || 'Google Drive';
+    root.querySelector('#server-drive').hidden=!account;
+    root.querySelector('#server-drive').textContent=linked?'Unlink from '+label:'Save access to '+label;
+    root.querySelector('#server-drive-note').textContent=linked?'Sign in with this Google account to restore private widgets on other devices.':
+      account?'Link this Google account for automatic access. This replaces any previous Google link.':'Sign in with Google Drive to use this server on your other devices.';
+    root.querySelector('#server-save-choice').hidden=!account;
+    root.querySelector('#server-save-name').textContent='Save server access to '+label;
+    root.querySelector('#server-restore').hidden=!account || unlocked || !localStorage.getItem(pauseKey);
+  }
+  async function drive(force=false) {
+    const account=owner();
+    const stamp=++driveRevision;
+    if (!supported) return;
+    const prior=localStorage.getItem(ownerKey);
+    if (prior && prior!==account) await signOut();
+    if (!account) return driveControls();
+    driveControls();
+    if (busy || logoutPending || (!force && localStorage.getItem(pauseKey))) return;
+    const remember=localStorage.getItem(ownerKey)===account;
+    if (remember) linkedOwner=account;
+    const current=()=>account===owner() && stamp===driveRevision && !logoutPending;
+    try {
+      const key=await cloud.serverLink();
+      if (!current() || busy) return;
+      if (!key) {
+        linkedOwner='';
+        if (force) status('No saved access for this Google account. Unlock with your code.');
+        return;
+      }
+      await checking;
+      if (!current() || busy) return;
+      await request('session/drive',{action:'restore',key});
+      if (!current()) {
+        await request('session/logout',{});
+        return;
+      }
+      linkedOwner=account;
+      localStorage.setItem(ownerKey,account);
+      localStorage.removeItem(pauseKey);
+      await check();
+    } catch (err) {
+      if (current() && err.status===401) {
+        linkedOwner='';
+        localStorage.removeItem(ownerKey);
+        status('This link expired. Unlock with your code to reconnect.',true);
+      } else if (current() && (force || remember)) {
+        status('Could not reach Drive. Reconnect or try again.',true);
+      }
+    } finally {driveControls();}
+  }
+  async function saveAccess(unlink=false) {
+    const account=owner();
+    if (!account || !unlocked || busy) return;
+    ++driveRevision;
+    busy=true;
+    status(unlink?'Unlinking…':'Saving access to Drive…');
+    try {
+      if (unlink) {
+        const key=await cloud.serverLink();
+        if (owner()!==account) return;
+        const result=await request('session/drive',{action:'unlink',key});
+        linkedOwner='';
+        localStorage.removeItem(ownerKey);
+        if (!result.unlocked) lock('Server locked.');
+        if (owner()===account) await cloud.serverLink(null);
+      } else {
+        const {key}=await request('session/drive',{action:'link'});
+        if (owner()!==account || !/^[a-f0-9]{64}$/.test(key)) throw Error();
+        await cloud.serverLink(key);
+        if (owner()!==account) return;
+        linkedOwner=account;
+        localStorage.setItem(ownerKey,account);
+        localStorage.removeItem(pauseKey);
+      }
+      status(unlink?'Google access removed.':'Server access saved to Google Drive.');
+    } catch {
+      status(unlink?'Could not finish unlinking. Check Drive and try again.':'Could not save access. Check Drive and unlock with your code to retry.',true);
+    } finally {
+      busy=false;
+      for (const btn of root.querySelectorAll('button')) btn.disabled=false;
+      root.querySelector('#server-code').disabled=false;
+      driveControls();
+    }
+  }
+  async function signOut() {
+    linkedOwner='';
+    localStorage.removeItem(ownerKey);
+    if (busy) {revision++;busy=false;}
+    await logout();
+    driveControls();
+  }
   function status(message,error=false) {
     if (!ready||!supported||!root.querySelector('#server-login')) return;
     const status=root.querySelector('[role=status]');
@@ -105,6 +205,7 @@ export function createAccess(editor,origin,tools) {
     root.querySelector('.server-features').hidden=unlocked||logoutPending;
     root.querySelector('#server-code').disabled=busy;
     for (const btn of root.querySelectorAll('button')) btn.disabled=busy;
+    driveControls();
   }
   function activate(value) {
     const changed=value!==unlocked;
@@ -203,6 +304,8 @@ export function createAccess(editor,origin,tools) {
     busy=true;
     checking=null;
     const stamp=++revision;
+    const link=owner() && form.elements.drive.checked?owner():'';
+    ++driveRevision;
     status('Unlocking…');
     try {
       await request('session',{code,remember:form.elements.remember.checked});
@@ -216,6 +319,7 @@ export function createAccess(editor,origin,tools) {
       busy=false;
       status('');
       root.querySelector('#server-add').focus();
+      if (link && link===owner()) await saveAccess();
     } catch (error) {
       if (revision!==stamp) return;
       busy=false;
@@ -250,6 +354,7 @@ export function createAccess(editor,origin,tools) {
           <i class="uil uil-shield" aria-hidden="true"></i><span></span><strong></strong>
         </div>
         <p role="status" aria-live="polite"></p>
+        <button id="server-restore" class="settings-btn" hidden>Restore access from Google Drive</button>
         <form id="server-login" class="server-form" autocomplete="off">
           <div class="code-help">
             <strong>Unlock your server</strong>
@@ -266,6 +371,7 @@ export function createAccess(editor,origin,tools) {
               <p>Open <b>Dashboard-X-admin-code.txt</b> and copy the single line. For another installation, use the code from its owner.</p>
             </details>
           </div>
+          <label class="settings-inline-toggle" id="server-save-choice" hidden><input type="checkbox" name="drive" checked><span id="server-save-name"></span></label>
           <label class="settings-inline-toggle"><input type="checkbox" name="remember"> Keep me connected for 30 days</label>
           <button class="settings-btn" type="submit"><i class="uil uil-lock-open"></i> Unlock widgets</button>
           <p class="settings-subtitle">Only stay connected on a trusted device. Lock this device to sign out.</p>
@@ -280,6 +386,8 @@ export function createAccess(editor,origin,tools) {
             <i class="uil uil-layers" aria-hidden="true"></i><span>New server page<small>Start with 13 widgets and add more anytime</small></span>
             <i class="uil uil-chevron-right" aria-hidden="true"></i>
           </button>
+          <p id="server-drive-note" class="settings-subtitle"></p>
+          <button id="server-drive" class="settings-btn" hidden></button>
           <button id="server-lock" class="settings-btn"><i class="uil uil-lock" aria-hidden="true"></i> Lock this device</button>
         </div>
         <button class="settings-btn" id="server-retry" hidden>Retry locking</button>`;
@@ -302,7 +410,13 @@ export function createAccess(editor,origin,tools) {
           root.querySelector('#server-login [type=submit]').focus();
         } catch {status('Choose the text file containing just your dashboard code.',true);}
       };
-      root.querySelector('#server-lock').onclick=logout;
+      root.querySelector('#server-lock').onclick=()=>{
+        ++driveRevision;
+        if (owner() || linkedOwner || localStorage.getItem(ownerKey)) localStorage.setItem(pauseKey,'yes');
+        logout();
+      };
+      root.querySelector('#server-restore').onclick=()=>drive(true);
+      root.querySelector('#server-drive').onclick=()=>saveAccess(linkedOwner===owner());
       root.querySelector('#server-retry').onclick=logout;
       root.querySelector('#server-add').onclick=()=>{
         if (!unlocked) return;
@@ -326,6 +440,7 @@ export function createAccess(editor,origin,tools) {
   if (supported) {
     function resume() {
       if (localStorage.getItem(enabledKey)==='pending') logout();
+      else if (!unlocked && owner() && !localStorage.getItem(pauseKey) && localStorage.getItem(ownerKey)) drive();
       else if (unlocked || localStorage.getItem(enabledKey)==='yes' || document.body.dataset.serverState==='offline') check();
     }
     window.addEventListener('storage',event=>{
@@ -345,6 +460,6 @@ export function createAccess(editor,origin,tools) {
     });
     if (localStorage.getItem(enabledKey)==='pending') logout();
   }
-  return {get unlocked(){return unlocked;},show,check,render:live.render,remove:live.remove,
+  return {get unlocked(){return unlocked;},show,check,drive,signOut,render:live.render,remove:live.remove,
     refresh:()=>{if (unlocked) live.refresh();}};
 }

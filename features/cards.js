@@ -112,6 +112,8 @@ export function setupCards(editor,tools) {
     get unlocked(){return !!client?.unlocked;},
     get groups(){return client?.unlocked ? liveGroups:[];},
     protectedType,
+    drive:()=>loadClient().then(access=>access?.drive()),
+    signOut:()=>loadClient().then(access=>access?.signOut()),
     show:()=>loadClient().then(access=>access?.show()),
     refresh:()=>client?.refresh()
   };

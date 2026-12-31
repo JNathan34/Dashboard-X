@@ -1238,7 +1238,7 @@ function startDashboard() {
       this.bindWidgetSettingsEvents();
       this.loadLayout();
       this.loadWidgetSettings();
-      this.cards=setupCards(this,{linkTarget,normalizeDashboardUrl,calendar:CalendarManager,settings:currentSettings});
+      this.cards=setupCards(this,{cloud:CloudManager,linkTarget,normalizeDashboardUrl,calendar:CalendarManager,settings:currentSettings});
       this.server=this.cards.server;
       this.launcher = createLauncher({
         editor: this, getApps: () => APPS, saveLinks, generateApps, openSettings,

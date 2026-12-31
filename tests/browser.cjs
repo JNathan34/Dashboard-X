@@ -5183,3 +5183,66 @@ test('widget batches survive filtering and add together with distinct slots',asy
     assert.ok(a && b && (a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
   }
 });
+
+for (const pages of [false,true]) test('Drive restores private access without copying the admin code '+(pages?'Pages':'Server'),async t=>{
+  const env=await require('./server-fixture.cjs').fixture({pages,tls:true});
+  t.after(()=>env.close());
+  let saved;
+  async function device() {
+    const c=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block'});
+    t.after(()=>c.close());
+    c.setDefaultTimeout(7000);
+    await c.route(url=>url.origin!==env.origin,async route=>{
+      const r=route.request(),url=new URL(r.url());
+      if (url.host!=='www.googleapis.com') return route.abort();
+      if (url.pathname.endsWith('/userinfo')) return route.fulfill({json:{sub:'account1',email:'owner@example.test',name:'Owner'}});
+      if (url.pathname.startsWith('/upload/')) {
+        const parts=r.postData().split('--'+r.headers()['content-type'].split('boundary=')[1]);
+        assert.ok(!r.postData().includes(env.code));
+        saved=JSON.parse(parts[2].split('\r\n\r\n')[1]);
+        return route.fulfill({json:{id:'link'}});
+      }
+      if (url.pathname.endsWith('/link')) return route.fulfill({json:saved});
+      return route.fulfill({json:{files:saved && url.searchParams.get('q')?.includes('private-access')?[{id:'link',name:'dashboard-private-access-v1.json'}]:[]}});
+    });
+    await c.addInitScript(()=>{
+      if (localStorage.started) return;
+      localStorage.started='1';
+      localStorage.google_access_token='test-only';
+      localStorage.google_token_expiry=String(Date.now()+3600000);
+      localStorage.google_access_scopes='https://www.googleapis.com/auth/drive.appdata';
+    });
+    const p=await c.newPage();
+    await p.goto(env.origin);
+    await p.locator('#user-profile-pic[title=Owner]').waitFor();
+    return p;
+  }
+  const settings=async p=>{
+    await p.click('#settings-icon');
+    await p.click('[data-settings-target=settings-server-section]');
+  };
+  const a=await device();
+  await settings(a);
+  await a.locator('#server-save-choice').waitFor();
+  await a.fill('#server-code',env.code);
+  await a.click('#server-login button[type=submit]');
+  await a.locator('#server-drive:has-text("Unlink")').waitFor();
+  assert.match(saved.key,/^[a-f0-9]{64}$/);
+  const b=await device();
+  await b.waitForFunction(()=>localStorage.dashboard_private_enabled==='yes');
+  assert.ok(!await b.evaluate(key=>JSON.stringify(localStorage).includes(key),saved.key));
+  await settings(b);
+  await b.click('#server-lock');
+  await b.waitForFunction(()=>localStorage.dashboard_private_enabled==='no');
+  await b.reload();
+  await settings(b);
+  await b.locator('#server-restore').waitFor();
+  await b.click('#server-restore');
+  await b.locator('#server-drive:has-text("Unlink")').waitFor();
+  await b.click('[data-settings-target=settings-backup-section]');
+  await b.click('#cloud-auth-btn');
+  await b.waitForFunction(()=>localStorage.dashboard_private_enabled==='no');
+  await a.click('#server-drive');
+  await a.locator('#server-drive:has-text("Save access")').waitFor();
+  assert.equal(saved.key,null);
+});
