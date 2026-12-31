@@ -207,7 +207,7 @@ test('profile photo, Settings and Edit scale with the cards in both corner style
   }
 });
 
-test('a click just outside each tiny corner icon opens its own full-size controls',async t=>{
+test('a click just outside each tiny corner icon opens the intended controls',async t=>{
   const p=await context(t);
   await resize(p,[390,844]);
   const [avatar,gear,pencil]=(await corners(p)).buttons;
@@ -222,7 +222,7 @@ test('a click just outside each tiny corner icon opens its own full-size control
   }
   await press(pencil);
   await p.locator('#edit-tools').waitFor();
-  assert.ok((await p.locator('#edit-tools #single-button-edit-btn').boundingBox()).height>=32);
+  await p.locator('#edit-tools #single-button-edit-btn').click({trial:true});
   await edit(p);
   await p.locator('#dock-actions').waitFor();
   assert.deepEqual((await corners(p)).buttons,[avatar,gear,pencil]);
@@ -253,6 +253,43 @@ test('the scaled profile clears the Simple apps filter and groups on saved phone
       assert.equal(await state(p),saved);
     }
   }
+});
+
+test('the bottom hotbar scales with the cards without dropping labels or moving controls',async t=>{
+  const p=await context(t,1.25);
+  await edit(p);
+  const saved=await state(p);
+  const measure=()=>p.evaluate(()=>{
+    const bar=document.querySelector('#edit-tools');
+    const box=bar.getBoundingClientRect();
+    const buttons=[...bar.querySelectorAll('button')].filter(el=>el.offsetWidth);
+    return {
+      card:document.querySelector('a.apps-item:not(.other-page)').getBoundingClientRect().width,
+      labels:bar.innerText,
+      dimensions:[box.width,box.height,innerHeight-box.bottom,...buttons.flatMap(el=>{
+        const b=el.getBoundingClientRect();
+        return [b.x-box.x,b.y-box.y,b.width,b.height];
+      })],
+      reachable:buttons.every(el=>{
+        const b=el.getBoundingClientRect();
+        return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('button')===el;
+      })
+    };
+  });
+  const base=await measure();
+  for (const size of [desktop,[1366,660],[960,460],[800,600],[390,844],[320,180],[2560,1440],desktop]) {
+    await resize(p,size);
+    await inspect(p,'edit hotbar');
+    const current=await measure(),ratio=current.card/base.card;
+    assert.equal(current.labels,base.labels);
+    assert.ok(current.reachable,'hotbar hit test at '+size);
+    assert.equal(current.dimensions.length,base.dimensions.length);
+    // WebKit rounds the fixed bottom inset to a device pixel before scaling.
+    current.dimensions.forEach((n,i)=>assert.ok(Math.abs(n-base.dimensions[i]*ratio)<(i===2?1:.3),
+      'hotbar dimension '+i+' at '+size+' was '+n+' expected '+base.dimensions[i]*ratio));
+    assert.equal(await state(p),saved);
+  }
+  await edit(p);
 });
 
 test('both carousel buttons and chevrons follow the grid scale with a usable click area',async t=>{

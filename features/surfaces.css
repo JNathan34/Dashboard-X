@@ -9,7 +9,6 @@
   --soft-text:#e0e5ef;
   --soft-hover:rgb(255 255 255 / .13);
   --control-scale:1;
-  --corner-bottom:max(18px,env(safe-area-inset-bottom));
 }
 @supports not (backdrop-filter:blur(2px)) {
   :root {--glass-tint:#182131ec;--glass-panel:#181e2bf7}
@@ -23,7 +22,7 @@ body.one-button-mode.board-layout :is(#container,#apps) {
 }
 body.one-button-mode.board-layout #container {overflow:clip}
 body.one-button-mode.board-layout #info-section {display:none!important}
-/* Scale each floating control in place. Keep the edit toolbar at screen size. */
+/* Scale floating controls around their viewport anchors. */
 body.one-button-mode.board-layout .launcher-header {
   position:fixed;inset:0;padding:0;z-index:180;pointer-events:none;
   --control-target:calc(26px / var(--control-scale));
@@ -70,8 +69,9 @@ body.one-button-mode.board-layout.compact-dock .launcher-header #dock-actions #s
 body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic):hover {background:#293244cc}
 body.one-button-mode.one-button-edit .launcher-header :is(#dock-actions,#user-profile-pic) {display:none!important}
 body.one-button-mode.one-button-edit .launcher-header #edit-tools {
-  display:flex;position:fixed;inset:auto auto var(--corner-bottom) 50%;transform:translateX(-50%);
-  width:max-content;max-width:calc(100vw - 20px);padding:8px;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center;
+  display:flex;position:fixed;inset:auto auto max(calc(18px * var(--control-scale)),env(safe-area-inset-bottom)) 50%;
+  transform:translateX(-50%) scale(var(--control-scale));transform-origin:bottom center;
+  width:max-content;max-width:calc(var(--canvas-width,1920px) - 20px);padding:8px;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center;
   background:var(--glass-panel);backdrop-filter:var(--glass-filter);border:var(--glass-line);
   box-shadow:var(--glass-shadow);border-radius:28px;
 }
@@ -135,34 +135,22 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
   body.board-layout.simple-page .apps-heading #app-filter {margin-block-start:var(--message-offset,0px)}
 }
 #simple-empty {position:absolute;top:42%;text-align:center;left:0;width:100%}
-@media(max-width:1050px) {
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {padding:0 10px;gap:6px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools :is(#grid-options,#manage-pages,#page-new) span {display:none}
-}
-@media(max-width:800px) {
-  :root {--corner-bottom:max(12px,env(safe-area-inset-bottom))}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button span,
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools .dock-divider {display:none}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:40px;padding-inline:9px;font-size:.86rem}
-}
+/* Use compact controls only on a saved compact grid. The viewport
+   has already been taken into account by --control-scale. */
+body:is([data-board-size=tablet],[data-board-size=phone]).one-button-edit .launcher-header #edit-tools button {padding:0 10px;gap:6px}
+body:is([data-board-size=tablet],[data-board-size=phone]).one-button-edit .launcher-header #edit-tools :is(#grid-options,#manage-pages,#page-new) span {display:none}
+body[data-board-size=phone].one-button-edit .launcher-header #edit-tools {border-radius:24px;gap:3px;padding:6px}
+body[data-board-size=phone].one-button-edit .launcher-header #edit-tools button {min-width:36px;height:38px;padding-inline:7px}
+body[data-board-size=phone].one-button-edit .launcher-header #edit-tools #single-button-edit-btn {padding:0 13px}
+body[data-board-size=phone].one-button-edit .launcher-header #edit-tools :is(button span,.dock-divider) {display:none}
 @media(max-width:619px) {
   body.board-layout.simple-page .apps-heading {top:14px;left:max(69px,var(--profile-end));right:16px;gap:8px;height:44px}
   body.board-layout.simple-page .apps-heading h2 {font-size:1.14rem;max-width:calc(100vw - 200px)}
   body.board-layout.simple-page .apps-heading #shelf-actions {margin-left:auto}
   body.board-layout.simple-page .apps-heading #app-filter {position:fixed;top:66px;left:var(--shelf-left);width:calc(100% - var(--shelf-left) - var(--board-left));max-width:none;height:40px}
   body.board-layout.simple-page #app-groups:not([hidden]) {top:112px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools {border-radius:24px;max-width:min(378px,calc(100vw - 16px));gap:3px;padding:6px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {min-width:36px;height:38px;padding-inline:7px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-edit-btn {padding:0 13px}
 }
-/* High browser zoom can leave less than a phone's landscape height. Keep
-   the controls beside the board and centre arrows above a wrapped toolbar. */
 @media(max-height:360px) {
-  :root {--corner-bottom:max(7px,env(safe-area-inset-bottom))}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools {max-width:calc(100vw - 12px);gap:2px;padding:4px;border-radius:20px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:32px;min-width:32px;padding:0 6px;gap:4px;font-size:.82rem}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:32px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools #single-button-edit-btn {padding-inline:9px}
   body.board-layout.simple-page .apps-heading {top:6px;left:var(--board-left);right:var(--board-left);height:36px;gap:5px}
   body.board-layout.simple-page .apps-heading #app-filter {position:static;margin:0 auto 0 0;width:0;height:36px;padding:0 10px}
   body.board-layout.simple-page .apps-heading #shelf-actions {gap:5px}
@@ -171,13 +159,6 @@ body.board-layout.simple-page :is(.apps-heading,#app-groups:not([hidden])) {marg
   body.board-layout.simple-page .apps-heading h2,
   body.board-layout.simple-page.one-button-edit .apps-heading,
   body.board-layout.simple-page.one-button-edit #app-groups:not([hidden]) {display:none}
-}
-@media(max-height:160px) {
-  :root {--corner-bottom:4px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools {padding:2px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button {height:26px;min-width:26px;padding-inline:4px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button:is(#grid-undo,#grid-redo,#layout-save,#undo-delete) {width:26px}
-  body.one-button-mode.one-button-edit .launcher-header #edit-tools button i {font-size:16px}
 }
 #settings-panel #page-appearance {display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;align-items:center}
 #settings-panel .scope-picker {background:#0b102337;padding:4px;border-radius:28px;display:flex;border:1px solid #fff2}

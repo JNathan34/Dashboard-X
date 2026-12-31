@@ -39,16 +39,17 @@ export function gridPoint(x,y,g) {
   return {x:((x-g.offsetX)/g.scale-g.left)/g.dx,y:((y-g.offsetY)/g.scale-g.edge)/g.dy};
 }
 
-// The corner buttons and page arrows use the card scale. Their click
-// areas have a minimum size, and the open editor stays at screen size.
+// Reserve space for the scaled controls, including minimum click areas.
 export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,banner=0,editingHeight=0,gutter=0}) {
   const w=Math.max(1,width-clamp(gutter,0,32)), h=Math.max(1,height);
   const narrow=w<620,short=h<=360;
   const shelf=view.simple?short?(editing?0:50+(groups?42:0)):(narrow?114:106)+(groups?48:0):0;
   const top=Math.min(h-1,banner+shelf);
-  const tools=editing?(editingHeight || (narrow?96:62))+(short?13:24):0;
-  const bottom=Math.max(top+1,h-tools);
   let {scale}=frame(g,w,h);
+  // offsetHeight is untransformed. Reserve the bar and its bottom gap
+  // in design coordinates, independently of the last rendered size.
+  const tools=editing?((editingHeight || (g.slice==='phone'?96:60))+24)*scale:0;
+  const bottom=Math.max(top+1,h-tools);
   // Bound the controls at the largest possible scale. Any reduction below
   // this also shrinks the buttons and never pushes an individual card.
   const profile=Math.max(39,86*scale);

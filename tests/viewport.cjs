@@ -41,7 +41,7 @@ function check(cards,board,{width,height,multiple,editing},[{pixels,hit},,,,{pro
       assert.ok(x>=profile || y>=profile,label+' under avatar');
       assert.ok(x+w<=width-dockWidth || y+h<=height-dockHeight,label+' under corner actions');
     } else {
-      const tools=(width<620?96:62)+(height<=360?13:24);
+      const tools=(g.slice==='phone'?120:84)*g.scale;
       assert.ok(y+h<=height-tools+.001,label+' under edit tools');
     }
     for (const b of boxes) assert.ok(!hit(b,rect),label+' hits '+JSON.stringify(b));

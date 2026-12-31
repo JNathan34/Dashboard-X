@@ -3155,7 +3155,9 @@ test('compact corner controls, wallpapers and saved layouts work together',async
     for (const sel of ['#single-button-edit-btn','#manage-pages','#single-button-add-btn','#edit-shortcut','#page-new','#grid-options']) {
       assert.ok(await $(sel).evaluate(el=>{
         const box=el.getBoundingClientRect();
-        return box.width>=24 && document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')===el;
+        const scale=Number(getComputedStyle(document.body).getPropertyValue('--control-scale'));
+        return box.width>=39*scale && Math.abs(box.height-42*scale)<.2 &&
+          document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')===el;
       }),'Accessible '+sel+' at '+w);
     }
     await key('Escape');
