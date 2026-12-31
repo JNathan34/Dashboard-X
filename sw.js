@@ -1,4 +1,4 @@
-const APP_CACHE_VERSION = 'dashboard-x-v82-fcb491f35100';
+const APP_CACHE_VERSION = 'dashboard-x-v83-85c3a53ab180';
 // Two installs under different subdirectories must not evict each other.
 const sitePath = new URL('./', self.location.href).pathname;
 const cachePrefix = sitePath === '/' ? 'dashboard-x-v' : 'dashboard-x-scope-' + encodeURIComponent(sitePath) + '-v';
@@ -13,8 +13,8 @@ const VISUAL_DIGESTS = {"./assets/alpine.webp":"fe7d830b002d","./assets/app-180.
 const APP_SHELL = [
   './',
   './index.html',
-  './style.min.css?v=82-f8028b022d5b',
-  './script.min.js?v=82-c01150fba98f',
+  './style.min.css?v=83-8a6feed617b3',
+  './script.min.js?v=83-c01150fba98f',
   // BEGIN GENERATED CHUNKS
   './assets/alpine.webp',
   './assets/app-180.png',

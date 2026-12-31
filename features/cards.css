@@ -185,7 +185,7 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .disk-item small {grid-column:1/-1;font-size:.73em}
 .disk-item.is-full {--tool-accent:#ffab87}
 /* Leave a clear lane even on systems with overlay scrollbars. */
-.live-widget:is([data-widget-type=storage],[data-widget-type=thermals],[data-widget-type=overseerr-requests],[data-widget-type=plex-streams],[data-widget-type=fileflows-queue]) .tool-content {
+.live-widget:is([data-widget-type=storage],[data-widget-type=thermals],[data-widget-type=overseerr-requests],[data-widget-type=plex-streams],[data-widget-type=plex-recent],[data-widget-type=fileflows-queue]) .tool-content {
   margin-inline-end:-6px;padding-inline-end:12px;scrollbar-gutter:stable;
   scrollbar-color:#ffffff52 transparent
 }
