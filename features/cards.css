@@ -341,3 +341,8 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .uptime-row[data-state=Down] span {color:#ffd0cc;background:#ee5d5544}
 .uptime-row[data-state=Maintenance] span {color:#c5dcff}
 .live-widget:has(.uptime-row[data-state=Down]) .tool-extra {color:#ffb9af;font-weight:650}
+
+@container tool (max-width:215px) {
+  .thermal-list {grid-template-columns:minmax(0,1fr) auto;column-gap:5px}
+  .thermal-list > :nth-child(4n) {display:none}
+}

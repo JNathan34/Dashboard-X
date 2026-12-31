@@ -3314,6 +3314,33 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('#page-next');
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===4);
   const second=await context.newPage();
+  // Leave a single short opening between four existing private cards.
+  const gap=await p.evaluate(()=>{
+    const state=JSON.parse(localStorage.dashboard_workspace_v1);
+    const ids=[...document.querySelectorAll('.live-ready:not(.other-page)')].map(el=>el.dataset.id);
+    const view=state.views[state.assigned[ids[0]]];
+    const boxes=[[0,0,60,9],[0,15,60,10],[0,9,24,6],[32,9,28,6]];
+    view.desktop=Object.fromEntries(ids.map((id,i)=>{
+      const [x,y,w,h]=boxes[i];
+      return [id,{x,y,w,h}];
+    }));
+    localStorage.dashboard_workspace_v1=JSON.stringify(state);
+    return view.desktop;
+  });
+  await p.reload();
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===4);
+  await click('#single-button-add-btn');
+  await click('.widget-picker-item[data-widget-type=thermals]');
+  await click('#single-button-edit-btn');
+  await p.reload();
+  const compact=p.locator('.live-ready[data-widget-type=thermals]:not(.other-page)');
+  await compact.locator('.thermal-list').waitFor();
+  const saved=await compact.evaluate(el=>{
+    const state=JSON.parse(localStorage.dashboard_workspace_v1);
+    const id=el.dataset.id;
+    return {id,boxes:state.views[state.assigned[id]].desktop};
+  });
+  assert.deepEqual(saved.boxes,{...gap,[saved.id]:{x:24,y:9,w:8,h:6}});
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();
   await createPage({page:p,click,$:selector=>p.locator(selector).first()},'Monitors');

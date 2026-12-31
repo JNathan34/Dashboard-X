@@ -87,6 +87,44 @@ export function measureBoard(items,view,viewport) {
   return {g,map};
 }
 
+// A maximal gap starts at the top of the grid or below an occupied card.
+// Sweep each possible bottom edge and measure the free horizontal spans.
+// Include fractional edges so resized cards can share an exact boundary.
+function compactSlot(base,min,occupied,g,start) {
+  const byX=occupied.slice().sort((a,b)=>a.x-b.x);
+  const tops=new Set([0,...occupied.map(b=>round(b.y+b.h))]);
+  if (start) tops.add(start.y);
+  let best;
+  for (const y of tops) {
+    const height=round(Math.min(base.h,g.room-y));
+    if (y<0 || height<min.h) continue;
+    const heights=new Set([height]);
+    for (const b of occupied) {
+      const h=round(b.y-y);
+      if (h>=min.h && h<height) heights.add(h);
+    }
+    for (const h of heights) {
+      let x=0;
+      const gap=end=>{
+        const w=round(Math.min(base.w,end-x));
+        if (w<min.w) return;
+        if (start && start.y===y && start.x>=x && end-start.x>=min.w) {
+          best={x:start.x,y,w:round(Math.min(base.w,end-start.x)),h};
+          return true;
+        }
+        if (!best || w*h>best.w*best.h) best={x,y,w,h};
+      };
+      for (const b of byX) {
+        if (b.y+.001>=y+h || b.y+b.h<=y+.001) continue;
+        if (gap(b.x)) return best;
+        x=Math.max(x,round(b.x+b.w));
+      }
+      if (gap(g.cols)) return best;
+    }
+  }
+  return best;
+}
+
 // Plan the whole operation before creating widgets, allocating app IDs or
 // touching a save. The reference grid is independent of zoom and filtering.
 export function planCards(items,view,requests,{groups=false,multiple=false,start}={}) {
@@ -111,8 +149,11 @@ export function planCards(items,view,requests,{groups=false,multiple=false,start
   }
   const apps=items.filter(item=>item.type==='app').map(item=>map[item.id]);
   const size=shortcutSize(items,map,g).size;
-  for (const {type,box} of requests) {
-    const base=constrain({x:0,y:0,...(box||(type==='app'?size:sizeFor(type,g)))},g,type);
+  const initial=occupied.length;
+  const defaults=requests.map(({type,box})=>
+    constrain({x:0,y:0,...(box||(type==='app'?size:sizeFor(type,g)))},g,type));
+  for (const [index,{type}] of requests.entries()) {
+    const base=defaults[index];
     const fits=b=>b.x>=0 && b.y>=0 && b.x+b.w<=g.cols+.001 &&
       b.y+b.h<=g.room+.001 && !occupied.some(other=>hit(other,b));
     let slot;
@@ -127,7 +168,26 @@ export function planCards(items,view,requests,{groups=false,multiple=false,start
       }
     }
     if (!slot) slot=vacant({...base,x:0,y:0},occupied,g.cols,true);
-    if (!fits(slot)) return null;
+    if (!fits(slot)) {
+      // Only new widgets can shrink. Keep shortcuts uniform and preserve
+      // explicit sizes when duplicating or moving cards between pages.
+      if (requests.some(r=>r.type==='app' || r.box)) return null;
+      const fixed=occupied.slice(0,initial);
+      const limits=requests.map(r=>minimum(r.type,g));
+      const compact=[];
+      // Reserve every minimum first, so an early selection cannot take
+      // the space needed by the rest of a batch.
+      for (const limit of limits) {
+        const small=vacant({x:0,y:0,...limit},[...fixed,...compact],g.cols,true);
+        if (small.y+small.h>g.room+.001) return null;
+        compact.push(small);
+      }
+      for (const [i,base] of defaults.entries()) {
+        const blockers=fixed.concat(compact.filter((_,j)=>i!==j));
+        compact[i]=compactSlot(base,limits[i],blockers,g,i===0?start:null) || compact[i];
+      }
+      return {slice:g.slice,saved,slots:compact};
+    }
     slots.push(slot);
     occupied.push(slot);
     if (type==='app') apps.push(slot);

@@ -231,3 +231,30 @@ test('placement stays inside one canvas and uses holes before rejecting a whole 
     assert.equal(after.g.height,before.g.height);
   }
 });
+
+test('new widgets shrink to fractional gaps without resizing existing cards',async()=>{
+  const [{hit,minimum,sizeFor},{planCards,measureBoard}]=await modules;
+  const desktop={top:{x:0,y:0,w:60,h:9},bottom:{x:0,y:15.5,w:60,h:10},
+    left:{x:0,y:9,w:22.5,h:6.5},right:{x:33,y:9,w:27,h:6.5}};
+  const items=Object.keys(desktop).map(id=>({id,type:'notes'}));
+  const view={desktop},request={type:'thermals'};
+  const plan=planCards(items,view,[request]);
+  assert.deepEqual(plan.slots,[{x:22.5,y:9,w:10.5,h:6.5}]);
+  assert.deepEqual(plan.saved,desktop);
+  const {g}=measureBoard(items,view,{width:1920,height:920});
+  assert.equal(planCards(items,view,[{...request,box:sizeFor('thermals',g)}]),null);
+  const pair=planCards(items,view,[request,request]);
+  assert.ok(pair && !hit(...pair.slots));
+  const min=minimum('thermals',g);
+  for (const b of pair.slots) {
+    assert.ok(b.w>=min.w && b.h>=min.h);
+    assert.ok(!Object.values(desktop).some(r=>hit(r,b)));
+  }
+  assert.equal(planCards(items,view,[request,request,request]),null);
+  const updated={desktop:{...desktop,new:plan.slots[0]}};
+  for (const [width,height] of sizes) {
+    const after=measureBoard([...items,{id:'new',type:'thermals'}],updated,{width,height});
+    assert.deepEqual({...after.map},updated.desktop);
+    assert.equal(after.g.scale,measureBoard(items,view,{width,height}).g.scale);
+  }
+});
