@@ -548,6 +548,7 @@ test('editing on a small display updates one grid and Undo works on a larger dis
   await resize(p,[390,844]);
   await edit(p);
   await click(p,'#grid-options');
+  await p.locator('#board-options summary').click();
   await p.locator('#board-options [name=columns]').fill('2');
   await click(p,'#board-options .primary');
   await settled(p);
@@ -582,6 +583,7 @@ test('older alternate arrangements stay available without automatically changing
   assert.ok(await pos(1)>await pos(2));
   await edit(p);
   await click(p,'#grid-options');
+  await p.locator('#board-options summary').click();
   await click(p,'#board-options button:has-text("Use phone positions")');
   await settled(p);
   assert.ok(await pos(1)<await pos(2));
@@ -606,6 +608,7 @@ test('resizing keeps open numeric fields in a single coordinate system without a
   await p.keyboard.press('Escape');
   assert.equal(await state(p),before);
   await click(p,'#grid-options');
+  await p.locator('#board-options summary').click();
   await p.locator('#board-options [name=columns]').fill('8');
   await resize(p,[390,844]);
   assert.equal(await p.locator('#board-options [name=columns]').inputValue(),'8');
@@ -760,7 +763,8 @@ test('pointer deltas, unsnapped keyboard steps and double-click placement follow
   await resize(p,[960,540]);
   await edit(p);
   await click(p,'#grid-options');
-  await p.locator('#board-options select[name=snap]').selectOption('0');
+  await p.locator('#board-options summary').click();
+  await p.locator('#board-options [name=free]').check();
   await click(p,'#board-options .primary');
   await settled(p);
   const app=p.locator('.apps-item:visible').last();

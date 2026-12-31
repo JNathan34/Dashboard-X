@@ -134,3 +134,19 @@ test('new and previously auto-sized shortcuts match the page without resizing pe
   assert.equal(preset['app-6'].h,preset['app-0'].h);
   assert.ok(Math.abs(preset['app-6'].w-preset['app-0'].w)<.002);
 });
+
+test('all card types use shared grid stops above their minimum size',async()=>{
+  const {gridStop,gridFor,minimum}=await grid;
+  for (const width of [390,960,1920]) for (const step of [.1,.2,.5,1]) {
+    const g=gridFor(width);
+    for (const type of ['app',...tools,...server]) {
+      const min=minimum(type,g);
+      for (const n of [min.w,min.h]) {
+        const size=gridStop(n-.71,step,n);
+        assert.ok(size>=n && size<n+step+.001);
+        assert.ok(Math.abs(size/step-Math.round(size/step))<.001);
+      }
+    }
+    assert.equal(gridStop(5.012,step),5);
+  }
+});

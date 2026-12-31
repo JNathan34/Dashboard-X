@@ -2,7 +2,7 @@ import {measureBoard} from './viewport.js';
 import {gridPoint,projectRect} from './canvas.js';
 import {syncPreview} from './compact-cards.js';
 import {cacheLaunch} from './launch-cache.js';
-import {arrange,clamp,constrain,gridWidth,pixels,slices,vacant} from './board-layout.js';
+import {arrange,clamp,constrain,gridStop,gridWidth,pixels,slices,vacant} from './board-layout.js';
 import {emptyWorkspace,pagesKey} from './workspace-data.js';
 import {notify,toggleExpanded} from './dialogs.js';
 import {localStorage} from './storage.js';
@@ -435,7 +435,8 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
   container.addEventListener('dblclick',e=>{
     if (!enabled || !editor.isEditMode || e.target.closest('[data-id],button,input,a,dialog')) return;
     const point=gridPoint(e.clientX,e.clientY+scrollY,geometry);
-    gridAdd={x:Math.floor(point.x),y:Math.floor(point.y)};
+    const stop=n=>editor.snapScale?gridStop(n,editor.snapScale):Math.floor(n);
+    gridAdd={x:stop(point.x),y:stop(point.y)};
     editor.openAddWidgetPanel();
   });
   document.addEventListener('keydown',e=>{

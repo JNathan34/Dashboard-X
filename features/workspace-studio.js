@@ -1,4 +1,4 @@
-import {arrange, clamp, constrain, displace, gridFor, hit, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {arrange, clamp, constrain, displace, gridFor, gridStop, hit, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
 import {pageDesigns} from './designs.js';
 import {arrangement,canvasGrid} from './canvas.js';
 import {compactLogos,catalog} from './shared.js';
@@ -140,14 +140,29 @@ export function createStudio(space) {
     const g=space.g;
     const first=base[id];
     if (resize) {
-      const w=clamp(first.w+dx,0,g.cols-first.x);
-      const box=constrain({...first,w,h:first.h+dy},g,space.elements.get(id).dataset.widgetType);
-      box.h=Math.min(box.h,g.lastRow-box.y);
+      const min=minimum(space.elements.get(id).dataset.widgetType,g);
+      const box={...first};
+      if (dx) box.w=gridStop(first.w+dx,step,min.w,g.cols-first.x);
+      if (dy) box.h=gridStop(first.h+dy,step,min.h,g.lastRow-first.y);
+      // A card on a centred or imported row may have a fractional origin.
+      // Prefer an exact shared boundary over a tiny overlap when resizing.
+      if (step && space.view.policy!=='layer') {
+        for (const [key,b] of Object.entries(base)) {
+          if (key===id) continue;
+          const w=round(b.x-box.x),h=round(b.y-box.y);
+          if (dx && w>=min.w && Math.abs(w-box.w)<=step/2 &&
+              box.y<b.y+b.h && b.y<box.y+box.h) box.w=w;
+          if (dy && h>=min.h && Math.abs(h-box.h)<=step/2 &&
+              box.x<b.x+b.w && b.x<box.x+box.w) box.h=h;
+        }
+      }
       return displace(base,{[id]:box},space.view.policy||'swap');
     }
     const group=[...selected].filter(key=>base[key] && !base[key].locked);
     if (!group.length || first.locked) return null;
     const changes={};
+    if (step && dx) dx=gridStop(first.x+dx,step,0,g.cols-first.w)-first.x;
+    if (step && dy) dy=gridStop(first.y+dy,step,g.firstRow,g.lastRow-first.h)-first.y;
     for (const key of group) {
       const box=base[key];
       dx=clamp(dx,-box.x,g.cols-box.x-box.w);
@@ -201,8 +216,8 @@ export function createStudio(space) {
           space.elements.get(key)?.classList.add('board-moving');
       }
       const step=free?0:editor.snapScale;
-      const snap=v=>step?round(Math.round(v/step)*step):round(v);
-      result=change(base,id,snap(dx/(g.dx*g.scale)),snap(dy/(g.dy*g.scale)),resize,step);
+      const delta=(v,pitch)=>Math.abs(v)<3 && step?0:v/(pitch*g.scale);
+      result=change(base,id,delta(dx,g.dx),delta(dy,g.dy),resize,step);
       const map=result||base;
       for (const [key,el] of space.elements) space.paint(el,map[key],g);
       const rect=pixels(map[id],g);
@@ -459,13 +474,17 @@ export function createStudio(space) {
   }
 
   function options() {
-    const dialog=panel('board-options','Grid options',`
+    const dialog=panel('board-options','Grid size',`
       <form>
+        <fieldset class="grid-presets" aria-label="Grid size">
+          ${[[.1,'Fine',6],[.2,'Small',10],[.5,'Medium',15],[1,'Large',30]].map(([value,name,pitch])=>`
+            <label><input type="radio" name="snap" value="${value}">
+              <span aria-hidden="true" style="--sample:${pitch}px"></span>${name}</label>`).join('')}
+        </fieldset>
+        <p>Smaller steps give you finer control when moving and resizing cards.</p>
+        <details class="grid-advanced"><summary>Advanced</summary>
         <div class="preference-list">
-          <label>Snap to grid<select class="settings-input" name="snap">
-            <option value="1">Full</option><option value="0.5">Half</option><option value="0.2">Fine</option>
-            <option value="0.1">Extra fine</option><option value="0">Off</option>
-          </select></label>
+          <label>Free movement<input type="checkbox" name="free"></label>
           <label>Card spacing <output></output><input name="gap" type="range" min="6" max="28" step="1"></label>
           <label>When cards meet<select class="settings-input" name="policy">
             <option value="swap">Swap or push</option><option value="push">Push down</option><option value="layer">Allow overlap</option>
@@ -473,14 +492,14 @@ export function createStudio(space) {
           <label>App style<select class="settings-input" name="style"><option value="glass">Glass with icons</option><option value="brand">Full logo tiles</option></select></label>
           <label>Starter columns<input class="settings-input" name="columns" type="number" min="2" max="10" required></label>
         </div>
-        <p>Drag any card or resize from its corner. Hold Shift to select more cards and Alt to move freely. Double-click an empty spot to add a card there.</p>
         <div class="studio-options"><button type="button" data-reset>Repack this page</button><button type="button" data-presets>Saved layouts</button></div>
+        </details>
         <div class="dialog-actions"><button type="button" data-dismiss>Cancel</button><button class="primary">Apply</button></div>
       </form>`);
     const form=dialog.querySelector('form');
     const slice=activeSlice();
     dialog.dataset.gridSlice=slice;
-    const {snap,gap,policy,style,columns}=form.elements;
+    const {snap,free,gap,policy,style,columns}=form.elements;
     const compact=slice!=='desktop';
     const columnKey=compact?slice+'Columns':'columns';
     // Keep alternate positions that were explicitly saved by older versions.
@@ -496,7 +515,16 @@ export function createStudio(space) {
       });
       dialog.querySelector('.studio-options').prepend(use);
     }
-    snap.value=String(editor.snapScale);
+    if (editor.snapScale) snap.value=String(editor.snapScale);
+    else {
+      free.checked=true;
+      dialog.querySelector('.grid-advanced').open=true;
+    }
+    free.onchange=()=>{
+      if (free.checked) for (const option of snap) option.checked=false;
+      else snap.value=String(editor.snapScale||.5);
+    };
+    for (const option of snap) option.onchange=()=>{free.checked=false;};
     gap.max=space.g.slice==='phone'?'16':'28';
     gap.value=String(space.view.gap??space.g.gap);
     gap.oninput=()=>{dialog.querySelector('output').textContent=gap.value+' px';};
@@ -521,9 +549,9 @@ export function createStudio(space) {
         if (!compact) space.view.preset='focus';
         if (compact || space.view.desktop || space.view.legacy || space.view.rows) repack('focus',count);
       }
-      space.updateSetting('gridSize',Number(snap.value));
+      space.updateSetting('gridSize',free.checked?0:Number(snap.value));
       const settings=$('grid-size-select');
-      if (settings) settings.value=snap.value;
+      if (settings) settings.value=free.checked?'0':snap.value;
       dialog.close();
       space.complete();
     };

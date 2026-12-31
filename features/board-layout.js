@@ -3,6 +3,13 @@
 export const slices=['phone','tablet','desktop'];
 export const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 export const round=n=>Math.round(n*1000)/1000;
+// Quantize destinations, never just the distance from a legacy origin.
+export function gridStop(value,step,min=0,max=Infinity) {
+  if (!step) return round(clamp(value,min,max));
+  const low=Math.ceil(round(min/step)), high=Math.floor(round(max/step));
+  if (low>high) return round(clamp(value,min,max));
+  return round(clamp(Math.round(round(value/step)),low,high)*step);
+}
 export const columnCount={phone:12,tablet:30,desktop:60};
 export const hit=(a,b)=>a.x+.001<b.x+b.w && b.x+.001<a.x+a.w && a.y+.001<b.y+b.h && b.y+.001<a.y+a.h;
 

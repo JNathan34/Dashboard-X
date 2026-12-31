@@ -358,6 +358,26 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   assert.ok(await $('body.board-layout').count());
 });
 
+test('grid presets persist without rearranging the board',async t=>{
+  const {page,click,reload}=await dashboard(t,1440,900);
+  const bounds=()=>page.locator('.apps-item').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()));
+  await click('#single-button-edit-btn');
+  const before=await bounds();
+  for (const step of ['0.1','0.2','0.5','1']) {
+    await click('#grid-options');
+    assert.equal(await page.locator('.grid-presets label').count(),4);
+    assert.equal(await page.locator('#board-options select:visible').count(),0);
+    await click('.grid-presets label:has([value="'+step+'"])');
+    await click('#board-options .primary');
+    assert.deepEqual(await bounds(),before);
+    assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--board-step')),step);
+  }
+  await reload();
+  await click('#single-button-edit-btn');
+  await click('#grid-options');
+  assert.equal(await page.locator('.grid-presets :checked').inputValue(),'1');
+});
+
 test('dragging a fractional shortcut flush with a row keeps its neighbours in place',async t=>{
   const apps=['GitHub','ChatGPT','Reddit','Facebook','Immich'].map((name,i)=>({name,url:'https://'+name.toLowerCase()+'.com/',id:'app-'+(i+1),icon:'uil-globe'}));
   const desktop=Object.fromEntries(apps.map(({id},i)=>[id,{x:i%3*6,y:i<3?0:i===3?5:5.49,w:6,h:5}]));
@@ -3981,6 +4001,7 @@ test('selecting a group, lining up, locking and repacking preserve the selected 
   const locked=await map();
   assert.ok(locked[a].locked&&locked[b].locked);
   await click('#grid-options');
+  await page.locator('#board-options summary').click();
   await click('#board-options [data-reset]');
   const packed=await map();
   assert.deepEqual(packed[a],locked[a]);
@@ -4000,7 +4021,8 @@ test('precise movement, overlapping layers, keyboard copies and free pixel movem
   const map=async()=>(await saved('workspace_v1')).views.home.desktop;
   await click('#single-button-edit-btn');
   await click('#grid-options');
-  await $('#board-options select[name=snap]').selectOption('0');
+  await page.locator('#board-options summary').click();
+  await $('#board-options [name=free]').check();
   await $('#board-options select[name=policy]').selectOption('layer');
   await click('#board-options .primary');
   const before=await apps.nth(0).boundingBox();
@@ -4155,6 +4177,9 @@ test('accessibility checks for the page editor, layouts and planning tools',asyn
   };
   await click('#single-button-edit-btn');
   await click('#grid-options');
+  await page.locator('#board-options summary').click();
+  await scan('advanced grid options');
+  await page.locator('#board-options summary').click();
   await scan('grid options');
   await key('Escape');
   await click('.apps-item .card-more');

@@ -67,9 +67,10 @@ body.board-layout #apps-loop .apps-text span {font-size:inherit}
 #empty-board button {border:var(--line);font:inherit;color:white;background:#fff1;cursor:pointer;display:inline-flex;align-items:center;gap:6px;border-radius:30px;padding:10px 16px;margin:4px}
 #empty-board #empty-add {background:#f7faff;color:#171d2b}
 body.board-layout.one-button-edit #container {
-  background-image:radial-gradient(circle at 1px 1px,#ffffff75 1px,transparent 1.6px),
+  background-image:radial-gradient(circle at 1px 1px,rgb(255 255 255 / var(--grid-opacity,.4)) .85px,transparent 1.35px),
     linear-gradient(to right,#ffffff0f 1px,transparent 1px),linear-gradient(to bottom,#ffffff0f 1px,transparent 1px);
-  background-size:var(--pitch-x) var(--pitch-y);background-position:var(--grid-left) var(--board-edge);
+  background-size:calc(var(--pitch-x)*var(--board-step,1)) calc(var(--pitch-y)*var(--board-step,1)),
+    var(--pitch-x) var(--pitch-y),var(--pitch-x) var(--pitch-y);background-position:var(--grid-left) var(--board-edge);
 }
 body.board-layout.one-button-edit #apps :is(.apps-item,.one-button-widget):not(.fullscreen) {
   cursor:grab;outline:1px dashed #ffffff8c;outline-offset:1px;user-select:none;touch-action:pan-y;transition:none;
@@ -326,3 +327,18 @@ body:is([data-server-state=checking],[data-server-state=offline]) #server-recove
 body[data-server-state=checking] #server-recovery .checking,
 body[data-server-state=offline] #server-recovery .offline {display:inline}
 #empty-board #reconnect-server {margin-top:18px;background:#f7faff;color:#171d2b}
+
+.grid-presets {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;border:0;margin:0;padding:0;min-width:0}
+.studio-dialog .grid-presets label {position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;justify-items:center;padding:13px 4px;border:1px solid #ffffff30;background:#ffffff09;border-radius:17px;cursor:pointer;font-size:.95rem}
+.grid-presets label:hover {background:#ffffff16}
+.grid-presets label:has(:checked) {border-color:var(--brand-color);background:#9bcfff23;color:var(--brand-color)}
+.grid-presets label:has(:focus-visible) {outline:2px solid white;outline-offset:3px}
+.grid-presets input {position:absolute;opacity:0;width:1px;height:1px}
+.grid-presets span {width:60px;height:60px;color:inherit;background:linear-gradient(currentColor 1px,transparent 1px),linear-gradient(90deg,currentColor 1px,transparent 1px);background-size:var(--sample) var(--sample);box-shadow:1px 1px currentColor;opacity:.76}
+#board-options p {margin:0;font-size:.88rem}
+.grid-advanced {border-top:1px solid #ffffff20}
+.grid-advanced summary {cursor:pointer;padding:13px 0;font-weight:600}
+.grid-advanced .studio-options {margin-top:14px}
+#board-options input[name=free] {width:26px;height:26px;accent-color:var(--brand-color)}
+@media(max-width:440px){.grid-presets {grid-template-columns:repeat(2,minmax(0,1fr))}}
+.grid-presets label:has(:checked)::after {content:'';position:absolute;right:5px;top:5px;width:6px;height:6px;background:currentColor;border-radius:50%}

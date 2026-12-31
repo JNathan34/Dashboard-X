@@ -1193,6 +1193,8 @@ function startDashboard() {
       const stepPx = normalizedScale === 0 ? 0 : SNAP_STRIDE_PX * normalizedScale;
 
       this.snapScale = normalizedScale;
+      document.documentElement.style.setProperty('--board-step',String(normalizedScale||1));
+      document.documentElement.style.setProperty('--grid-opacity',String(Math.min(.46,normalizedScale)));
       this.snapUnitPx = SNAP_UNIT_PX;
       this.snapGapPx = SNAP_GAP_PX;
       this.snapStridePx = SNAP_STRIDE_PX;
