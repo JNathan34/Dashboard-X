@@ -121,3 +121,7 @@ Set two production environment variables on the Pages project.
 Use bare, distinct HTTPS origins. The upstream must match the service’s `origin`. The bridge allows only the configured site and specific API endpoints. It forwards the private widget cookie to widget routes and the separate Google session cookie to Google routes. It rejects other destinations. Unconfigured previews stay disconnected. See [Pages Functions routing](https://developers.cloudflare.com/pages/functions/routing/).
 
 The two addresses have independent browser storage and cookies. Export and import a dashboard backup to transfer pages between them. On a new Google sign-in origin, register the exact address on the corresponding OAuth client.
+
+## UPS monitoring
+
+Set `"ups":{"host":"nut.internal","port":3493,"device":"ups"}` in the private dashboard configuration, using your NUT server and device name. Keep the NUT service on the private network. Only the dashboard server reads it. Unlock server widgets and search for UPS to add individual readings. The dashboard sends only LIST VAR and never controls the UPS.

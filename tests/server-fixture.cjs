@@ -23,6 +23,7 @@ function metrics() {
   return {
     collectedAt:Date.now(),host:{name:'Home server',uptimeSeconds:200000,load:.83,load5:.73,load15:.6},
     cpu:{percent:26.8},gpu:{name:'Sample GPU',percent:42.4,vramPercent:18.2,vramTotalMb:12288,vramUsedMb:2236,fanPercent:30,coreMHz:135,memoryMHz:405},
+    ups:{status:"On mains",charge:100,runtime:2625,battery:13.7,load:32,input:240,output:245,frequency:50.3,rated:360},
     ram:{percent:42.8,usedGb:27.4,totalGb:64},network:{downMbps:98.14,upMbps:21.4},
     swap:{percent:50,usedGb:4,totalGb:8},temperatures:{cpu:54,cores:52,gpu:58,nvme:42,acpi:19,auxiliary:41,control:59},power:{totalWatts:121.2,cpu:78.2,gpu:43},
     storage:['System','Media','Library','Archive','Backup'].map((name,i)=>({name,percent:20+i*10,totalGb:1024,freeGb:819.2-i*102.4})),

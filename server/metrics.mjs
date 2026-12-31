@@ -1,5 +1,6 @@
 // Read-only Linux data sources. No Docker socket, privileged container or host exec.
 import {readFile,readdir,statfs} from 'node:fs/promises';
+import {createConnection} from 'node:net';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {performance} from 'node:perf_hooks';
@@ -133,16 +134,52 @@ function rates(current,prior,seconds) {
   }).sort((a,b)=>(b.cpu??-1)-(a.cpu??-1)||(b.ramMb??0)-(a.ramMb??0));
 }
 
+// Read only selected NUT measurements. No commands or device identifiers
+// from the browser are ever passed to the UPS.
+export function readUps({host,port=3493,device='ups'}={}) {
+  if (!host || !/^[\w.-]{1,64}$/.test(device)) return null;
+  return new Promise(resolve=>{
+    const socket=createConnection({host,port});
+    let text='';
+    const finish=value=>{clearTimeout(timer);socket.destroy();resolve(value);};
+    const timer=setTimeout(()=>finish(null),900);
+    socket.on('error',()=>finish(null)).on('end',()=>finish(null));
+    socket.on('connect',()=>socket.write('LIST VAR '+device+'\n'));
+    socket.setEncoding('utf8');
+    socket.on('data',chunk=>{
+      text+=chunk;
+      if (text.length>65536 || text.startsWith('ERR ')) return finish(null);
+      if (!text.includes('END LIST VAR '+device+'\n')) return;
+      const fields=new Map();
+      for (const line of text.split('\n')) {
+        const match=line.match(/^VAR (\S+) ([\w.]+) "([^"]*)"$/);
+        if (match && match[1]===device) fields.set(match[2],match[3].trim());
+      }
+      const value=(key,max=1000000)=>{
+        const raw=fields.get(key);
+        return raw && Number(raw)>=0 && Number(raw)<=max?Number(raw):null;
+      };
+      const flags=fields.get('ups.status')?.split(/\s+/)||[];
+      const status=[['FSD','Shutdown pending'],['LB','Low battery'],['RB','Replace battery'],['OVER','Overload'],
+        ['OFF','Off'],['OB','On battery'],['BYPASS','Bypass'],['CHRG','Charging'],['OL','On mains']]
+        .find(([key])=>flags.includes(key))?.[1]||'Unknown status';
+      finish({status,charge:value('battery.charge',100),runtime:value('battery.runtime'),load:value('ups.load'),
+        battery:value('battery.voltage'),input:value('input.voltage'),output:value('output.voltage'),
+        frequency:value('input.frequency'),rated:value('ups.realpower.nominal')});
+    });
+  }).catch(()=>null);
+}
+
 // Only collect when an unlocked client requests dashboard metrics. Keep a bounded
 // sample window across clients and share one read even on simultaneous refresh.
 export function createMetrics(config) {
   let last,inFlight,cache,history=[];
   async function sample() {
     const now=performance.now();
-    const [stat,ram,uptime,load,net,sensors,gpu,storage,groups]=await Promise.all([
+    const [stat,ram,uptime,load,net,sensors,gpu,storage,groups,ups]=await Promise.all([
       read('/proc/stat'),read('/proc/meminfo'),read('/proc/uptime'),read('/proc/loadavg'),
       network(config.networkStats),sensorData('/sys/class/hwmon'),gpuData(),
-      disks(config.disks||[]),processes(config.containers,config.names)
+      disks(config.disks||[]),processes(config.containers,config.names),readUps(config.ups||{})
     ]);
     const ticks=cpuTicks(stat);
     const seconds=last?(now-last.now)/1000:null;
@@ -150,7 +187,7 @@ export function createMetrics(config) {
     const watts=total([sensors.watts,gpu?.powerWatts]);
     const loads=load.split(/\s+/).slice(0,3).map(number);
     const data={
-      collectedAt:Date.now(),
+      collectedAt:Date.now(),ups,
       host:{name:config.name||'My server',uptimeSeconds:number(uptime.split(' ')[0]),load:loads[0],load5:loads[1]??null,load15:loads[2]??null},
       cpu:{percent:cpuBusy(last?.ticks,ticks)},ram:memory(ram),swap:memory(ram,true),gpu,
       network:traffic(last?.net,net,seconds),storage,
@@ -160,6 +197,8 @@ export function createMetrics(config) {
       processes:rates(groups,last?.groups,seconds)
     };
     history.push({at:data.collectedAt,cpu:data.cpu.percent,ram:data.ram?.percent??null,gpu:gpu?.percent??null,vram:gpu?.vramPercent??null,
+      'ups-charge':ups?.charge??null,'ups-load':ups?.load??null,'ups-runtime':ups?.runtime??null,
+      'ups-voltage':ups?.input??null,'ups-output':ups?.output??null,
       swap:data.swap?.percent??null,load:data.host.load,'gpu-fan':gpu?.fanPercent??null,
       'gpu-clock':gpu?.coreMHz??null,'cpu-power':data.power.cpu,'gpu-power':data.power.gpu,
       down:data.network?.downMbps??null,up:data.network?.upMbps??null,power:data.power.totalWatts,...Object.fromEntries(

@@ -245,3 +245,21 @@ test('extra thermal sensors use hardware labels and missing sensors stay unavail
   assert.deepEqual(memory('SwapTotal: 8388608 kB\nSwapFree: 2097152 kB',true),{percent:75,usedGb:6,totalGb:8});
   assert.equal(memory('SwapTotal: 0 kB\nSwapFree: 0 kB',true),null);
 });
+
+test('UPS polling reads only measurements and handles a fragmented battery alert',async t=>{
+  const {readUps}=await import('../server/metrics.mjs');
+  const server=require('node:net').createServer(socket=>socket.once('data',command=>{
+    assert.equal(command.toString(),'LIST VAR ups\n');
+    socket.write('BEGIN LIST VAR ups\nVAR ups battery.charge "23"\nVAR ups ups.status "OB');
+    setTimeout(()=>socket.end(' LB"\nVAR ups device.serial "private"\nEND LIST VAR ups\n'),10);
+  }));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const config={host:'127.0.0.1',port:server.address().port};
+  const data=await readUps(config);
+  assert.equal(data.charge,23);
+  assert.equal(data.status,'Low battery');
+  assert.equal(data.runtime,null);
+  assert.ok(!JSON.stringify(data).includes('private'));
+  assert.equal(await readUps({...config,device:'bad\nname'}),null);
+});

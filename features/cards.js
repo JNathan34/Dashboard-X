@@ -37,6 +37,12 @@ const liveGroups=[
     ['load','System load','uil-chart-line','1, 5 and 15 minute averages','load average cpu'],
     ['swap','Swap memory','uil-memory-stick','Used and total swap space','swap usage virtual memory'],
   ]],
+  ['UPS',[
+    ['ups-charge','UPS battery','uil-zap','Charge, power source and battery voltage','nut backup mains status'],
+    ['ups-runtime','UPS runtime','uil-clock','Estimated time on battery','nut backup remaining minutes'],
+    ['ups-load','UPS load','uil-chart-line','Output load and rated capacity','nut power watts'],
+    ['ups-voltage','UPS voltage','uil-bolt','Input and output voltage','nut mains electricity frequency']
+  ]],
   ['Power and cooling',[
     ['power','Power draw','uil-zap','Component power readings','watts cpu gpu consumption'],
     ['cpu-power','CPU power','uil-zap','Processor power draw','watts processor'],
@@ -63,7 +69,7 @@ const liveGroups=[
 ];
 const entries=[...toolGroups,...liveGroups].flatMap(([,items])=>items);
 const registry=new Map(entries.map(item=>[item[0],item]));
-const inlineOnly=new Set(['cpu','ram','gpu','network','uptime','power','cpu-temp','fileflows-queue',
+const inlineOnly=new Set(['ups-charge','ups-runtime','ups-load','ups-voltage','cpu','ram','gpu','network','uptime','power','cpu-temp','fileflows-queue',
   'load','swap','cpu-power','gpu-power','gpu-fan','gpu-clock','control-temp','acpi-temp','auxiliary-temp']);
 const privateTypes=new Set(liveGroups.flatMap(([,items])=>items.map(item=>item[0])));
 const ordered=[...registry.keys()].sort((a,b)=>b.length-a.length);

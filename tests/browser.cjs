@@ -3269,6 +3269,14 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('[data-widget-type=storage] .expand-widget');
   await p.locator('.live-widget.fullscreen').waitFor();
   await p.keyboard.press('Escape');
+  await createPage({page:p,click,$:selector=>p.locator(selector).first()},'UPS');
+  for(const [key,reading] of [['charge','On mains'],['runtime','43m'],['load','360 W'],['voltage','245']]) {
+    await click('#single-button-add-btn');
+    await click('.widget-picker-item[data-widget-type="ups-'+key+'"]');
+    await p.locator('.live-ready[data-widget-type="ups-'+key+'"]').filter({hasText:reading}).waitFor();
+  }
+  await p.reload();
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===4);
   await createPage({page:p,click,$:selector=>p.locator(selector).first()},'Sensors');
   const extras=['thermals','control-temp','acpi-temp','auxiliary-temp','gpu-clock','gpu-fan','cpu-power','gpu-power','swap','load'];
   for (const type of extras) {
@@ -3280,7 +3288,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   // Offscreen pages suspend live polling. Check every sensor on its own
   // page and revisit the original 13 widgets after the reload.
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===10);
-  assert.equal(await p.locator('.live-widget').count(),23);
+  assert.equal(await p.locator('.live-widget').count(),27);
   assert.equal(await p.locator('.thermal-list strong').count(),7);
   assert.equal(await p.locator('.thermal-spark svg').count(),7);
   for (const type of extras.slice(1)) {
@@ -3292,9 +3300,11 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   assert.equal(await p.locator('.live-ready[data-widget-type=acpi-temp] b').first().textContent(),'19');
   assert.equal(await p.locator('.live-ready[data-widget-type=gpu-fan] b').first().textContent(),'30');
   await click('#page-previous');
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===4);
+  await click('#page-previous');
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===13);
   await click('#page-next');
-  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===10);
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===4);
   const second=await context.newPage();
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();

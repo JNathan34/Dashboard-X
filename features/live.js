@@ -3,7 +3,7 @@ import {confirmAction, notify} from './shared.js';
 const serviceByType={'plex-recent':'media/recent','plex-streams':'media/streams',
   'overseerr-requests':'media/requests','fileflows-queue':'media/queue'};
 const periods={'media/recent':60000,'media/streams':10000,'media/requests':30000,'media/queue':10000,dashboard:4000};
-const palette={cpu:'#9cc4ff',ram:'#c7adff',gpu:'#94edc6',vram:'#74e0da',network:'#97d9ff',power:'#ffce90',
+const palette={'ups-charge':'#85e9cc','ups-runtime':'#9cc4ff','ups-load':'#ffce90','ups-voltage':'#c7adff',cpu:'#9cc4ff',ram:'#c7adff',gpu:'#94edc6',vram:'#74e0da',network:'#97d9ff',power:'#ffce90',
   thermals:'#ffbd91',load:'#9cc4ff',swap:'#c7adff','gpu-fan':'#97d9ff','gpu-clock':'#94edc6',
   'cpu-power':'#ffce90','gpu-power':'#ffce90',
   uptime:'#85e9cc',storage:'#95c7ff','plex-recent':'#ffd678','plex-streams':'#ffd678','overseerr-requests':'#c5acff'};
@@ -92,7 +92,12 @@ function thermalOverview(root,{temperatures={},history=[]}) {
 function metric(root,type,data,prefs) {
   const {cpu,ram,gpu,network,power,temperatures,host,history=[]}=data;
   const temp=type.endsWith('-temp');
+  const ups=data.ups;
   const info={
+    'ups-charge':[ups?.charge,'%',ups?.status+(ups?.battery!=null?' · '+fmt(ups.battery)+' V':'')],
+    'ups-runtime':[ups?.runtime==null?null:ups.runtime<60?ups.runtime+'s':duration(ups.runtime),'','Estimated · '+ups?.status],
+    'ups-load':[ups?.load,'%',ups?.rated!=null?'Rated capacity · '+ups.rated+' W':ups?.status],
+    'ups-voltage':[ups?.input,'V','Input'+(ups?.frequency!=null?' · '+fmt(ups.frequency)+' Hz':'')],
     uptime:[duration(host.uptimeSeconds),'',host.name+' · Load '+fmt(host.load,2)],
     cpu:[cpu?.percent,'%','1 min load  '+fmt(host.load,2)],
     gpu:[gpu?.percent,'%',gpu?.name],
@@ -111,7 +116,7 @@ function metric(root,type,data,prefs) {
   const [value,unit,detail]=temp?[temperatures?.[sensor],'°C',thermalLabels[sensor]]:info[type];
   const main=append(root,'div','metric-body');
   if (value==null) {
-    append(main,'span','tool-empty',history.length<2 && ['cpu','network'].includes(type)?'Measuring…':'Sensor unavailable');
+    append(main,'span','tool-empty',history.length<2 && ['cpu','network'].includes(type)?'Measuring…':type.startsWith('ups-')?ups?'Reading unavailable':'UPS unavailable':'Sensor unavailable');
     return;
   }
   const numbers=append(main,'div','metric-values');
@@ -124,7 +129,8 @@ function metric(root,type,data,prefs) {
   }
   statistic(value,unit,detail);
   if (type==='network') statistic(network.upMbps,unit,'↑ Upload');
-  const keys=type==='network'?['down','up']:[type==='core-temp'?'cores-temp':type];
+  if (type==='ups-voltage' && ups.output!=null) statistic(ups.output,'V','Output');
+  const keys=type==='ups-voltage'?['ups-voltage','ups-output']:type==='network'?['down','up']:[type==='core-temp'?'cores-temp':type];
   if (type!=='uptime') chart(main,keys.map(key=>history.map(row=>row[key])),prefs.chartMode,unit);
   else {
     const value=new Date(data.collectedAt-host.uptimeSeconds*1000);
