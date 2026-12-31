@@ -47,7 +47,7 @@ body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app
   color:#f7f9ff;font-size:min(15cqw,23cqh);position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);
 }
 body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark img {
-  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
+  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);max-height:none;object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
 }
 body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand] .apps-text {
   display:block!important;position:absolute;width:94%;left:3%;right:auto;bottom:11%;background:none;border:none;
@@ -267,11 +267,11 @@ body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps
 }
 @container apptile (min-height:92px) {
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-icon {
-    position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);
+    position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);
     --drawn-icon:min(43cqh,calc(min(37cqw,43cqh,76px)*var(--widget-icon-scale,1)*var(--brand-scale,1)));
   }
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-text {
-    position:absolute;bottom:11%;left:auto;right:auto;line-height:1.25;font-size:min(13cqw,15.2cqh,var(--icon-label-font-size,.94rem))
+    position:absolute;bottom:11%;left:auto;right:auto;line-height:1.25;font-size:min(13cqw,15.2cqh,calc(var(--icon-label-font-size,.94rem)*1.1))
   }
   body.board-layout[data-board-style=glass].icon-label-visibility-hidden #apps-loop .apps-item:not(.icon-label-visibility-always,.icon-label-visibility-hover) .apps-icon,
   body.board-layout[data-board-style=glass] #apps-loop .apps-item.icon-label-visibility-hidden .apps-icon {top:50%}

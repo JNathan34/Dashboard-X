@@ -282,6 +282,34 @@ export function starter(items,g,preset='focus',columns=5) {
   return boxes;
 }
 
+// Follow the most common shortcut dimensions on this page. Composed rows
+// can differ by a thousandth of a column because their edges are rounded.
+function shortcutSize(items,map,g) {
+  const fallback=sizeFor('app',g);
+  const groups=new Map(),legacy=new Set();
+  for (const {id,type} of items) {
+    const box=map[id];
+    if (type!=='app' || !box) continue;
+    const {w,h}=box;
+    if (w===fallback.w && h===fallback.h && !box.locked && !box.baseW && !box.baseH) {
+      legacy.add(id);
+      continue;
+    }
+    const key=w.toFixed(2)+'x'+h.toFixed(2);
+    if (!groups.has(key)) groups.set(key,{w,h,count:0,original:0});
+    const group=groups.get(key);
+    group.count++;
+    if (!box.baseW && !box.baseH) group.original++;
+  }
+  const sizes=[...groups.values()].sort((a,b)=>b.count-a.count);
+  // Only repair the previous automatic size when a consistent original
+  // row exists. Never rewrite locked or explicitly resized shortcuts.
+  const original=sizes.filter(s=>s.original>=2);
+  const repair=original.length===1 ? original[0] : null;
+  const chosen=repair || (sizes[0]?.count>legacy.size ? sizes[0] : fallback);
+  return {size:{w:chosen.w,h:chosen.h},repair:repair ? legacy : new Set()};
+}
+
 // A design uses its prescribed rows until the user edits a card.
 // Split at real widget minimums and share any remaining space by weight.
 function compose(items,g,view) {
@@ -323,8 +351,9 @@ function compose(items,g,view) {
     }
     y=round(y+h);
   }
+  const {size}=shortcutSize(items,map,g);
   for (const {id,type} of pending.values()) {
-    map[id]=vacant(constrain({x:0,y,...sizeFor(type,g)},g,type),map,g.cols);
+    map[id]=vacant(constrain({x:0,y,...(type==='app'?size:sizeFor(type,g))},g,type),map,g.cols);
   }
   return map;
 }
@@ -334,15 +363,20 @@ export function arrange(items,g,view) {
   if (!map && view.rows?.length) return compose(items,g,view);
   if (!map) return starter(items,g,view.preset,view.columns||5);
   const output=Object.create(null);
+  const {size,repair}=shortcutSize(items,map,g);
   const ordered=[...items].sort((a,b)=>Number(!!map[b.id]?.locked)-Number(!!map[a.id]?.locked));
   for (const {id,type} of ordered) {
-    if (!map[id]) continue;
+    if (!map[id] || repair.has(id)) continue;
     const box=constrain(map[id],g,type);
+    output[id]=view.policy==='layer'?box:vacant(box,output,g.cols);
+  }
+  for (const id of repair) {
+    const box=constrain({...map[id],...size},g,'app');
     output[id]=view.policy==='layer'?box:vacant(box,output,g.cols);
   }
   for (const {id,type} of items) {
     if (output[id]) continue;
-    output[id]=vacant(constrain({x:0,y:0,...sizeFor(type,g)},g,type),output,g.cols,true);
+    output[id]=vacant(constrain({x:0,y:0,...(type==='app'?size:sizeFor(type,g))},g,type),output,g.cols,true);
   }
   return output;
 }

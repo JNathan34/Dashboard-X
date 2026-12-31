@@ -112,3 +112,25 @@ test('former server pages with repeated IDs preserve unsaved active-page edits a
   migratePages(storage,normalize,issues);
   assert.deepEqual(values,snapshot);
 });
+
+test('new and previously auto-sized shortcuts match the page without resizing personal tiles',async()=>{
+  const {arrange,gridFor,hit,sizeFor}=await grid;
+  const g=gridFor(1920),old=sizeFor('app',g);
+  const items=entries(Array(7).fill('app'));
+  const desktop={
+    'app-0':{x:0,y:0,w:6.5,h:5},'app-1':{x:6.5,y:0,w:6.5,h:5},
+    'app-2':{x:0,y:5,...old},'app-3':{x:6,y:5,...old},
+    'app-4':{x:12,y:5,...old,locked:true},'app-5':{x:18,y:5,...old,baseW:7,baseH:6}
+  };
+  const map=arrange(items,g,{desktop});
+  for (const i of [0,1,4,5]) assert.deepEqual(map['app-'+i],desktop['app-'+i]);
+  for (const i of [2,3,6]) {
+    const box=map['app-'+i];
+    assert.deepEqual([box.w,box.h],[6.5,5]);
+    assert.ok(Object.values(map).every(b=>b===box || !hit(box,b)));
+  }
+  assert.deepEqual(arrange(items,g,{desktop:map}),map);
+  const preset=arrange(items,g,{rows:[{w:1000,h:142,cards:items.slice(0,5).map(item=>item.id)}]});
+  assert.equal(preset['app-6'].h,preset['app-0'].h);
+  assert.ok(Math.abs(preset['app-6'].w-preset['app-0'].w)<.002);
+});
