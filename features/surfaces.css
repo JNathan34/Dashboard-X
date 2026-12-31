@@ -46,6 +46,7 @@ body.one-button-mode .launcher-header #page-arrows button {
   border-radius:100px;box-shadow:0 3px 16px #05102a1f;height:45px;width:45px;font-size:22px;overflow:hidden;
 }
 body.one-button-mode.board-layout .launcher-header button#user-profile-pic {
+  --control-scale:var(--profile-scale,1);
   --min-inset:calc(15px - 26.5px * var(--control-scale));
   position:fixed;top:max(26px * var(--control-scale),var(--min-inset),env(safe-area-inset-top));
   left:max(28px * var(--control-scale),var(--min-inset),env(safe-area-inset-left));
@@ -53,6 +54,14 @@ body.one-button-mode.board-layout .launcher-header button#user-profile-pic {
   width:53px;height:53px;font-size:24px;isolation:isolate;
 }
 body.one-button-mode.board-layout .launcher-header #user-profile-pic img {width:100%;height:100%;min-width:0;border-radius:50%;object-fit:cover}
+body.board-layout #user-profile-pic[hidden], #user-profile-pic[data-display="photo"] span {display:none!important}
+body.one-button-mode.board-layout .launcher-header button#user-profile-pic[data-display="name"]:has(span) {
+  width:auto;max-width:240px;padding:5px 17px 5px 5px;gap:10px;
+}
+body.one-button-mode.board-layout .launcher-header #user-profile-pic[data-display="name"]:has(span) :is(img,i) {
+  flex:none;width:41px;height:41px;display:grid;place-items:center;
+}
+#user-profile-pic span {line-height:1.25;font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* At very small scales keep a distinct click target around each button
    without enlarging the visible glass, avatar, label or icon. */
 body.one-button-mode.board-layout .launcher-header :is(#dock-actions button,#user-profile-pic,#page-arrows button) {overflow:visible}

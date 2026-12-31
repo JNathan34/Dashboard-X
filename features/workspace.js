@@ -30,6 +30,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     if (h!==messageHeight || reserved!==editingHeight) refresh();
   });
   resizeControls.observe(messages);
+  new ResizeObserver(()=>{if (geometry) refresh();}).observe(byId('user-profile-pic'));
   resizeControls.observe(tools);
   function setScene(value) {
     if (value===(view().scene||'')) return;
@@ -307,8 +308,9 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     editingHeight=editor.isEditMode?tools.offsetHeight:0;
     const banner=messageHeight?messageHeight+18:0;
     body.style.setProperty('--message-offset',banner+'px');
+    const profile=byId('user-profile-pic');
     const board=measureBoard(list,searching?{preset:'focus',simple:true,columns:view().columns}:view(),{
-      width,height,gutter:width-document.body.clientWidth,
+      width,height,profileWidth:profile.offsetWidth,gutter:width-document.body.clientWidth,
       banner,editingHeight,multiple:data.pages.length>1,groups:!byId('app-groups').hidden,editing:editor.isEditMode
     });
     positions=board.map;
@@ -316,6 +318,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     const g=geometry=board.g;
     body.dataset.boardSize=g.slice;
     body.style.setProperty('--canvas-width',g.width+'px');
+    body.style.setProperty('--profile-scale',g.profileScale);
     body.style.setProperty('--control-scale',g.scale);
     body.style.setProperty('--pitch-x',g.dx*g.scale+'px');
     body.style.setProperty('--pitch-y',g.dy*g.scale+'px');

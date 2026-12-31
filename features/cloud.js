@@ -622,12 +622,18 @@ const CloudManager = {
       profile.title = label;
       profile.setAttribute('aria-label', label);
       profile.innerHTML = '<i class="uil uil-user" aria-hidden="true"></i>';
+      if (isSignedIn && user?.name) {
+        const name=document.createElement('span');
+        name.dir='auto';
+        name.textContent=user.name;
+        profile.append(name);
+      }
       if (isSignedIn && user?.picture) {
         const avatar = new Image();
         avatar.referrerPolicy = 'no-referrer';
         avatar.alt = '';
         avatar.onload = () => {
-          if (serial===this.profileRevision) profile.replaceChildren(avatar);
+          if (serial===this.profileRevision) profile.firstElementChild.replaceWith(avatar);
         };
         avatar.src = user.picture;
       }

@@ -433,7 +433,7 @@ export function createSettings(runtime) {
     const preferenceFields = {
       'icon-label-visibility-select':'iconLabelVisibility', 'icon-label-size-slider':'iconLabelSize',
       'icon-label-bubble-toggle':'iconLabelBubble', 'icon-label-color-input':'iconLabelColor',
-      'panel-style':'panelStyle', 'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
+      'panel-style':'panelStyle', 'profile-display':'profileDisplay', 'compact-dock':'compactDock', 'clock-color-toggle':'clockColor', 'hide-footer-toggle':'hideFooter', 'grid-size-select':'gridSize',
       'web-suggestions':'webSuggestions', 'reduce-motion':'reduceMotion', 'brand-tiles':'brandTiles', 'open-new-tab':'openNewTab',
     };
     for (const [id,key] of Object.entries(preferenceFields)) {

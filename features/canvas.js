@@ -40,7 +40,7 @@ export function gridPoint(x,y,g) {
 }
 
 // Reserve space for the scaled controls, including minimum click areas.
-export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,banner=0,editingHeight=0,gutter=0}) {
+export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,profileWidth=53,banner=0,editingHeight=0,gutter=0}) {
   const w=Math.max(1,width-clamp(gutter,0,32)), h=Math.max(1,height);
   const narrow=w<620,short=h<=360;
   const shelf=view.simple?short?(editing?0:50+(groups?42:0)):(narrow?114:106)+(groups?48:0):0;
@@ -52,7 +52,10 @@ export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,ban
   const bottom=Math.max(top+1,h-tools);
   // Bound the controls at the largest possible scale. Any reduction below
   // this also shrinks the buttons and never pushes an individual card.
-  const profile=Math.max(39,86*scale);
+  // Keep account chrome independent of page content and legacy arrangements.
+  const profileScale=Math.min(w/1920,h/920);
+  const profile=profileWidth?Math.max(39,86*profileScale):0;
+  const profileRight=profile+Math.max(0,profileWidth-53)*profileScale;
   const dockWidth=Math.max(47,126*scale);
   const dockHeight=Math.max(62,125*scale);
   const half=g.width/2;
@@ -83,7 +86,7 @@ export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,ban
         }
         if (editing) continue;
         if (r.x<half && y+r.y*scale<profile)
-          scale=Math.min(scale,Math.max(.5,w/2-profile)/(half-r.x));
+          scale=Math.min(scale,Math.max(.5,w/2-profileRight)/(half-r.x));
         const right=r.x+r.w-half;
         if (right>0 && y+(r.y+r.h)*scale>h-dockHeight)
           scale=Math.min(scale,Math.max(.5,w/2-dockWidth)/right);
@@ -91,6 +94,6 @@ export function fitCanvas(g,rects,view,{width,height,multiple,groups,editing,ban
       if (scale===before) break;
     }
   }
-  return {scale,offsetX:w/2-half*scale,offsetY:vertical(scale),arrowY,
+  return {scale,profileScale,offsetX:w/2-half*scale,offsetY:vertical(scale),arrowY,
     windowWidth:width,windowHeight:height};
 }

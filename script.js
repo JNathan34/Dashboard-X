@@ -119,7 +119,8 @@ const CONFIG = {
     clockColor: false,
     centerApps: true,
     gridColumns: 4,
-    gridSize: 0.5,
+    gridSize: 1,
+    profileDisplay: 'name',
     customBackgrounds: [],
     bgMode: 'static', // static, shuffle, cycle
     bgInterval: 'refresh', // refresh, or ms value
@@ -1169,7 +1170,7 @@ function startDashboard() {
     widgetSettingsById: {},
     activeSettingsWidgetId: null,
     initialized: false,
-    snapScale: 0.5,
+    snapScale: 1,
     snapUnitPx: SNAP_UNIT_PX,
     snapGapPx: SNAP_GAP_PX,
     snapStridePx: SNAP_STRIDE_PX,
@@ -1210,7 +1211,7 @@ function startDashboard() {
 
     init() {
       if (!ONE_BUTTON_MODE) return;
-      this.setGridScale(currentSettings.gridSize ?? 0.5);
+      this.setGridScale(currentSettings.gridSize ?? 1);
 
       this.toggleBtn = document.getElementById('single-button-edit-btn');
       if (this.toggleBtn && this.toggleBtn.dataset.bound !== 'true') {
@@ -6068,6 +6069,12 @@ function startDashboard() {
       case 'panelStyle':
         document.body.dataset.panels=['solid','system'].includes(value)?value:'glass';
         break;
+      case 'profileDisplay': {
+        const profile=document.getElementById('user-profile-pic');
+        profile.hidden=value==='hidden';
+        profile.dataset.display=value==='photo'?'photo':'name';
+        break;
+      }
       case 'compactDock':
         document.body.classList.toggle('compact-dock',value===true);
         break;

@@ -4678,6 +4678,16 @@ test('home server shortcuts use private addresses, local artwork and exact path 
   assert.equal(await $('[name=address]').inputValue(),'');
   assert.equal(await $('[name=label]').inputValue(),'Immich');
   await $('[name=address]').fill('http://photos.test:2283');
+  await click('#queue-shortcut');
+  const immich='#app-suggestions [aria-label="Immich"]';
+  assert.equal(await $(immich).getAttribute('aria-pressed'),'true');
+  await $('#filter-popular').fill('Immich');
+  assert.equal(await $(immich).getAttribute('aria-pressed'),'true');
+  await click(immich);
+  assert.equal(await $(immich).getAttribute('aria-pressed'),'false');
+  await click(immich);
+  await $('[name=address]').fill('http://photos.test:2283');
+  await click('#queue-shortcut');
   await click('#shortcut-form .primary');
   await click('#single-button-edit-btn');
   const art=$('.apps-item[aria-label="Immich"] [data-artwork="site-immich"]');

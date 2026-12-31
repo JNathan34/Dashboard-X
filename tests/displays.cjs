@@ -151,6 +151,11 @@ test('profile photo, Settings and Edit scale with the cards in both corner style
     if (compact) {
       await click(p,'#settings-icon');
       await click(p,'[data-settings-target=settings-interface-section]');
+      assert.equal(await p.locator('#grid-size-select').inputValue(),'1');
+      assert.equal(await p.locator('#profile-display').inputValue(),'name');
+      await p.locator('#profile-display').selectOption('hidden');
+      assert.ok(await p.locator('#user-profile-pic').isHidden());
+      await p.locator('#profile-display').selectOption('photo');
       await p.locator('#compact-dock').check();
       await p.keyboard.press('Escape');
       await p.locator('#settings-panel').waitFor({state:'hidden'});
@@ -800,4 +805,37 @@ test('pointer deltas, unsnapped keyboard steps and double-click placement follow
   const after=await inspect(p);
   await resize(p,desktop);
   assertScaled(after,await inspect(p));
+});
+
+test('named profile stays the same size across different page grids',async t=>{
+  const p=await context(t);
+  await addPage(p,'simple');
+  await p.route('https://www.googleapis.com/oauth2/v3/userinfo',r=>r.fulfill({
+    json:{name:'Test account',email:'profile@example.test',picture:'./assets/alpine.webp'}
+  }));
+  await p.evaluate(()=>{
+    localStorage.google_access_token='profile-fixture';
+    localStorage.google_token_expiry=String(Date.now()+3600000);
+    const space=JSON.parse(localStorage.dashboard_workspace_v1);
+    const view=space.views[space.pages.at(-1).id];
+    view.arrangement='desktop';
+    view.desktop={};
+    for (const [id,page] of Object.entries(space.assigned)) {
+      if (page===space.pages.at(-1).id) {view.desktop[id]={x:0,y:44,w:6,h:5};break;}
+    }
+    localStorage.dashboard_workspace_v1=JSON.stringify(space);
+  });
+  await p.reload();
+  await p.locator('#user-profile-pic img').waitFor();
+  await p.evaluate(()=>document.fonts.ready);
+  const profile=p.locator('#user-profile-pic');
+  assert.equal(await profile.innerText(),'Test account');
+  for (const size of [desktop,[960,460]]) {
+    await resize(p,size);
+    const box=await profile.boundingBox();
+    assert.ok(box.width>box.height*2);
+    await click(p,'#page-next');
+    await settled(p);
+    assert.deepEqual(await profile.boundingBox(),box);
+  }
 });

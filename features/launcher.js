@@ -67,7 +67,7 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
   const removals=[];
   const editTools=byId('edit-tools');
   const toggleEdit=byId('single-button-edit-btn');
-  const currentTab=()=>byId('user-profile-pic');
+  const currentTab=()=>byId('user-profile-pic').hidden?byId('settings-icon'):byId('user-profile-pic');
   body.dataset.view='home';
   setupDialogs();
   byId('edit-shortcut').onclick=openShortcut;
@@ -210,7 +210,12 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
       chip.append(edit,remove);
       tray.append(chip);
     }
+    const customUrls=new Map();
+    for (const entry of selected.values()) {
+      if (entry.service && !entry.service.url) customUrls.set(entry.service.id,entry.url);
+    }
     for (const btn of suggestions.children) {
+      if (btn.dataset.customId) btn.dataset.url=customUrls.get(btn.dataset.customId)||'';
       btn.setAttribute('aria-pressed',String(selected.has(btn.dataset.url)));
     }
   }
@@ -227,6 +232,7 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
       btn.setAttribute('aria-description','Already on this page');
     }
     btn.dataset.url=canonical(service.url);
+    if (!service.url) btn.dataset.customId=service.id;
     const mark=document.createElement('span');
     mark.className='app-mark';
     mark.setAttribute('aria-hidden','true');
@@ -243,7 +249,7 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     btn.append(mark);
     btn.onclick=()=>{
       if (present) return;
-      if (!service.url) return custom(service);
+      if (!btn.dataset.url) return custom(service);
       const url=btn.dataset.url;
       if (!selected.delete(url)) {
         selected.set(url,{url,name:service.name,service,group:groups.value});
