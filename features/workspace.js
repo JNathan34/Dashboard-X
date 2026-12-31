@@ -440,9 +440,6 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
       e.preventDefault();adjacent(e.key==='PageDown'?1:-1);return;
     }
     if (e.target.closest('.searchbox')) return;
-    if (enabled && !editor.isEditMode && e.key.toLowerCase()==='e' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();editor.setEditMode(true);return;
-    }
     if (enabled && editor.isEditMode) studio?.key(e);
   },true);
   const api={

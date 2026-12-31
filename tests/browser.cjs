@@ -2601,6 +2601,19 @@ test('Google completions keep the search glass, follow resizing and respect the 
   assert.ok(!await $('#autocomplete-results').isVisible());
 });
 
+test('typing from a fresh dashboard sends the first letter to search even for E',async t=>{
+  const {page,$,reload}=await dashboard(t);
+  for (const query of ['example search','Ebay 42']) {
+    await page.keyboard.type(query);
+    assert.equal(await $('#main-search').inputValue(),query);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'main-search');
+    await reload();
+  }
+  await $('#single-button-edit-btn').focus();
+  await page.keyboard.press('a');
+  assert.equal(await $('#main-search').inputValue(),'');
+});
+
 test('an existing dashboard with the old default gets Google suggestions without a click',async t=>{
   const {page,$,reload}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false}});
   const input=$('#main-search');

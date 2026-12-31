@@ -88,11 +88,11 @@ The screenshots use example shortcuts, tasks, weather and server data.
 
 | Action | Keys |
 | --- | --- |
-| Search | `/` or `Ctrl K` |
+| Search | Start typing, `/` or `Ctrl K` |
 | Show the guide | `?` |
 | Change pages | `Alt Page Up` or `Alt Page Down` |
 | Move through shortcuts and suggestions | Arrow keys, `Home`, `End` |
-| Start editing | `E` |
+| Start editing | `E` with a button or shortcut focused |
 | Select a focused card / open its menu in Edit | `Space` / `Enter` |
 | Move / resize in Edit | `Alt` + arrow / `Alt Shift` + arrow |
 | Select all / duplicate selection | `Ctrl A` / `Ctrl D` |

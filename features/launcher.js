@@ -482,6 +482,22 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
         return;
       }
     }
+    if (!editor.isEditMode && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Focus during keydown so the browser inserts the first character normally.
+      if (e.target===document.body && e.key.length===1 && e.key!=='?' && e.key!==' ' &&
+          !document.querySelector('.panel-open,.engine-menu-open') && !window.getSelection()?.toString()) {
+        const search=workspace.view.simple?filter:firstSearch();
+        if (search?.offsetWidth && !search.readOnly && !search.disabled) {
+          search.focus({preventScroll:true});
+          if (document.activeElement===search) return;
+        }
+      }
+      if (workspace.active && e.key.toLowerCase()==='e') {
+        e.preventDefault();
+        editor.setEditMode(true);
+        return;
+      }
+    }
     if (e.key === '?' && !editor.isEditMode) {
       e.preventDefault();
       settingsPage('help');
