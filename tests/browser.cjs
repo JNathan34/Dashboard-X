@@ -2601,15 +2601,12 @@ test('Google completions keep the search glass, follow resizing and respect the 
   assert.ok(!await $('#autocomplete-results').isVisible());
 });
 
-test('a previous dashboard can enable suggestions from search without losing the query',async t=>{
+test('an existing dashboard with the old default gets Google suggestions without a click',async t=>{
   const {page,$,reload}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false}});
   const input=$('#main-search');
   await input.fill('ocean breeze');
-  const enable=$('#autocomplete-results .tool-result');
-  await enable.waitFor();
-  assert.ok(!suggestionQueries.includes('ocean breeze'));
-  await enable.click();
   await $('.web-result').waitFor();
+  assert.equal(await page.locator('.tool-result').count(),0);
   assert.equal(await input.inputValue(),'ocean breeze');
   await reload();
   await input.fill('ocean breeze');
@@ -2618,7 +2615,7 @@ test('a previous dashboard can enable suggestions from search without losing the
 });
 
 test('optional web suggestions run in an isolated frame, cancel promptly, and skip private addresses',async t=>{
-  const {page,click,$,key}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false}});
+  const {page,click,$,key}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false,webSuggestionsChosen:true}});
   const sent=suggestionQueries;
   sent.length=0;
   const input=$('#main-search');

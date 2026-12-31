@@ -5360,19 +5360,6 @@ function startDashboard() {
       const id=suggestionRequestId;
       if (currentSettings.webSuggestions) {
         debounceTimer=setTimeout(()=>requestSuggestions(query,id),160);
-      } else if (!matches.length && !currentSettings.webSuggestionsChosen) {
-        // Older versions saved false even when the switch was never touched.
-        // Keep that choice local until the user explicitly enables Google.
-        debounceTimer=setTimeout(()=>{
-          if (id!==suggestionRequestId || document.activeElement!==field) return;
-          const original=field.value;
-          displaySuggestions([{name:'Enable Google suggestions',detail:'Sends typing to Google',icon:'uil-search',run:()=>{
-            updateSetting('webSuggestions',true);
-            field.value=original;
-            field.focus();
-            setTimeout(()=>{if (document.activeElement===field) suggest();},0);
-          }}]);
-        },320);
       }
     }
     field.addEventListener('input',event=>{
@@ -6240,6 +6227,9 @@ function startDashboard() {
     const modeSaved = loadStoredSettings(STORAGE_KEYS.MODE_SETTINGS[mode]);
 
     currentSettings = { ...CONFIG.DEFAULT_SETTINGS, ...modeSaved, ...globalSaved };
+
+    // Older dashboards saved the old off default even when the switch was untouched.
+    if (!currentSettings.webSuggestionsChosen) currentSettings.webSuggestions = CONFIG.DEFAULT_SETTINGS.webSuggestions;
 
     // Validate dashboard mode
     currentSettings.dashboardMode = 'widgets';

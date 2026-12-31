@@ -663,7 +663,7 @@ export function createSettings(runtime) {
   function shareableDesign(design) {
     const data = {...design.data};
     data.settings = {...data.settings};
-    for (const key of ['calendarEvents','customBackgrounds','webSuggestions','geminiApiKey','openaiApiKey']) delete data.settings[key];
+    for (const key of ['calendarEvents','customBackgrounds','webSuggestions','webSuggestionsChosen','geminiApiKey','openaiApiKey']) delete data.settings[key];
     if (data.widgetSettings) {
       data.widgetSettings = Object.fromEntries(Object.entries(data.widgetSettings).map(([id,prefs])=>[id,widgetStyle(id,prefs)]));
     }
