@@ -184,16 +184,60 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .disk-item .live-meter {grid-column:1/-1;grid-row:2}
 .disk-item small {grid-column:1/-1;font-size:.73em}
 .disk-item.is-full {--tool-accent:#ffab87}
-.server-processes {width:100%;font-size:max(.79rem,.74em);border-spacing:0;white-space:nowrap;text-align:right}
-.server-processes :is(th,td) {padding:10px 6px;border-bottom:1px solid #fff2}
-.server-processes th:first-child {max-width:max(125px,35cqw);overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:520}
-.server-processes thead th {position:sticky;top:0;background:#20283c;z-index:2;padding:3px 5px}
-.server-processes th[aria-sort] {color:var(--tool-accent)}
-.server-processes thead .tool-btn {height:30px;background:none;border:0;padding:0;font-size:inherit}
+/* Leave a clear lane even on systems with overlay scrollbars. */
+.live-widget:is([data-widget-type=storage],[data-widget-type=overseerr-requests],[data-widget-type=plex-streams],[data-widget-type=fileflows-queue]) .tool-content {
+  margin-inline-end:-6px;padding-inline-end:12px;scrollbar-gutter:stable;
+  scrollbar-color:#ffffff52 transparent
+}
+.live-widget[data-widget-type=top-processes] .tool-content {margin-inline-end:-6px;overflow:hidden}
+.live-widget .server-processes {
+  display:flex;flex-direction:column;min-height:0;flex:1;
+  white-space:nowrap;text-align:right;font-size:clamp(.75rem,2.55cqw,.88rem);letter-spacing:0
+}
+/* Both sections reserve the same scrollbar space. Rows never paint behind
+   the glass header, including when the browser uses overlay scrollbars. */
+.server-processes :is(thead,tbody) {
+  display:block;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#ffffff52 transparent;
+  padding-inline-end:12px;overflow:hidden
+}
+.server-processes thead {flex:none}
+.server-processes tbody {overflow-y:auto}
+.server-processes tr {display:grid;grid-template-columns:30% 13% 19% 19% 19%;align-items:center}
+.server-processes :is(th,td) {min-width:0;padding:10px 5px;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.server-processes tbody tr+tr {border-top:1px solid #ffffff20}
+.server-processes th:first-child {text-align:left;font-weight:540;padding-left:8px}
+.server-processes thead tr {border-radius:10px;background:#ffffff10}
+.server-processes thead th {padding:0 5px;color:#e1e8f3;font-size:.94em;font-weight:560}
+.server-processes :is(td,th):last-child {padding-right:9px}
+.server-processes .process-sort {
+  display:flex;width:100%;align-items:center;justify-content:flex-end;gap:6px;
+  padding:0;height:34px;background:none;border-radius:6px;font:inherit;color:inherit
+}
+.server-processes .process-sort:is(:focus-visible,:hover) {color:white;background:#ffffff16}
+.server-processes th[aria-sort] .process-sort {color:var(--tool-accent);font-weight:660}
+.server-processes th[aria-sort] .process-sort::before {
+  content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.6px 1.6px 0;
+  transform:translateY(-1px) rotate(45deg);flex:none
+}
 .server-processes tbody td:first-of-type {color:var(--tool-accent)}
+@container tool (max-width:475px) {
+  .server-processes tr {grid-template-columns:.8fr 1fr 1.1fr 1.1fr}
+  .server-processes thead th:first-child {position:absolute;clip-path:inset(50%)}
+  .server-processes tr :is(th,td):nth-child(n+2) {padding-inline:0}
+  .server-processes .process-sort {justify-content:center}
+  .server-processes tbody th {grid-column:1/-1;padding-bottom:3px}
+  .server-processes tbody td {padding:2px 0 9px;text-align:center}
+}
+@container tool (max-width:350px) {
+  .server-processes tr {grid-template-columns:1fr 1fr}
+  .server-processes tbody tr td:nth-child(n) {text-align:left;padding-left:8px;white-space:normal}
+  .server-processes tbody td::before {content:attr(data-label);display:block;color:#d1ddee;font-size:.9em}
+}
 .media-posters {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(89px,100%),1fr));gap:12px}
 .media-item {gap:7px}
 .media-rows {display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
+.media-rows .media-link {padding-inline-end:10px}
+.media-rows .media-text {grid-template-columns:minmax(0,1fr)}
 .media-rows .media-item {padding:7px 0;border-bottom:1px solid #fff2}
 .media-posters .media-item {align-items:start}
 .media-posters .media-link {flex-direction:column;align-items:stretch}
@@ -208,10 +252,12 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .media-text strong {font-size:.86em}
 .media-text small {font-size:.72em}
 .media-posters .media-text strong {font-size:.78em}
-.stream-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.stream-viewer {display:flex;align-items:center;gap:4px;max-width:52%;flex:none;font-size:.76em;font-weight:560}
+.stream-heading strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-width:0;overflow-wrap:anywhere}
+.media-rows .stream-heading strong {white-space:normal}
+.stream-heading {display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.stream-viewer {min-width:0;display:flex;align-items:center;gap:4px;max-width:52%;flex:none;font-size:.76em;font-weight:560}
 .stream-viewer i {color:var(--tool-accent);font-size:1.12em}
-.stream-viewer bdi {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stream-viewer bdi {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @container tool (max-width:310px) {
   .stream-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
   .stream-viewer {max-width:100%}

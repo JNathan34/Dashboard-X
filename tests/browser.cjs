@@ -2995,6 +2995,32 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   assert.ok(await p.locator('.stream-heading').evaluateAll(rows=>rows.every(row=>
     row.scrollWidth<=row.clientWidth+1 && row.querySelector('strong').clientWidth>0)));
   assert.equal(env.counters['/api/dashboard'],1);
+  // A long episode title must yield to the viewer and leave space at the edge.
+  const stream=p.locator('.stream-heading').first();
+  assert.ok(await stream.evaluate(el=>{
+    const title=el.querySelector('strong');
+    title.textContent='You Say You Want a Revolution';
+    const viewer=el.querySelector('.stream-viewer').getBoundingClientRect();
+    return el.closest('.media-link').getBoundingClientRect().right-viewer.right>=6 &&
+      title.getBoundingClientRect().right<viewer.left;
+  }));
+  for (const selector of ['.disk-readings','.media-rows','.server-processes tbody']) {
+    assert.ok(await p.locator(selector).evaluateAll(els=>els.length && els.every(el=>{
+      const scroll=el.matches('tbody')?el:el.closest('.tool-content');
+      return parseFloat(getComputedStyle(scroll).paddingInlineEnd)>=12 && scroll.scrollWidth<=scroll.clientWidth+1;
+    })));
+  }
+  const table=p.locator('.server-processes');
+  assert.ok(await table.evaluate(el=>{
+    const body=el.tBodies[0],head=el.tHead;
+    body.scrollTop=60;
+    return body.scrollTop>0 && body.getBoundingClientRect().top>=head.getBoundingClientRect().bottom-1 &&
+      [...head.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1) &&
+      [...head.rows[0].cells].every((cell,i)=>Math.abs(cell.getBoundingClientRect().right-body.rows[0].cells[i].getBoundingClientRect().right)<1);
+  }));
+  await click('.process-sort[data-key=ramMb]');
+  await p.locator('th[aria-sort=descending] [data-key=ramMb]').waitFor();
+  assert.ok(await table.locator('tbody').evaluate(el=>el.scrollTop>0));
   const cookies=await context.cookies();
   const setCookie=await (await loginResponse).headerValue('set-cookie');
   assert.ok(setCookie?.includes('Secure; HttpOnly; Path=/; SameSite=Strict'));

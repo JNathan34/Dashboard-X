@@ -125,19 +125,27 @@ function containers(root,data,prefs,save) {
   const head=append(append(table,'thead'),'tr');
   for (const [key,title] of columns) {
     const th=append(head,'th');
+    th.scope='col';
     if (key==='name') {th.textContent=title;continue;}
     if (key===sort) th.setAttribute('aria-sort','descending');
     const sortButton=action(th,title,null,()=>save({sort:key}));
     sortButton.dataset.key=key;
-    if (key===sort) sortButton.append(' ↓');
+    sortButton.className='process-sort';
+    sortButton.title='Sort by '+title;
   }
   const body=append(table,'tbody');
   for (const row of list) {
     const line=append(body,'tr');
-    append(line,'th','',row.name).title=row.name;
-    append(line,'td','',fmt(row.cpu)+'%');
-    append(line,'td','',row.ramMb>=1024?fmt(row.ramMb/1024,2)+' GiB':fmt(row.ramMb,0)+' MiB');
-    for (const field of ['readMB','writeMB']) append(line,'td','',fmt(row[field],2)+' MB/s');
+    const name=append(line,'th','',row.name);
+    name.title=row.name;
+    name.scope='row';
+    const values=[fmt(row.cpu)+'%',row.ramMb>=1024?fmt(row.ramMb/1024,2)+' GiB':fmt(row.ramMb,0)+' MiB',
+      fmt(row.readMB,2)+' MB/s',fmt(row.writeMB,2)+' MB/s'];
+    values.forEach((value,i)=>{
+      const cell=append(line,'td','',value);
+      cell.dataset.label=columns[i+1][1];
+      cell.title=value;
+    });
   }
 }
 function itemLabel(type,data) {
@@ -245,7 +253,8 @@ export function createLive({request,linkTarget,expired,save}) {
     const content=tile.querySelector('.tool-content');
     const extra=tile.querySelector('.tool-extra');
     const prior=content.contains(document.activeElement)?document.activeElement.dataset.key:null;
-    const y=content.scrollTop,x=content.scrollLeft;
+    const scrolling=()=>type==='top-processes' ? content.querySelector('tbody')||content : content;
+    const y=scrolling().scrollTop,x=content.scrollLeft;
     const fragment=document.createDocumentFragment();
     const {data}=source;
     if (source.error) {
@@ -259,7 +268,7 @@ export function createLive({request,linkTarget,expired,save}) {
     else if (serviceByType[type]) media(fragment,type,data,prefs,{target:linkTarget(),manage});
     else metric(fragment,type,data,prefs);
     content.replaceChildren(fragment);
-    content.scrollTop=y;content.scrollLeft=x;
+    scrolling().scrollTop=y;content.scrollLeft=x;
     if (prior) content.querySelector('[data-key="'+CSS.escape(prior)+'"]')?.focus({preventScroll:true});
     extra.textContent=data?itemLabel(type,data):'';
     tile.classList.toggle('live-ready',!!data);
