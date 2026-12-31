@@ -277,7 +277,7 @@ export function createAccess(editor,origin,tools) {
             <i class="uil uil-chevron-right" aria-hidden="true"></i>
           </button>
           <button id="server-page" class="server-action">
-            <i class="uil uil-layers" aria-hidden="true"></i><span>New server page<small>Start with all 13 widgets</small></span>
+            <i class="uil uil-layers" aria-hidden="true"></i><span>New server page<small>Start with 13 widgets and add more anytime</small></span>
             <i class="uil uil-chevron-right" aria-hidden="true"></i>
           </button>
           <button id="server-lock" class="settings-btn"><i class="uil uil-lock" aria-hidden="true"></i> Lock this device</button>

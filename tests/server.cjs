@@ -223,3 +223,25 @@ test('private sessions survive a restart without saving cookies and stay revoked
     assert.equal((await request(cookie)).unlocked,false);
   }
 });
+
+test('extra thermal sensors use hardware labels and missing sensors stay unavailable',async t=>{
+  const {sensorData,memory}=await import('../server/metrics.mjs');
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const root=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'dashboard-temps-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  assert.equal((await sensorData(root)).acpi,null);
+  for(const [i,[chip,labels]] of [['acpitz',[['',16800]]],['nvme',[['Sensor 1',43700],['Composite',40200]]],
+    ['zenpower',[['Tctl',58300],['Tdie',55200],['Tccd1',59100]]]].entries()){
+    const dir=path.join(root,'hwmon'+i);
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir,'name'),chip);
+    for(const [j,[label,value]] of labels.entries()){
+      const file=path.join(dir,'temp'+(j+1));
+      await fs.writeFile(file+'_input',String(value));
+      if(label)await fs.writeFile(file+'_label',label);
+    }
+  }
+  assert.deepEqual(await sensorData(root),{cpu:55.2,cores:59.1,control:58.3,acpi:16.8,nvme:40.2,auxiliary:43.7,watts:null});
+  assert.deepEqual(memory('SwapTotal: 8388608 kB\nSwapFree: 2097152 kB',true),{percent:75,usedGb:6,totalGb:8});
+  assert.equal(memory('SwapTotal: 0 kB\nSwapFree: 0 kB',true),null);
+});

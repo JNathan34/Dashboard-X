@@ -52,7 +52,7 @@ export function settingsForCard(root,type,editor,prefs) {
     control('showNames','Show requester names','checkbox').className='';
   }
   if (type==='plex-recent') select('view','Layout',[['posters','Poster grid'],['list','List']]);
-  if (['power','cpu','gpu','ram','vram','network'].includes(type)||type.endsWith('-temp'))
+  if (['power','cpu','gpu','ram','vram','network','load','swap','cpu-power','gpu-power','gpu-fan','gpu-clock'].includes(type)||type.endsWith('-temp'))
     select('chartMode','Chart',[['area','Filled line'],['line','Line'],['number','Numbers only']]);
   control('accentColor','Accent colour','color');
   control('fontScale','Text size','range',{min:.75,max:1.6,step:.05});

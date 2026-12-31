@@ -11,6 +11,10 @@ The optional Node service serves the [same dashboard](../README.md) and a small 
 3. Choose **Unlock widgets**, then **New server page** for an editable overview or **Add server widget** to choose individual cards.
 4. Use **Lock** to hide those cards and end the current session. If you use more than one address, lock each site separately.
 
+**Add widgets** from Edit → Widgets → Server & media after unlocking. Temperature overview shows current readings, trends and peaks from up to 60 recent samples. It only lists detected sensors. CPU control (Tctl) may equal the CPU die temperature. NVMe sensor 1 is the drive’s own secondary reading. ACPI is the firmware thermal zone. Hardware labels and readings vary by machine.
+
+GPU fan speed is reported as a percentage. GPU clock shows graphics and memory frequencies in MHz. CPU and GPU power are component readings in watts. System load shows 1, 5 and 15 minute averages. Swap memory shows usage and capacity. These widgets share the existing read-only dashboard request.
+
 Ordinary sessions expire within 12 hours. **Keep me connected for 30 days** allows up to 30 days. With `DASHBOARD_SESSION_DIR` set, sessions survive service restarts until they expire or you lock the device. Otherwise sessions end on restart. A locked layout keeps its private card positions. Live readings, posters and the admin code stay out of the offline cache and dashboard backups.
 
 The static build also lets you save a server address and open it. HTTP access on a LAN can show the ordinary start page. Unlocking requires the configured HTTPS origin.

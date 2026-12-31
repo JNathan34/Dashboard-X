@@ -3059,6 +3059,24 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('[data-widget-type=storage] .expand-widget');
   await p.locator('.live-widget.fullscreen').waitFor();
   await p.keyboard.press('Escape');
+  const extras=['thermals','control-temp','acpi-temp','auxiliary-temp','gpu-clock','gpu-fan','cpu-power','gpu-power','swap','load'];
+  for (const type of extras) {
+    await click('#single-button-add-btn');
+    await click('.widget-picker-item[data-widget-type="'+type+'"]');
+    await p.locator('.live-ready[data-widget-type="'+type+'"]').waitFor();
+  }
+  await p.reload();
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready').length===23);
+  assert.equal(await p.locator('.thermal-list strong').count(),7);
+  assert.equal(await p.locator('.thermal-spark svg').count(),7);
+  for (const type of extras.slice(1)) {
+    const tile=p.locator('.live-ready[data-widget-type="'+type+'"]');
+    assert.equal(await tile.locator('.metric-pair b').count(),1);
+    assert.equal(await tile.locator('.live-trend').count(),1);
+    assert.equal(await tile.locator('.expand-widget').count(),0);
+  }
+  assert.equal(await p.locator('.live-ready[data-widget-type=acpi-temp] b').first().textContent(),'19');
+  assert.equal(await p.locator('.live-ready[data-widget-type=gpu-fan] b').first().textContent(),'30');
   const second=await context.newPage();
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();

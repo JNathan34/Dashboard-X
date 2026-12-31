@@ -22,27 +22,29 @@ export function cpuBusy(before,next) {
   if (!before || !next || before.total>=next.total || next.idle<before.idle) return null;
   return Math.max(0,Math.min(100,percent(next.total-before.total-(next.idle-before.idle),next.total-before.total)));
 }
-export function memory(raw) {
+export function memory(raw,swap=false) {
   const values=Object.fromEntries([...raw.matchAll(/^(\w+):\s+(\d+)\s+kB$/gm)].map(([,key,n])=>[key,Number(n)*1024]));
-  if (!values.MemTotal || values.MemAvailable==null) return null;
-  const used=values.MemTotal-values.MemAvailable;
-  return {percent:percent(used,values.MemTotal),usedGb:gb(used),totalGb:gb(values.MemTotal)};
+  const total=swap?values.SwapTotal:values.MemTotal;
+  const free=swap?values.SwapFree:values.MemAvailable;
+  if (!total || free==null || free>total) return null;
+  const used=total-free;
+  return {percent:percent(used,total),usedGb:gb(used),totalGb:gb(total)};
 }
 async function gpuData() {
   try {
     const {stdout}=await execute('nvidia-smi',[
-      '--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw',
+      '--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed,clocks.gr,clocks.mem',
       '--format=csv,noheader,nounits'
     ],{timeout:2500});
     const [name,...fields]=stdout.split('\n')[0].split(',').map(s=>s.trim());
-    const [usage,used,total,temp,power]=fields.map(number);
+    const [usage,used,total,temp,power,fanPercent,coreMHz,memoryMHz]=fields.map(number);
     if (!name || !total) return null;
     return {name,percent:usage,vramUsedMb:used,vramTotalMb:total,vramPercent:percent(used,total),
-      temperature:temp,powerWatts:rounded(power)};
+      temperature:temp,powerWatts:rounded(power),fanPercent,coreMHz,memoryMHz};
   } catch {return null;}
 }
 
-async function sensorData(root) {
+export async function sensorData(root) {
   const sensors=[];
   await Promise.all((await list(root)).filter(name=>/^hwmon\d+$/.test(name)).map(async node=>{
     const dir=join(root,node);
@@ -55,10 +57,11 @@ async function sensorData(root) {
       const power=name.startsWith('power');
       const value=raw/(power ? 1e6 : 1e3);
       if (power ? value<0 || value>5000 : value< -30 || value>180) return;
-      sensors.push({chip,label,power,value});
+      sensors.push({node,chip,label,power,value});
     }));
   }));
-  const temps=sensors.filter(s=>!s.power);
+  // Keep the same device selected regardless of asynchronous read order.
+  const temps=sensors.filter(s=>!s.power).sort((a,b)=>a.node.localeCompare(b.node,'en',{numeric:true}));
   const get=(labels,devices)=>rounded(temps.find(s=>labels.test(s.label)&&devices.test(s.chip))?.value);
   const cpu=/^(?:coretemp|k10temp|zenpower|cpu_thermal|cpu-thermal)$/i;
   const power=sensors.filter(s=>s.power && cpu.test(s.chip) && /SVI2_P_|Package|^CPU/i.test(s.label));
@@ -66,6 +69,9 @@ async function sensorData(root) {
     cpu:get(/^(?:Tdie|Package id 0)$/i,cpu)??get(/^(?:Tctl|)$/i,cpu),
     cores:get(/^(?:Tccd1|Core 0)$/i,cpu),
     nvme:get(/^Composite$/i,/nvme/i),
+    auxiliary:get(/^Sensor 1$/i,/nvme/i),
+    acpi:get(/.*/,/^acpitz$/i),
+    control:get(/^Tctl$/i,cpu),
     watts:rounded(total(power.map(s=>s.value))),
   };
 }
@@ -142,16 +148,20 @@ export function createMetrics(config) {
     const seconds=last?(now-last.now)/1000:null;
     if (seconds>90) {last=null;history=[];}
     const watts=total([sensors.watts,gpu?.powerWatts]);
+    const loads=load.split(/\s+/).slice(0,3).map(number);
     const data={
       collectedAt:Date.now(),
-      host:{name:config.name||'My server',uptimeSeconds:number(uptime.split(' ')[0]),load:number(load.split(' ')[0])},
-      cpu:{percent:cpuBusy(last?.ticks,ticks)},ram:memory(ram),gpu,
+      host:{name:config.name||'My server',uptimeSeconds:number(uptime.split(' ')[0]),load:loads[0],load5:loads[1]??null,load15:loads[2]??null},
+      cpu:{percent:cpuBusy(last?.ticks,ticks)},ram:memory(ram),swap:memory(ram,true),gpu,
       network:traffic(last?.net,net,seconds),storage,
-      temperatures:{cpu:sensors.cpu,cores:sensors.cores,gpu:gpu?.temperature??null,nvme:sensors.nvme},
+      temperatures:{cpu:sensors.cpu,cores:sensors.cores,gpu:gpu?.temperature??null,nvme:sensors.nvme,
+        auxiliary:sensors.auxiliary,acpi:sensors.acpi,control:sensors.control},
       power:{cpu:sensors.watts,gpu:gpu?.powerWatts??null,totalWatts:rounded(watts)},
       processes:rates(groups,last?.groups,seconds)
     };
     history.push({at:data.collectedAt,cpu:data.cpu.percent,ram:data.ram?.percent??null,gpu:gpu?.percent??null,vram:gpu?.vramPercent??null,
+      swap:data.swap?.percent??null,load:data.host.load,'gpu-fan':gpu?.fanPercent??null,
+      'gpu-clock':gpu?.coreMHz??null,'cpu-power':data.power.cpu,'gpu-power':data.power.gpu,
       down:data.network?.downMbps??null,up:data.network?.upMbps??null,power:data.power.totalWatts,...Object.fromEntries(
         Object.entries(data.temperatures).map(([key,value])=>[key+'-temp',value]))});
     history=history.slice(-60);

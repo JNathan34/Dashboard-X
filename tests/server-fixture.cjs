@@ -21,13 +21,13 @@ function testCertificate() {
 }
 function metrics() {
   return {
-    collectedAt:Date.now(),host:{name:'Home server',uptimeSeconds:200000,load:.83},
-    cpu:{percent:26.8},gpu:{name:'Sample GPU',percent:42.4,vramPercent:18.2,vramTotalMb:12288,vramUsedMb:2236},
+    collectedAt:Date.now(),host:{name:'Home server',uptimeSeconds:200000,load:.83,load5:.73,load15:.6},
+    cpu:{percent:26.8},gpu:{name:'Sample GPU',percent:42.4,vramPercent:18.2,vramTotalMb:12288,vramUsedMb:2236,fanPercent:30,coreMHz:135,memoryMHz:405},
     ram:{percent:42.8,usedGb:27.4,totalGb:64},network:{downMbps:98.14,upMbps:21.4},
-    temperatures:{cpu:54,cores:52,gpu:58,nvme:42},power:{totalWatts:121.2,cpu:78.2,gpu:43},
+    swap:{percent:50,usedGb:4,totalGb:8},temperatures:{cpu:54,cores:52,gpu:58,nvme:42,acpi:19,auxiliary:41,control:59},power:{totalWatts:121.2,cpu:78.2,gpu:43},
     storage:['System','Media','Library','Archive','Backup'].map((name,i)=>({name,percent:20+i*10,totalGb:1024,freeGb:819.2-i*102.4})),
     processes:Array.from({length:20},(_,i)=>({name:'Service '+(i+1),cpu:19.3-i,ramMb:(i+1)*198,readMB:i/5,writeMB:i/7})),
-    history:Array.from({length:35},(_,i)=>Object.fromEntries(['cpu','gpu','ram','vram','power','up','down','cpu-temp','cores-temp','gpu-temp','nvme-temp'].map((k,j)=>[k,20+j*3+Math.round(7*Math.cos(i/2+j)+4*Math.sin(i+4*j))])))
+    history:Array.from({length:35},(_,i)=>Object.fromEntries(['cpu','gpu','ram','vram','power','up','down','cpu-temp','cores-temp','gpu-temp','nvme-temp','acpi-temp','auxiliary-temp','control-temp','gpu-fan','gpu-clock','load','swap','cpu-power','gpu-power'].map((k,j)=>[k,20+j*3+Math.round(7*Math.cos(i/2+j)+4*Math.sin(i+4*j))])))
   };
 }
 async function fixture({pages=false,tls=false,legacy=false}={}) {

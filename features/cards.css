@@ -185,7 +185,7 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .disk-item small {grid-column:1/-1;font-size:.73em}
 .disk-item.is-full {--tool-accent:#ffab87}
 /* Leave a clear lane even on systems with overlay scrollbars. */
-.live-widget:is([data-widget-type=storage],[data-widget-type=overseerr-requests],[data-widget-type=plex-streams],[data-widget-type=fileflows-queue]) .tool-content {
+.live-widget:is([data-widget-type=storage],[data-widget-type=thermals],[data-widget-type=overseerr-requests],[data-widget-type=plex-streams],[data-widget-type=fileflows-queue]) .tool-content {
   margin-inline-end:-6px;padding-inline-end:12px;scrollbar-gutter:stable;
   scrollbar-color:#ffffff52 transparent
 }
@@ -314,3 +314,20 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 @media(max-width:650px){
   body.one-button-mode #apps .tool-widget.fullscreen,body.one-button-mode #apps .tool-widget:not(.live-widget).fullscreen {inset:8px!important}
 }
+
+.thermal-list {
+  display:grid;grid-template-columns:minmax(0,1fr) 19% auto auto;align-items:center;
+  gap:clamp(4px,1.5cqh,12px) 14px;font-size:.83em;text-align:right
+}
+.thermal-list > :nth-child(4n+1) {text-align:left}
+.thermal-list small,.thermal-peak,.tool-surface .thermal-note {color:#d8e4f5;font-size:.86em}
+.thermal-label {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thermal-spark {display:flex;color:var(--tool-accent);height:22px}
+.thermal-spark svg {height:100%}
+.thermal-list strong {color:var(--tool-accent)}
+.tool-surface .thermal-note {margin-top:auto;border-top:1px solid #fff2;padding-top:9px;font-size:.7em}
+@container tool (max-width:335px) {
+  .thermal-list {grid-template-columns:minmax(0,1fr) auto auto;column-gap:7px}
+  .thermal-list > :nth-child(4n+2) {display:none}
+}
+.tool-widget[data-widget-type=gpu-clock] .metric-pair b {font-size:clamp(1rem,min(12cqw,24cqh),3rem)}

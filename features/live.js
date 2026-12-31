@@ -4,6 +4,8 @@ const serviceByType={'plex-recent':'media/recent','plex-streams':'media/streams'
   'overseerr-requests':'media/requests','fileflows-queue':'media/queue'};
 const periods={'media/recent':60000,'media/streams':10000,'media/requests':30000,'media/queue':10000,dashboard:4000};
 const palette={cpu:'#9cc4ff',ram:'#c7adff',gpu:'#94edc6',vram:'#74e0da',network:'#97d9ff',power:'#ffce90',
+  thermals:'#ffbd91',load:'#9cc4ff',swap:'#c7adff','gpu-fan':'#97d9ff','gpu-clock':'#94edc6',
+  'cpu-power':'#ffce90','gpu-power':'#ffce90',
   uptime:'#85e9cc',storage:'#95c7ff','plex-recent':'#ffd678','plex-streams':'#ffd678','overseerr-requests':'#c5acff'};
 const fmt=(value,digits=1)=>Number.isFinite(value)?value.toLocaleString('en-GB',{maximumFractionDigits:digits}):'–';
 const percent=value=>Math.max(0,Math.min(100,Number(value)||0));
@@ -42,7 +44,7 @@ function chart(host,series,mode='area',unit='') {
   const values=series.flat().filter(Number.isFinite);
   if (values.length<2) return;
   const max=Math.max(...values,unit==='%'?100:1)*1.05;
-  const min=unit==='°C'?Math.max(0,Math.min(...values)-5):0;
+  const min=unit==='°C'?Math.min(...values)-5:0;
   const draw=(parent,tag,attrs)=>{
     const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
     for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
@@ -67,6 +69,26 @@ function chart(host,series,mode='area',unit='') {
   });
 }
 
+const thermalLabels={cpu:'CPU package',cores:'CPU core / chiplet',control:'CPU control · Tctl',
+  gpu:'Graphics card',nvme:'NVMe composite',auxiliary:'NVMe sensor 1',acpi:'ACPI zone'};
+function thermalOverview(root,{temperatures={},history=[]}) {
+  const sensors=Object.keys(thermalLabels).filter(key=>Number.isFinite(temperatures[key]));
+  if (!sensors.length) return append(root,'span','tool-empty','No temperature readings');
+  const list=append(root,'div','thermal-list');
+  for (const title of ['Sensor','Trend','Now','Peak']) append(list,'small','',title);
+  for (const key of sensors) {
+    const current=temperatures[key];
+    const samples=history.map(row=>row[key+'-temp']).filter(Number.isFinite);
+    const label=append(list,'span','thermal-label',thermalLabels[key]);
+    label.title=label.textContent;
+    const trend=append(list,'div','thermal-spark');
+    chart(trend,[samples],'line','°C');
+    append(list,'strong','',fmt(current)+'°');
+    append(list,'span','thermal-peak',fmt(Math.max(current,...samples))+'°');
+  }
+  append(root,'small','thermal-note',history.length>1?'°C · Peak over the last '+history.length+' readings':'°C · Collecting history…');
+}
+
 function metric(root,type,data,prefs) {
   const {cpu,ram,gpu,network,power,temperatures,host,history=[]}=data;
   const temp=type.endsWith('-temp');
@@ -76,10 +98,17 @@ function metric(root,type,data,prefs) {
     gpu:[gpu?.percent,'%',gpu?.name],
     ram:[ram?.percent,'%',ram?size(ram.usedGb)+' / '+size(ram.totalGb):''],
     vram:[gpu?.vramPercent,'%',gpu?fmt(gpu.vramUsedMb,0)+' / '+fmt(gpu.vramTotalMb,0)+' MiB':''],
+    load:[host.load,'1 min','5 min  '+fmt(host.load5,2)+'  ·  15 min  '+fmt(host.load15,2)],
+    swap:[data.swap?.percent,'%',data.swap?size(data.swap.usedGb)+' / '+size(data.swap.totalGb):''],
+    'cpu-power':[power?.cpu,'W','Processor'],
+    'gpu-power':[power?.gpu,'W',gpu?.name],
+    'gpu-fan':[gpu?.fanPercent,'%',gpu?.name],
+    'gpu-clock':[gpu?.coreMHz,'MHz',gpu?.memoryMHz!=null?'Memory  '+fmt(gpu.memoryMHz,0)+' MHz':gpu?.name],
     network:[network?.downMbps,'Mbps','↓ Download'],
     power:[power?.totalWatts,'W',[power?.cpu!=null?'CPU '+fmt(power.cpu)+' W':'',power?.gpu!=null?'GPU '+fmt(power.gpu)+' W':''].filter(Boolean).join('  ·  ')],
   };
-  const [value,unit,detail]=temp?[temperatures?.[type==='core-temp'?'cores':type.split('-')[0]],'°C','Sensor reading']:info[type];
+  const sensor=type==='core-temp'?'cores':type.split('-')[0];
+  const [value,unit,detail]=temp?[temperatures?.[sensor],'°C',thermalLabels[sensor]]:info[type];
   const main=append(root,'div','metric-body');
   if (value==null) {
     append(main,'span','tool-empty',history.length<2 && ['cpu','network'].includes(type)?'Measuring…':'Sensor unavailable');
@@ -89,7 +118,7 @@ function metric(root,type,data,prefs) {
   function statistic(value,unit,detail) {
     const line=append(numbers,'div','metric-stat');
     const pair=append(line,'div','metric-pair');
-    append(pair,'b','',typeof value==='string'?value:fmt(value,type==='network'?2:1));
+    append(pair,'b','',typeof value==='string'?value:fmt(value,type==='network'||type==='load'?2:1));
     if (unit) append(pair,'span','',unit);
     if (detail) append(line,'small','',detail);
   }
@@ -264,6 +293,7 @@ export function createLive({request,linkTarget,expired,save}) {
     } else if (!data) {
       append(fragment,'span','tool-empty','Connecting…');
     } else if (type==='storage') disks(fragment,data);
+    else if (type==='thermals') thermalOverview(fragment,data);
     else if (type==='top-processes') containers(fragment,data,prefs,patch=>save(tile,patch));
     else if (serviceByType[type]) media(fragment,type,data,prefs,{target:linkTarget(),manage});
     else metric(fragment,type,data,prefs);

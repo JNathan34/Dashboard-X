@@ -34,7 +34,21 @@ const liveGroups=[
     ['network','Network','uil-activity','Download and upload rates','traffic internet speed lan'],
     ['storage','Storage','uil-hard-drive','Disk space by drive','drive hdd free space'],
     ['top-processes','Containers','uil-boxes','CPU, RAM and disk activity','processes docker top services'],
+    ['load','System load','uil-chart-line','1, 5 and 15 minute averages','load average cpu'],
+    ['swap','Swap memory','uil-memory-stick','Used and total swap space','swap usage virtual memory'],
+  ]],
+  ['Power and cooling',[
     ['power','Power draw','uil-zap','Component power readings','watts cpu gpu consumption'],
+    ['cpu-power','CPU power','uil-zap','Processor power draw','watts processor'],
+    ['gpu-power','GPU power','uil-zap','Graphics power draw','watts graphics'],
+    ['gpu-fan','GPU fan','uil-monitor','Fan speed as a percentage','cooling speed fan graphics'],
+    ['gpu-clock','GPU clock','uil-activity','Graphics and memory clocks','frequency MHz GPU'],
+  ]],
+  ['Temperatures',[
+    ['thermals','Temperature overview','uil-thermometer','All sensors and recent peaks','heat thermal temps cooling'],
+    ['control-temp','CPU control','uil-thermometer','Tctl temperature for fan control','cpu temperature cooling'],
+    ['acpi-temp','ACPI temperature','uil-thermometer','Firmware thermal zone','acpi thermal zone system heat'],
+    ['auxiliary-temp','NVMe sensor 1','uil-thermometer','Secondary drive temperature','ssd nvme heat'],
     ['cpu-temp','CPU temperature','uil-thermometer','Processor package sensor','cpu heat'],
     ['core-temp','Core temperature','uil-thermometer','Core or chiplet sensor','core temp heat'],
     ['gpu-temp','GPU temperature','uil-thermometer','Graphics sensor','gpu heat'],
@@ -49,7 +63,8 @@ const liveGroups=[
 ];
 const entries=[...toolGroups,...liveGroups].flatMap(([,items])=>items);
 const registry=new Map(entries.map(item=>[item[0],item]));
-const inlineOnly=new Set(['cpu','ram','gpu','network','uptime','power','cpu-temp','fileflows-queue']);
+const inlineOnly=new Set(['cpu','ram','gpu','network','uptime','power','cpu-temp','fileflows-queue',
+  'load','swap','cpu-power','gpu-power','gpu-fan','gpu-clock','control-temp','acpi-temp','auxiliary-temp']);
 const privateTypes=new Set(liveGroups.flatMap(([,items])=>items.map(item=>item[0])));
 const ordered=[...registry.keys()].sort((a,b)=>b.length-a.length);
 export const cardType=id=>ordered.find(type=>id==='widget-'+type||id.startsWith('widget-'+type+'-'));
