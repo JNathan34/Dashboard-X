@@ -55,6 +55,8 @@ async function fixture({pages=false,tls=false,legacy=false}={}) {
       const items=Array.from({length:8},(_,i)=>({
         id:i+1,title:'Test film '+(i+1),subtitle:'Film · '+(2026-i),poster:'api/plex-art?path=art',
         url:'https://video.example.test/item/'+i,requestedBy:'Test viewer',
+        ...(key==='streams'?{username:i===0?'CinemaFan':i===1?'Second viewer with a very long username':'',
+          progress:25,state:i?'paused':'playing'}:{}),
         status:i===0&&!requests.length?'Pending':i%2?'Approved':'Available'
       }));
       return {items:key==='queue'?[]:items,active:0,queued:0,finished:1621,failed:0,total:8,pending:requests.length?0:1,canManage:true};

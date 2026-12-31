@@ -2925,6 +2925,13 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('#server-page');
   await click('#page-create .primary');
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready').length===13);
+  const viewers=p.locator('.stream-viewer bdi');
+  assert.deepEqual((await viewers.allTextContents()).slice(0,3),
+    ['CinemaFan','Second viewer with a very long username','Unknown viewer']);
+  assert.equal(await p.locator('.live-ready .tool-heading>i').evaluateAll(icons=>
+    icons.length===13 && icons.every(i=>getComputedStyle(i,'::after').content==='none')),true);
+  assert.ok(await p.locator('.stream-heading').evaluateAll(rows=>rows.every(row=>
+    row.scrollWidth<=row.clientWidth+1 && row.querySelector('strong').clientWidth>0)));
   assert.equal(env.counters['/api/dashboard'],1);
   const cookies=await context.cookies();
   const setCookie=await (await loginResponse).headerValue('set-cookie');
@@ -2934,7 +2941,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   assert.equal(await p.evaluate(()=>document.cookie.includes('__Host-dashboard')),false);
   const local=await p.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));
   assert.ok(!local.includes(env.code));
-  assert.doesNotMatch(local,/Test film 1|Test viewer|Sample GPU|Service 1|__Host-dashboard/);
+  assert.doesNotMatch(local,/Test film 1|CinemaFan|Test viewer|Sample GPU|Service 1|__Host-dashboard/);
   await click('.request-actions button[data-key=approve1]');
   assert.equal(env.requests.length,0);
   await click('.confirm-action [data-dismiss]');
@@ -2946,6 +2953,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   assert.deepEqual(env.requests,[['1','approve']]);
   await p.reload();
   await p.waitForFunction(()=>document.querySelectorAll('.live-ready').length===13);
+  assert.equal(await viewers.first().textContent(),'CinemaFan');
   const second=await context.newPage();
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();

@@ -162,7 +162,6 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .live-widget .tool-content {justify-content:start}
 .live-widget .tool-content>.metric-body {flex:1 0 auto}
 .live-widget .tool-heading>i {position:relative}
-.live-ready .tool-heading>i:after {content:"";position:absolute;right:-3px;top:-1px;width:6px;height:6px;border-radius:50%;background:#80eac3;box-shadow:0 0 0 2px #101828}
 .metric-body {gap:clamp(6px,4cqh,24px)}
 .metric-values {align-items:start;gap:14px}
 .metric-stat {display:grid;gap:4px;min-width:0;flex:1}
@@ -209,6 +208,14 @@ body.one-button-mode #apps .navigation-tile .tool-launch {display:flex;flex:1;wi
 .media-text strong {font-size:.86em}
 .media-text small {font-size:.72em}
 .media-posters .media-text strong {font-size:.78em}
+.stream-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.stream-viewer {display:flex;align-items:center;gap:4px;max-width:52%;flex:none;font-size:.76em;font-weight:560}
+.stream-viewer i {color:var(--tool-accent);font-size:1.12em}
+.stream-viewer bdi {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container tool (max-width:310px) {
+  .stream-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+  .stream-viewer {max-width:100%}
+}
 .media-text .live-meter {margin-top:3px;height:4px}
 .request-state {font-size:.69em;color:var(--tool-accent)}
 .request-state[data-status="Available"] {color:#90edbc}

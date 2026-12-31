@@ -143,7 +143,7 @@ function containers(root,data,prefs,save) {
 function itemLabel(type,data) {
   if (type==='fileflows-queue') return data.active+' active · '+data.queued+' queued';
   if (type==='overseerr-requests') return data.pending==null?data.total+' total':data.pending+' pending';
-  if (type==='plex-streams') return data.total+' streams';
+  if (type==='plex-streams') return data.total+(data.total===1?' stream':' streams');
   return '';
 }
 function media(root,type,data,prefs,{target,manage}) {
@@ -179,8 +179,15 @@ function media(root,type,data,prefs,{target,manage}) {
       }
     }
     const label=append(link,'div','media-text');
-    const title=append(label,'strong','',item.title);
+    const heading=type==='plex-streams'?append(label,'div','stream-heading'):label;
+    const title=append(heading,'strong','',item.title);
     title.title=item.title;
+    if (type==='plex-streams') {
+      const viewer=append(heading,'span','stream-viewer');
+      append(viewer,'i','uil uil-user').setAttribute('aria-hidden','true');
+      const name=append(viewer,'bdi','',item.username||'Unknown viewer');
+      viewer.title='Viewer: '+name.textContent;
+    }
     const detail=[item.subtitle,isRequests&&prefs.showNames&&statusText(item.requestedBy),statusText(item.state)].filter(Boolean);
     append(label,'small','',detail.join(' · '));
     if (Number.isFinite(item.progress)) meter(label,item.progress,'Progress');

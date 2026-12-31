@@ -12,6 +12,25 @@ async function setup(t,options) {
 const writeHeaders=origin=>({origin,'x-dashboard-action':'1','content-type':'application/json'});
 const asJSON=result=>JSON.parse(result.body.toString());
 
+test('Plex sessions expose the viewer name only on active streams',async t=>{
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const {createMedia}=await import('../server/media.mjs');
+  const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'dashboard-media-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const prefs=path.join(dir,'Preferences.xml');
+  await fs.writeFile(prefs,'<Preferences PlexOnlineToken="fixture" />');
+  const users=[{username:'Alice',title:'Display',id:99,email:'private@example.test'},{title:' Bob '},null];
+  t.mock.method(global,'fetch',async()=>Response.json({MediaContainer:{Metadata:users.map(User=>({
+    ratingKey:1,title:'Same film',User,Player:{state:'playing'},duration:100,viewOffset:25
+  }))}}));
+  const media=createMedia({},{PLEX_URL:'http://plex.test',PLEX_PREFERENCES_PATH:prefs});
+  const streams=await media.read('streams');
+  assert.deepEqual(streams.items.map(i=>i.username),['Alice','Bob','']);
+  assert.equal(streams.items[0].progress,25);
+  assert.doesNotMatch(JSON.stringify(streams),/private@example|Display/);
+  assert.doesNotMatch(JSON.stringify(await media.read('recent')),/username|Alice|Bob/);
+});
+
 test('the server snapshot only serves package files, compresses and limits cache lifetimes',async t=>{
   const {call,config}=await setup(t);
   const files=readSite();

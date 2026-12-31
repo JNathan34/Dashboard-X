@@ -55,6 +55,7 @@ export function createMedia(config,env=process.env) {
       const subtitle=episode?[item.grandparentTitle,'S'+(item.parentIndex??0)+' E'+(item.index??0)]:[item.year,item.type];
       return {id:text(item.ratingKey),title:text(item.title),subtitle:text(subtitle.filter(Boolean).join(' · ')),
         ...(recent?{addedAt:Number(item.addedAt)*1000||null}:{state:text(item.Player?.state),
+          username:text(item.User?.username)||text(item.User?.title),
           progress:item.duration?Math.min(100,Math.round(100*(item.viewOffset||0)/item.duration)):null}),
         poster:imagePath.test(poster)?'api/plex-art?path='+encodeURIComponent(poster):'',
         url:web.plex && keys.machine && /^\d+$/.test(item.ratingKey)
