@@ -494,7 +494,7 @@ body #page-create[open] {display:flex}
 
 .ai-service-choice {display:grid;gap:10px;width:100%}
 #ai-services {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-#ai-services button,#settings-panel .glass-choice {
+#ai-services button,:is(#settings-panel,#directory-filters) .glass-choice {
   width:100%;max-width:none;display:flex;align-items:center;justify-content:center;gap:11px;
   font:570 .99rem 'DM Sans',sans-serif;letter-spacing:-.012em;color:white;cursor:pointer;border:1px solid #ffffff26;
   border-radius:17px;padding:15px 12px;background:#f0f7ff0a;min-width:0;transition:background .16s,border-color .16s
@@ -502,21 +502,21 @@ body #page-create[open] {display:flex}
 #ai-services button {flex-direction:column;gap:9px}
 #ai-services :is(img,i) {height:29px;width:29px;object-fit:contain;font-size:26px;display:grid;place-content:center}
 #ai-services button[data-provider=openai] img {filter:brightness(0) invert()}
-#ai-services button:hover,#settings-panel .glass-choice:not(:disabled):hover {background:#ffffff18;border-color:#fff6}
+#ai-services button:hover,:is(#settings-panel,#directory-filters) .glass-choice:not(:disabled):hover {background:#ffffff18;border-color:#fff6}
 #ai-services button[aria-checked=true] {background:#ffffff1f;border-color:#fffffff0;box-shadow:0 0 0 1px #ffffff80}
-#settings-panel .glass-choice {justify-content:space-between;padding:0 16px;min-height:46px;text-align:left;border-radius:16px;font-weight:450}
-#settings-panel .glass-choice span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#settings-panel .glass-choice[aria-expanded=true] {border-color:#fff9;box-shadow:0 0 0 3px #ffffff14}
-#settings-panel .glass-choice:disabled {opacity:.6;cursor:default}
-#settings-panel .glass-options {
+:is(#settings-panel,#directory-filters) .glass-choice {justify-content:space-between;padding:0 16px;min-height:46px;text-align:left;border-radius:16px;font-weight:450}
+:is(#settings-panel,#directory-filters) .glass-choice span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#settings-panel,#directory-filters) .glass-choice[aria-expanded=true] {border-color:#fff9;box-shadow:0 0 0 3px #ffffff14}
+:is(#settings-panel,#directory-filters) .glass-choice:disabled {opacity:.6;cursor:default}
+:is(#settings-panel,#directory-filters) .glass-options {
   position:fixed;inset:auto;margin:0;padding:5px;background:linear-gradient(120deg,#ffffff11,transparent),#111927e8;
   backdrop-filter:var(--glass-filter);color:white;box-shadow:var(--glass-shadow);border:var(--glass-line);
   border-radius:18px;outline:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#fff4 transparent;overscroll-behavior:contain
 }
-#settings-panel .glass-options [role=option] {font-size:.95rem;font-weight:460;display:block;padding:11px 26px 11px 13px;border-radius:13px;cursor:pointer;overflow-wrap:anywhere;position:relative}
-#settings-panel .glass-options [aria-selected=true]::after {content:"✓";position:absolute;right:11px}
-#settings-panel .glass-options [role=option].focused {background:#ffffff19}
-#settings-panel .glass-options [role=option]:hover {background:#ffffff27}
+:is(#settings-panel,#directory-filters) .glass-options [role=option] {font-size:.95rem;font-weight:460;display:block;padding:11px 26px 11px 13px;border-radius:13px;cursor:pointer;overflow-wrap:anywhere;position:relative}
+:is(#settings-panel,#directory-filters) .glass-options [aria-selected=true]::after {content:"✓";position:absolute;right:11px}
+:is(#settings-panel,#directory-filters) .glass-options [role=option].focused {background:#ffffff19}
+:is(#settings-panel,#directory-filters) .glass-options [role=option]:hover {background:#ffffff27}
 @media(max-width:620px) {
   #ai-services {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   #ai-services button {padding:12px 8px;font-size:.89rem;flex-direction:row;gap:6px}

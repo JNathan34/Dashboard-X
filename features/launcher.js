@@ -141,7 +141,11 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
   const directoryFilters=byId('directory-filters');
   const category=byId('site-category');
   const status=byId('directory-status');
-  let directory,loading,selection;
+  const selected=new Map();
+  const tray=byId('shortcut-selection'),clear=byId('clear-shortcuts');
+  const submit=form.querySelector('.primary');
+  const canonical=url=>{try {return new URL(url).href;} catch {return '';}};
+  let directory,loading,selection,editing,syncCategory;
   const browsing=()=>more.getAttribute('aria-expanded')==='true';
   function loadDirectory() {
     if (directory||loading) return;
@@ -149,39 +153,82 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     import('./site-directory.js').then(data=>{
       directory=data;
       for (const group of data.categories) category.add(new Option(group,group));
+      syncCategory=data.glassChoice(category,'App category');
     }).catch(()=>{}).finally(()=>{
       loading=false;
       if (dialog.open && browsing()) renderSuggestions();
     });
   }
-  function selectService(service) {
+  function custom(service,entry) {
+    editing=entry?.url;
     selection=service;
-    address.value=service.url;
-    label.value=service.name;
-    byId('address-label').textContent=service.url?'Website':'Your '+service.name+' address';
-    address.placeholder=service.url?'example.com':'https://server.example.com';
+    address.value=entry?.url||service?.url||'';
+    label.value=entry?.name||service?.name||'';
+    form.elements.group.value=entry?.group||groups.value;
+    form.querySelector('.shortcut-extra').open=!!entry;
+    byId('address-label').textContent=service&&!service.url?'Your '+service.name+' address':'Website';
+    address.placeholder=service&&!service.url?'https://server.example.com':'example.com';
     clearError();
     more.setAttribute('aria-expanded','false');
     renderSuggestions();
-    (service.url?form.querySelector('.primary'):address).focus();
+    address.focus();
   }
-  function serviceButton(service,expanded,present) {
+  function browse() {
+    clearError();
+    editing=selection=null;
+    more.setAttribute('aria-expanded','true');
+    loadDirectory();
+    renderSuggestions();
+    if (dialog.open) popularFilter.focus();
+  }
+  function updateSelection() {
+    const count=selected.size+(browsing()||editing?0:1);
+    submit.disabled=!count;
+    submit.textContent=count?'Add '+count+' shortcut'+(count===1?'':'s'):'Add shortcuts';
+    clear.hidden=!browsing()||!selected.size;
+    tray.hidden=clear.hidden;
+    tray.replaceChildren();
+    for (const entry of selected.values()) {
+      const chip=document.createElement('span');
+      const edit=document.createElement('button'),remove=document.createElement('button');
+      edit.type=remove.type='button';
+      edit.textContent=entry.name;
+      edit.title='Edit '+entry.name;
+      edit.onclick=()=>custom(entry.service,entry);
+      remove.setAttribute('aria-label','Remove '+entry.name+' from selection');
+      remove.textContent='×';
+      remove.onclick=()=>{
+        selected.delete(entry.url);
+        updateSelection();
+        popularFilter.focus();
+      };
+      chip.append(edit,remove);
+      tray.append(chip);
+    }
+    for (const btn of suggestions.children) {
+      btn.setAttribute('aria-pressed',String(selected.has(btn.dataset.url)));
+    }
+  }
+  clear.onclick=()=>{selected.clear();updateSelection();popularFilter.focus();};
+  function serviceButton(service,present) {
     const btn=document.createElement('button');
     btn.type='button';
     btn.setAttribute('aria-label',service.name);
     btn.title=service.name;
     if (present) {
       btn.dataset.added='true';
+      btn.setAttribute('aria-disabled','true');
+      btn.title=service.name+' · Already on this page';
       btn.setAttribute('aria-description','Already on this page');
     }
-    btn.setAttribute('aria-pressed',String(selection===service));
+    btn.dataset.url=canonical(service.url);
     const mark=document.createElement('span');
     mark.className='app-mark';
     mark.setAttribute('aria-hidden','true');
     if (service.id) {
       mark.classList.add('site-logo');
       const paint=()=>mark.insertAdjacentHTML('afterbegin',localIcon('site-'+service.id));
-      if (expanded) logos.show(btn,paint); else paint();
+      logos.show(btn,paint);
       const text=document.createElement('b');
       text.textContent=service.name;
       mark.append(text);
@@ -189,47 +236,51 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
       renderMark(btn,mark,{...service,label:service.name},true);
     } else renderMark(btn,mark,service);
     btn.append(mark);
-    btn.onclick=()=>selectService(service);
-    if (expanded) btn.tabIndex=-1;
+    btn.onclick=()=>{
+      if (present) return;
+      if (!service.url) return custom(service);
+      const url=btn.dataset.url;
+      if (!selected.delete(url)) {
+        selected.set(url,{url,name:service.name,service,group:groups.value});
+      }
+      updateSelection();
+      if (selected.has(url)) tray.scrollLeft=tray.scrollWidth;
+    };
+    btn.tabIndex=-1;
     return btn;
   }
   function renderSuggestions() {
-    const existing=new Set(getApps().filter(app=>workspace.owns(app.id)).map(app=>app.url));
-    const hosts=new Set([...existing].map(hostOf));
-    const available=catalog.filter(item=>![hostOf(item.url),...(item.also||[])].some(host=>hosts.has(host)));
     const expanded=browsing();
-    more.textContent=expanded?'Back':'Browse all';
+    address.disabled=expanded;
+    more.textContent=expanded?'+ Custom URL':'Browse all';
     form.classList.toggle('browsing',expanded);
-    byId('shortcut-title').textContent=expanded?'Choose an app':'Add shortcut';
+    byId('shortcut-title').textContent=expanded?'Add shortcuts':editing?'Edit shortcut':'Custom shortcut';
     directoryFilters.hidden=!expanded;
     category.disabled=!directory;
+    syncCategory?.();
     status.hidden=!expanded||!!directory;
-    status.textContent=directory?'':loading?'Loading the full collection…':'Showing the built-in apps. Reconnect to see the full collection.';
+    status.textContent=directory?'':loading?'Loading apps…':'Showing built-in apps. Reconnect for the full collection.';
+    logos.reset();
+    if (!expanded) {
+      suggestions.replaceChildren();
+      emptyResult.hidden=true;
+      updateSelection();
+      return;
+    }
+    const existing=new Set(getApps().filter(app=>workspace.owns(app.id)).map(app=>canonical(app.url)));
     const query=popularFilter.value.trim().toLowerCase();
     const pool=directory?.groups.get(category.value)||directory?.sites||catalog;
-    const quick=selection?[selection,...available.filter(item=>item!==selection)]:available;
-    const matches=expanded?pool.filter(item=>
-      [item.name,item.alias||'',item.url,...(item.also||[])].some(name=>name.toLowerCase().includes(query))
-    ):quick.slice(0,6);
-    emptyResult.hidden=!expanded||!!matches.length||loading;
+    const matches=pool.filter(item=>
+      [item.name,item.alias||'',item.url,...(item.also||[])].some(name=>name.toLowerCase().includes(query)));
+    emptyResult.hidden=!!matches.length||!!loading;
     const fragment=document.createDocumentFragment();
-    logos.reset();
-    for (const service of matches) fragment.append(serviceButton(service,expanded,existing.has(service.url)));
+    for (const service of matches) fragment.append(serviceButton(service,existing.has(canonical(service.url))));
     suggestions.replaceChildren(fragment);
     suggestions.scrollTop=0;
-    if (expanded && suggestions.firstElementChild) suggestions.firstElementChild.tabIndex=0;
+    if (suggestions.firstElementChild) suggestions.firstElementChild.tabIndex=0;
+    updateSelection();
   }
-  more.onclick=()=>{
-    const opening=!browsing();
-    more.setAttribute('aria-expanded',String(opening));
-    popularFilter.value=category.value='';
-    if (opening) loadDirectory();
-    renderSuggestions();
-    (opening?popularFilter:address).focus();
-  };
-  dialog.addEventListener('cancel',event=>{
-    if (browsing()) {event.preventDefault(); more.click();}
-  });
+  more.onclick=()=>browsing()?custom():browse();
   category.onchange=popularFilter.oninput=()=>renderSuggestions();
   popularFilter.onkeydown=event=>{
     if (event.isComposing || !['ArrowDown','Enter'].includes(event.key)) return;
@@ -244,7 +295,7 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
       || (event.key==='ArrowUp' && browsing() ? popularFilter : null);
     if (!target) return;
     event.preventDefault();
-    if (browsing() && target!==popularFilter) {
+    if (target!==popularFilter) {
       suggestions.querySelector('[tabindex="0"]')?.setAttribute('tabindex','-1');
       target.tabIndex=0;
     }
@@ -264,26 +315,26 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
       if (label.value===selection.name) label.value='';
       selection=null;
     }
-    if (!selection) for (const item of suggestions.children) item.removeAttribute('aria-pressed');
   };
   dialog.addEventListener('close',()=>{
     workspace.cancelAdd();
+    selected.clear();
+    tray.replaceChildren();
     logos.reset();
     suggestions.replaceChildren();
   });
   function openShortcut() {
     form.reset();
-    loadDirectory();
-    selection=null;
+    selected.clear();
+    editing=selection=null;
     byId('address-label').textContent='Website';
     address.placeholder='example.com';
     form.querySelector('.shortcut-extra').open=false;
     groups.refresh();
     form.elements.group.value=groups.value;
-    more.setAttribute('aria-expanded','false');
-    renderSuggestions();
-    clearError();
+    browse();
     dialog.showModal();
+    popularFilter.focus();
   }
   function validateShortcut(raw, exceptId) {
     let url;
@@ -299,23 +350,30 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     })) return {error:'That website is already in your apps.'};
     return {url};
   }
-  form.onsubmit = event => {
-    event.preventDefault();
-    if (browsing()) return;
-    const {url,error:message} = validateShortcut(address.value);
-    if (message) {
-      error.textContent = message;
+  function queueCustom() {
+    const {url,error:message}=validateShortcut(address.value);
+    if (message || (url.href!==editing && selected.has(url.href))) {
+      error.textContent=message||'That website is already selected.';
       address.setAttribute('aria-invalid','true');
       address.focus();
-      return;
+      return false;
     }
-    const service = selection || directory?.lookup(url.href) || services.get(hostOf(url.href));
-    const name = label.value.trim() || service?.name || hostOf(url.href);
-    filter.value = '';
-    const group=groupName(form.elements.group.value);
-    if (group.toLowerCase()!==groups.value.toLowerCase()) groups.reset();
-    editor.addAppWidgetFromTemplate({name,url:url.href,icon:'initials',group,
-      libraryIcon:service?.id?'site-'+service.id:null});
+    const service=selection||directory?.lookup(url.href)||services.get(hostOf(url.href));
+    const name=label.value.trim()||service?.name||hostOf(url.href);
+    if (editing) selected.delete(editing);
+    selected.set(url.href,{url:url.href,name,service,group:groupName(form.elements.group.value)});
+    return true;
+  }
+  byId('queue-shortcut').onclick=()=>{if (queueCustom()) browse();};
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if ((!browsing() && !queueCustom()) || !selected.size) return;
+    const templates=Array.from(selected.values(),({name,url,group,service})=>({
+      name,url,group,icon:'initials',libraryIcon:service?.id?'site-'+service.id:null
+    }));
+    filter.value='';
+    if (templates.some(item=>item.group.toLowerCase()!==groups.value.toLowerCase())) groups.reset();
+    editor.addAppWidgets(templates);
     dialog.close();
     reveal(editor.getWidgetById(getApps().at(-1).id));
   };

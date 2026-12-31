@@ -3826,25 +3826,15 @@ function startDashboard() {
       return candidate;
     },
 
-    addAppWidgetFromTemplate(template) {
-      const name = String(template?.name || '').trim();
-      let url = normalizeDashboardUrl(template?.url);
-      const icon = String(template?.icon || '').trim() || 'uil-apps';
-      if (!name || !url) return;
-
-      APPS.push({
-        id: this.buildUniqueAppId(name, url),
-        ...(template.group ? {group:groupName(template.group)} : {}),
-        name,
-        url,
-        icon,
-      });
-
-      if (template.libraryIcon) {
-        this.setWidgetSettings(APPS.at(-1).id,{iconSource:'library',libraryIcon:template.libraryIcon},'app');
+    addAppWidgets(templates) {
+      const ids=[];
+      for (const {name,url,icon,group,libraryIcon} of templates) {
+        const id=this.buildUniqueAppId(name,url);
+        APPS.push({id,name,url,icon,...(group?{group:groupName(group)}:{})});
+        if (libraryIcon) this.widgetSettingsById[id]={...this.getWidgetSettings(id,'app'),iconSource:'library',libraryIcon};
+        ids.push(id);
       }
-      this.launcher.workspace.register(APPS.at(-1).id,'app');
-      saveLinks();
+      this.launcher.workspace.register(ids[0],'app',ids.slice(1));
       rerenderAllLinks();
       this.closeAddWidgetPanel();
     },

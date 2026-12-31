@@ -297,6 +297,7 @@ test('grid arrows follow the visible columns through partial rows, groups and fi
   await go('ArrowUp','#app-filter');
   await key('Escape');
   await click('#shelf-add');
+  await click('#browse-apps');
   await $('[name=address]').fill('https://example.test/');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('Testing');
@@ -315,6 +316,7 @@ test('a new shortcut does not reclaim focus from a filter on the next frame',asy
   const {page,$,click}=await dashboard(t);
   await createPage({page,$,click},'Apps','simple');
   await click('#shelf-add');
+  await click('#browse-apps');
   await $('[name=address]').fill('https://example.test/frame');
   const focused=await page.evaluate(async()=>{
     document.getElementById('shortcut-form').requestSubmit();
@@ -333,6 +335,7 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   await key('Escape');
   assert.equal((await saved('apps_widgets')).length,5);
   await click('#edit-shortcut');
+  await click('#browse-apps');
   await $('[name=address]').fill('bad address');
   await click('#shortcut-form .primary');
   assert.match(await $('.form-error').innerText(),/website/);
@@ -586,9 +589,9 @@ test('accessibility checks for navigation, editors, dialogs and mobile views',as
     await scan(name);
     if (name==='shortcut') {
       await click('#browse-apps');
-      await scan('popular apps');
-      await key('Escape');
-      await page.locator('#browse-apps[aria-expanded=false]').waitFor();
+      await scan('custom shortcut');
+      await click('#browse-apps');
+      await page.locator('#browse-apps[aria-expanded=true]').waitFor();
     }
     await key('Escape');
   }
@@ -1015,21 +1018,57 @@ test('removing and restoring primary search reuses live suggestions and launcher
   assert.equal(await page.locator('#main-search').count(),1);
 });
 
+test('batch shortcuts persist across filters and stay on the selected page',async t=>{
+  const ui=await dashboard(t,1440,900);
+  const {page,$,click,key,reload}=ui;
+  await createPage(ui,'Batch','blank');
+  await click('#edit-shortcut');
+  await $('#site-category-choice:enabled').waitFor();
+  assert.ok(await $('#filter-popular:focus').count());
+  await click('#app-suggestions [aria-label="Spotify"]');
+  await click('#site-category-choice');
+  await click('#site-category-list [role=option]:has-text("Development")');
+  await click('#app-suggestions [aria-label="GitHub"]');
+  await $('#filter-popular').fill('GitHub');
+  assert.equal(await $('#app-suggestions [aria-label="GitHub"]').getAttribute('aria-pressed'),'true');
+  await click('#browse-apps');
+  await $('[name=address]').fill('example.test');
+  await click('#queue-shortcut');
+  assert.equal(await $('#shortcut-form .primary').innerText(),'Add 3 shortcuts');
+  await click('#shortcut-selection [aria-label="Remove Spotify from selection"]');
+  await click('#shortcut-form .primary');
+  await click('#single-button-edit-btn');
+  await reload();
+  const apps=page.locator('.apps-item:visible');
+  assert.equal(await apps.count(),2);
+  const [a,b]=await apps.evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
+  assert.ok(a.right<=b.left || a.bottom<=b.top || b.right<=a.left || b.bottom<=a.top);
+  await click('#edit-shortcut');
+  assert.ok(await $('#app-suggestions [aria-label="GitHub"]').isDisabled());
+  assert.ok(await $('#shortcut-form .primary').isDisabled());
+  await click('#app-suggestions [aria-label="Netflix"]');
+  await key('Escape');
+  await click('#single-button-edit-btn');
+  await click('#page-previous');
+  await $('body.changing-page').waitFor({state:'detached'});
+  assert.equal(await apps.count(),5);
+});
+
 test('popular shortcuts, custom names, private addresses and local icon options',async t=>{
   const {page,click,$,saved,reload,key,resize,external}=await dashboard(t);
   await click('#edit-shortcut');
-  assert.equal(await page.locator('#app-suggestions button').count(),6);
-  await click('#browse-apps');
-  await $('#site-category:enabled').waitFor();
+  await $('#site-category-choice:enabled').waitFor();
   assert.equal(await page.locator('#app-suggestions button').count(),
     require('../features/catalog.json').length+Object.values(require('../features/sites.json')).flat().length);
   await $('#filter-popular').fill('whats');
   assert.equal(await page.locator('#app-suggestions button').count(),1);
   await click('#app-suggestions [aria-label="WhatsApp"]');
+  await click('#shortcut-selection span button:first-child');
   assert.equal(await $('[name=address]').inputValue(),'https://web.whatsapp.com/');
   await click('#shortcut-form .primary');
   await $('.apps-item.dark-logo-tile[aria-label="WhatsApp"]').waitFor();
   await click('#edit-shortcut');
+  await click('#browse-apps');
   for (const address of ['javascript:alert(1)','https://name:secret@domain.com','https://web.whatsapp.com']) {
     await $('[name=address]').fill(address);
     await click('#shortcut-form .primary');
@@ -1210,6 +1249,7 @@ test('a timer can be stopped without cancelling an open form or losing its draft
     await click('.fullscreen .preview-close');
     if (method==='escape') await page.clock.fastForward(62000);
     await click('#edit-shortcut');
+    await click('#browse-apps');
     await input.fill('https://draft.test/');
     if (method==='click') await page.clock.fastForward(62000);
     await $(target).waitFor();
@@ -1359,6 +1399,7 @@ test('blocked storage keeps the dashboard usable and exports temporary edits wit
   await add('notes');
   await $('.one-button-notes-editor').fill('Temporary text');
   await click('#edit-shortcut');
+  await click('#browse-apps');
   await $('[name=address]').fill('test.invalid');
   await click('#shortcut-form .primary');
   await $('.apps-item[aria-label="test.invalid"]').waitFor();
@@ -1433,7 +1474,6 @@ test('Simple apps is independent from Home, including additions, group filters a
   await createPage(ui,'Library','simple');
   for (const name of ['TikTok','Discord']) {
     await click('#shelf-add');
-    await click('#browse-apps');
     await $('#filter-popular').fill(name);
     await click('#app-suggestions [aria-label="'+name+'"]');
     await click('#shortcut-form .primary');
@@ -1818,6 +1858,7 @@ test('Simple apps keeps groups, links and search separate from other pages',asyn
   const {page,click,$,key,saved,reload}=ui;
   await createPage(ui,'My apps','simple');
   await click('#shelf-add');
+  await click('#browse-apps');
   await $('[name=address]').fill('github.com/settings');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
   await $('[name=group]').fill('  My   work  ');
@@ -1826,6 +1867,7 @@ test('Simple apps keeps groups, links and search separate from other pages',asyn
   assert.equal(await page.locator('.apps-item:visible').count(),1);
   assert.equal(await $('.apps-item:visible').getAttribute('aria-label'),'GitHub');
   await click('#shelf-add');
+  await click('#browse-apps');
   assert.equal(await $('[name=group]').inputValue(),'My work');
   await $('[name=address]').fill('https://example.net/plans');
   if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
@@ -2675,9 +2717,6 @@ test('optional web suggestions run in an isolated frame, cancel promptly, and sk
 test('app catalogue search, keyboard focus and local artwork work on compact screens',async t=>{
   const {page,$,click,key,external,reload}=await dashboard(t,360,700);
   await click('#edit-shortcut');
-  if (!await $('#shortcut-form .shortcut-extra').evaluate(el=>el.open)) await click('#shortcut-form .shortcut-extra summary');
-  await $('[name="group"]').fill('Watch');
-  await click('#browse-apps');
   const search=$('#filter-popular');
   assert.ok(await search.evaluate(el=>el===document.activeElement));
   await page.waitForFunction(()=>[...document.querySelectorAll('#app-suggestions img')].every(img=>img.naturalWidth>0));
@@ -2701,13 +2740,14 @@ test('app catalogue search, keyboard focus and local artwork work on compact scr
   assert.ok(Math.abs(y-(await search.boundingBox()).y)<8);
   await search.fill('plex.tv');
   await key('Enter');
+  await click('#shortcut-selection span button:first-child');
   assert.equal(await $('[name=address]').inputValue(),'https://app.plex.tv/desktop/');
+  await $('[name=group]').fill('Watch');
   assert.equal(await $('[name=group]').inputValue(),'Watch');
-  await key('Enter');
+  await click('#shortcut-form .primary');
   await $('.apps-item[data-brand=plex]').waitFor();
   await reload();
   await click('#edit-shortcut');
-  await click('#browse-apps');
   assert.equal(await page.locator('#app-suggestions [aria-label=Plex][data-added=true]').count(),1);
   await click('#browse-apps');
   assert.ok(await $('[name=address]').isVisible());
@@ -3402,6 +3442,7 @@ test('freeform pages support empty and copied pages, moving a card, search and l
   await $('.one-button-calendar-widget.fullscreen').waitFor();
   await key('Escape');
   await click('#edit-shortcut');
+  await click('#browse-apps');
   await $('#shortcut-dialog [name=address]').fill('https://work.example.test/');
   await $('#shortcut-dialog [name=address]').press('Enter');
   await $('.apps-item:visible').waitFor();
@@ -4390,8 +4431,7 @@ test('website icons stay local and show the correct square of artwork across vie
   const {page,$,click,reload,resize,external}=await dashboard(t,1390,830);
   const strip=require('../features/website-icons.json');
   await click('#edit-shortcut');
-  await click('#browse-apps');
-  await $('#site-category:enabled').waitFor();
+  await $('#site-category-choice:enabled').waitFor();
   const icon='[data-artwork="site-currys"]';
   const inspect=async selector=>{
     const el=$(selector+' '+icon);
@@ -4426,13 +4466,13 @@ test('home server shortcuts use private addresses, local artwork and exact path 
   const {page,$,click,reload,resize,external}=await dashboard(t,360,740);
   const browse=async()=>{
     await click('#edit-shortcut');
-    await click('#browse-apps');
-    await $('#site-category:enabled').waitFor();
+  await $('#site-category-choice:enabled').waitFor();
   };
   await browse();
   // Keep the pointer outside the grid so scrolling cannot trigger a hover fade.
   await page.mouse.move(2,2);
-  await $('#site-category').selectOption('Home server');
+  await click('#site-category-choice');
+  await click('#site-category-list [role=option]:has-text("Home server")');
   for (const name of ['Overseerr','Immich','PlexPoint','ZimaOS','Seerr','Tautulli','FileFlows','Home Assistant']) {
     const button=$('#app-suggestions [aria-label="'+name+'"]');
     await button.scrollIntoViewIfNeeded();
@@ -4455,6 +4495,7 @@ test('home server shortcuts use private addresses, local artwork and exact path 
   await browse();
   await $('#filter-popular').fill('Flights');
   await click('#app-suggestions [aria-label="Google Flights"]');
+  await click('#shortcut-selection span button:first-child');
   await $('[name=address]').fill('https://www.google.com/');
   assert.equal(await $('[name=label]').inputValue(),'');
   await click('#shortcut-form .primary');

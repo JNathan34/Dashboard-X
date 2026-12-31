@@ -1,5 +1,5 @@
-// Only fetched when someone opens the shortcut picker. The first six
-// suggestions and the website field also work without this chunk.
+// Defer the full catalogue and the category menu until the picker opens.
+export {glassChoice} from './choice.js';
 import additional from './sites.json';
 import {catalog} from './shared.js';
 

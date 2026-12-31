@@ -205,33 +205,37 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     for (const [key,box] of Object.entries(saved.positions)) (data.views[saved.page][key]||={})[id]=box;
     if (enabled || saved.page!=='home') persist();
   }
-  function register(id,type) {
+  function register(id,type,extraIds=[]) {
     if (!id) return;
     clearHistory();
-    placeOnPage(id,page);
+    const ids=[id,...extraIds];
+    for (const key of ids) placeOnPage(key,page);
     if (enabled && geometry) {
       const g=geometry;
       const start=drop;
       drop=null;
-      const list=[...members().map(pageItem).filter(i=>i.id!==id),{id,type}];
+      const list=[...members().map(pageItem).filter(i=>!ids.includes(i.id)),...ids.map(id=>({id,type}))];
       const preset=view().preset||'focus';
       // Apps join the starter grid until it is edited. Other additions keep
       // every current card in place, even if a newly added card appears first
       // in the document.
       if (start || view()[g.slice] || type!=='app' || preset==='blank') {
         const map={...view()[g.slice],...positions};
-        delete map[id];
-        const candidate=arrange(list,g,{...view(),[g.slice]:map})[id];
-        if (candidate) {
-          const target=start?constrain({...candidate,x:start.x,
+        for (const key of ids) delete map[key];
+        const candidates=arrange(list,g,{...view(),[g.slice]:map});
+        for (const key of ids) {
+          const candidate=candidates[key];
+          if (!candidate) continue;
+          const target=start && key===id?constrain({...candidate,x:start.x,
             y:clamp(start.y,0,g.lastRow-candidate.h)},g,type):candidate;
-          map[id]=vacant(target,map,g.cols);
-          view()[g.slice]=map;
+          map[key]=vacant(target,map,g.cols);
         }
+        view()[g.slice]=map;
       }
       view().mode='grid';
-      persist();
-    } else if (page!=='home') persist();
+    }
+    if (type==='app') saveAll(data);
+    else if (enabled || page!=='home') persist();
   }
 
   function paint(tile,box,g) {

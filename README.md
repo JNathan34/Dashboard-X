@@ -30,6 +30,7 @@ The side arrows only appear when you have more than one page. To switch, use the
 | Use a previous arrangement | If you saved separate positions on a phone or tablet, **Edit → Grid** lets you choose those positions for the whole page. Undo switches back. |
 | Move or resize | Press **Edit**, drag a card or pull its corner. On touchscreens, use the grip. To undo a resize later, open the card’s three-dot menu and choose **Restore size**. |
 | Place a new card | Double-click empty space in Edit, or choose **Shortcut** or **Widget**. |
+| Add several shortcuts | Open **Edit → Shortcut**, select apps across categories, then add them together. Use **Custom URL → Select** to include a private address. Click a selected name to edit its details. |
 | Select a group | Shift-click several cards, then move, align, duplicate or send them to a different page. |
 | Place cards precisely | Open the card menu to set its position, size or lock. **Edit → Grid** controls snapping, gaps, overlap and shortcut style. |
 | Save a layout | Choose **Edit → Save layout**. Open **Edit → Pages → Layouts** to apply, rename, export or import one. |

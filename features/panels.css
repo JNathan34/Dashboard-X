@@ -334,7 +334,7 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 .dashboard-guide small {color:#c3d0e6}
 
 
-/* The first six suggestions work offline. Expand into a searchable directory. */
+/* Searchable shortcut library and custom links. */
 #app-suggestions {
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:5px;gap:10px;margin:0 -5px -5px;
   max-height:min(230px,35dvh);overflow-y:auto;scrollbar-width:thin
@@ -343,7 +343,44 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 .quick-apps strong {font-weight:520}
 #browse-apps {color:#c9e2ff;font-size:.9rem;height:28px;padding:0 8px}
 #browse-apps[hidden],#filter-popular[hidden],#popular-empty[hidden] {display:none}
-#shortcut-form.browsing > :is(label,.shortcut-fields,.dialog-actions,.form-error) {display:none}
+#shortcut-form.browsing > :is(label,.shortcut-fields,.form-error),
+#shortcut-form.browsing #queue-shortcut,#shortcut-form:not(.browsing) .quick-apps strong,
+#shortcut-form:not(.browsing) #app-suggestions,#directory-filters select[hidden],
+#shortcut-form [hidden] {display:none}
+#shortcut-form:not(.browsing) #browse-apps {padding:0}
+#shortcut-form #clear-shortcuts {margin-right:auto}
+#shortcut-form .primary:disabled {opacity:.5;cursor:default}
+#shortcut-selection {display:flex;align-items:center;gap:7px;overflow-x:auto;padding:3px 0 5px;scrollbar-width:thin;scrollbar-color:#ffffff45 transparent}
+#shortcut-selection span {flex:none;display:flex;align-items:center;border-radius:20px;background:#ffffff14;border:1px solid #ffffff26}
+#shortcut-selection button {height:32px;padding:0 0 0 12px;background:none;font-size:.86rem;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shortcut-selection button:last-child {padding:0;width:32px;font-size:1.1rem}
+#shortcut-selection button:hover {background:#ffffff13}
+#shortcut-form .dialog-actions {gap:6px}
+#shortcut-form .dialog-actions button {white-space:nowrap}
+#shortcut-form.browsing {--library-height:clamp(102px,calc(92dvh - 336px),500px)}
+#shortcut-form.browsing :is(#app-suggestions,#popular-empty) {height:var(--library-height)}
+/* Keep the grid still when the selection row first appears. */
+#shortcut-form.browsing:has(#shortcut-selection[hidden]) :is(#app-suggestions,#popular-empty) {height:calc(var(--library-height) + 56px)}
+#shortcut-form #shortcut-selection {height:42px}
+#shortcut-dialog {scrollbar-color:#fff4 transparent;scrollbar-width:thin}
+#directory-filters #site-category-choice span {font-size:inherit}
+@media(max-width:355px) {
+  #shortcut-form .quick-apps strong {font-size:.8rem}
+  #shortcut-form #browse-apps {font-size:.83rem;padding:0 4px}
+  #shortcut-form .dialog-actions button {padding-inline:7px}
+}
+#shortcut-form #app-suggestions button[aria-pressed=true]::after {
+  content:'✓';position:absolute;right:4px;top:4px;display:grid;place-items:center;
+  background:#dcecff;color:#122743;font-size:.74rem;border-radius:50%;width:18px;height:18px
+}
+#app-suggestions button[data-added] {opacity:.48;cursor:default}
+#directory-filters #site-category-choice {height:48px}
+@media(max-width:500px) {
+  #shortcut-form .dialog-actions button {font-size:.84rem;padding:0 10px}
+  #shortcut-form .quick-apps strong {font-size:.88rem}
+  #directory-filters #site-category-choice {padding:0 10px;font-size:.88rem;gap:4px}
+  #shortcut-form .dialog-heading h2 {font-size:1.24rem}
+}
 #shortcut-dialog {width:min(528px,94vw)}
 #shortcut-dialog:has(.browsing) {width:min(910px,94vw)}
 #shortcut-form, #shortcut-form > *, .quick-apps {min-width:0}
@@ -355,11 +392,11 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 #directory-filters[hidden],#directory-status[hidden] {display:none}
 #shortcut-form.browsing #app-suggestions {
   grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));
-  height:min(500px,55dvh);max-height:none;align-content:start;overscroll-behavior:contain;
+  max-height:none;align-content:start;overscroll-behavior:contain;
   scrollbar-color:#ffffff57 transparent;scrollbar-gutter:stable
 }
 #shortcut-form.browsing #app-suggestions:empty {display:none}
-#popular-empty {height:min(500px,55dvh);font-size:.94rem;line-height:1.55;color:#d0dbed;padding:16px 0}
+#popular-empty {font-size:.94rem;line-height:1.55;color:#d0dbed;padding:16px 0}
 body.one-button-mode [data-brand="plex"] .app-mark {
   color:white;font-size:calc(var(--tile-size,100cqw)*.214);line-height:1;letter-spacing:-.055em
 }
@@ -403,7 +440,7 @@ body.one-button-mode #app-suggestions .site-logo {
 }
 @media(max-width:470px) {
   #shortcut-form.browsing #app-suggestions {grid-template-columns:repeat(2,minmax(0,1fr))}
-  #directory-filters:not([hidden]) {grid-template-columns:minmax(0,1fr) minmax(0,43%);gap:7px}
+  #directory-filters:not([hidden]) {grid-template-columns:minmax(0,1fr) minmax(0,49%);gap:7px}
   #directory-filters .settings-input {padding:0 9px;font-size:.9rem}
   #app-suggestions button {min-height:62px}
 }
