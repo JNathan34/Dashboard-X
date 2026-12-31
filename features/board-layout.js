@@ -291,7 +291,7 @@ export function starter(items,g,preset='focus',columns=5) {
 
 // Follow the most common shortcut dimensions on this page. Composed rows
 // can differ by a thousandth of a column because their edges are rounded.
-function shortcutSize(items,map,g) {
+export function shortcutSize(items,map,g) {
   const fallback=sizeFor('app',g);
   const groups=new Map(),legacy=new Set();
   for (const {id,type} of items) {

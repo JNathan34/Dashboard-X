@@ -58,8 +58,7 @@ function exportBookmarks(apps,groupName) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 
-// Commit the shortcuts and their slots together. A large import gets rows below
-// existing freeform widgets instead of repeatedly running the collision solver.
+// Commit the shortcuts and their slots together only when the entire selection fits.
 function appendLinks(runtime,links) {
   const editor=runtime.OneButtonEditor;
   const layout={...editor.layoutById};
@@ -87,13 +86,18 @@ function appendLinks(runtime,links) {
     count++;
   }
   if (!count) return 0;
+  const placement=space.planAdd('app',count);
+  if (!placement) return -1;
+  const view={...space.view};
+  space.install(placement,apps.slice(-count).map(app=>app.id),view);
   const ok=runtime.dashboardStore.commit({
     [runtime.STORAGE_KEYS.MODE_APPS.widgets]:apps,
-    [pagesKey]:{...space.data,assigned},
+    [pagesKey]:{...space.data,assigned,views:{...space.data.views,[space.page]:view}},
     [runtime.ONE_BUTTON_LAYOUT_KEY]:layout
   },{tentative:true});
   if (!ok) return 0;
   space.data.assigned=assigned;
+  space.data.views[space.page]=view;
   space.clearHistory();
   runtime.APPS.splice(0,runtime.APPS.length,...apps);
   editor.layoutById=layout;
@@ -183,6 +187,10 @@ function reviewBookmarks(runtime,fileName,{links,invalid,duplicates},close) {
   form.onsubmit=event=>{
     event.preventDefault();
     const count=appendLinks(runtime,links);
+    if (count<0) {
+      message.textContent='Not enough room on this page. Select fewer bookmarks.';
+      return;
+    }
     if (!count) {
       message.textContent='Could not add bookmarks. Check available storage and changes in other tabs.';
       return;

@@ -358,6 +358,41 @@ test('shortcut creation is cancellable, validates addresses, persists and suppor
   assert.ok(await $('body.board-layout').count());
 });
 
+test('full page rejects widgets, shortcuts, duplicate and overflow pushes without shrinking',async t=>{
+  const apps=Array.from({length:30},(_,i)=>({id:'app-'+i,name:'Site '+i,url:'https://example.org/'+i,icon:'initials'}));
+  const desktop=Object.fromEntries(apps.map(({id},i)=>[id,{x:i%10*6,y:Math.floor(i/10)*5+10,w:6,h:5}]));
+  desktop['widget-time']={x:0,y:0,w:60,h:5};
+  desktop['widget-search']={x:0,y:5,w:60,h:5};
+  const workspace={version:1,pages:[{id:'home',name:'Home'}],start:'home',assigned:{},views:{home:{mode:'grid',desktop}},layouts:[]};
+  const {page,click,$,key,saved,reload}=await dashboard(t,1440,900,{
+    ...withTools('time search',apps),dashboard_workspace_v1:workspace
+  });
+  await click('#single-button-edit-btn');
+  await $('.card-more').waitFor();
+  const bounds=()=>page.locator('.apps-item').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()));
+  const before=await bounds();
+  const original=await saved('workspace_v1');
+  await click('#single-button-add-btn');
+  await click('.widget-picker-item[data-widget-type=notes]');
+  await $('#dashboard-notice:has-text("No room")').waitFor();
+  assert.equal(await page.locator('.one-button-notes-editor').count(),0);
+  await click('#edit-shortcut');
+  await $('#site-category-choice:enabled').waitFor();
+  await click('#app-suggestions [aria-label="Spotify"]');
+  await click('#shortcut-form .primary');
+  await $('#shortcut-form .form-error:has-text("No room")').waitFor();
+  await key('Escape');
+  await click('.apps-item .card-more');
+  await click('#card-menu button:has-text("Duplicate")');
+  await $('.apps-item').focus();
+  await key('Alt+Shift+ArrowRight');
+  assert.deepEqual(await saved('workspace_v1'),original);
+  assert.deepEqual(await bounds(),before);
+  await reload();
+  assert.equal(await page.locator('.apps-item').count(),30);
+  assert.equal(await page.locator('.one-button-notes-editor').count(),0);
+});
+
 test('grid presets persist without rearranging the board',async t=>{
   const {page,click,reload}=await dashboard(t,1440,900);
   const bounds=()=>page.locator('.apps-item').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()));
@@ -535,28 +570,35 @@ test('the widget picker keeps search visible, follows its grid and ranks matchin
 });
 
 test('all widget types fit, have settings and reload on phone and desktop',async t=>{
-  const {page,$,click,add,resize,reload,key}=await dashboard(t);
+  const ui=await dashboard(t);
+  const {page,$,click,add,resize,reload,key}=ui;
   await click('#single-button-add-btn');
-  const types=await page.locator('.widget-picker-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.widgetType));
+  const types=await page.locator('.widget-picker-item').evaluateAll(nodes=>nodes.map(n=>n.dataset.widgetType).filter(type=>type!=='shortcut'));
   await key('Escape');
-  for(const type of types.filter(x=>x!=='shortcut')){
-    await add(type);
-    if(await $('#widget-settings-modal.open').count()) await key('Escape');
-  }
-  await reload();
-  assert.equal(await page.locator('.one-button-widget').count(),2+types.length-1);
-  for(const width of [1440,390,320,1024]){
-    await resize(width,800);
-    const clipped=await page.evaluate(clippedParts,{selector:'.one-button-widget',xLimit:3,yLimit:4});
-    assert.deepEqual(clipped,[],width+'px');
-  }
-  await click('#single-button-edit-btn');
-  for (const tile of await page.locator('.one-button-widget').all()) {
-    await revealCard(page,tile);
-    await cardSettings(tile,page);
-    await $('#widget-settings-modal.open').waitFor();
-    assert.ok((await $('#widget-settings-title').innerText()).trim().length>0);
-    await key('Escape');
+  // Explicitly use several fixed pages so every tool is exercised at full size.
+  for (let i=0;i<types.length;i+=5) {
+    await resize(1440,900);
+    await createPage(ui,'Tools '+i);
+    const group=types.slice(i,i+5);
+    for (const type of group) {
+      await add(type);
+      if (await $('#widget-settings-modal.open').count()) await key('Escape');
+    }
+    await reload();
+    assert.equal(await page.locator('.one-button-widget:visible').count(),group.length,group.join(', '));
+    for (const width of [1440,390,320,1024]) {
+      await resize(width,800);
+      const clipped=await page.evaluate(clippedParts,{selector:'.one-button-widget',xLimit:3,yLimit:4});
+      assert.deepEqual(clipped,[],width+'px');
+    }
+    await click('#single-button-edit-btn');
+    for (const tile of await page.locator('.one-button-widget:visible').all()) {
+      await revealCard(page,tile);
+      await cardSettings(tile,page);
+      await $('#widget-settings-modal.open').waitFor();
+      assert.ok((await $('#widget-settings-title').innerText()).trim().length>0);
+      await key('Escape');
+    }
   }
 });
 
@@ -3227,6 +3269,7 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   await click('[data-widget-type=storage] .expand-widget');
   await p.locator('.live-widget.fullscreen').waitFor();
   await p.keyboard.press('Escape');
+  await createPage({page:p,click,$:selector=>p.locator(selector).first()},'Sensors');
   const extras=['thermals','control-temp','acpi-temp','auxiliary-temp','gpu-clock','gpu-fan','cpu-power','gpu-power','swap','load'];
   for (const type of extras) {
     await click('#single-button-add-btn');
@@ -3234,7 +3277,10 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
     await p.locator('.live-ready[data-widget-type="'+type+'"]').waitFor();
   }
   await p.reload();
-  await p.waitForFunction(()=>document.querySelectorAll('.live-ready').length===23);
+  // Offscreen pages suspend live polling. Check every sensor on its own
+  // page and revisit the original 13 widgets after the reload.
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===10);
+  assert.equal(await p.locator('.live-widget').count(),23);
   assert.equal(await p.locator('.thermal-list strong').count(),7);
   assert.equal(await p.locator('.thermal-spark svg').count(),7);
   for (const type of extras.slice(1)) {
@@ -3245,6 +3291,10 @@ for (const pages of [false,true]) test((pages?'Pages':'Server')+' login, private
   }
   assert.equal(await p.locator('.live-ready[data-widget-type=acpi-temp] b').first().textContent(),'19');
   assert.equal(await p.locator('.live-ready[data-widget-type=gpu-fan] b').first().textContent(),'30');
+  await click('#page-previous');
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===13);
+  await click('#page-next');
+  await p.waitForFunction(()=>document.querySelectorAll('.live-ready:not(.other-page)').length===10);
   const second=await context.newPage();
   await second.goto(p.url());
   await second.locator('.live-ready').first().waitFor();
@@ -4283,6 +4333,7 @@ test('accessibility checks for the page editor, layouts and planning tools',asyn
   await click('#page-manager [data-tab=layouts]');
   await scan('layouts');
   await key('Escape');
+  await createPage(ui,'Planning tools');
   for (const type of ['links','converter','progress','habit','focus','counter','page-next','world']) await add(type);
   await key('Escape');
   await resize(390,844);

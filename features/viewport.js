@@ -1,4 +1,4 @@
-import {arrange,clamp,minimum,pixels,round,startInset} from './board-layout.js';
+import {arrange,clamp,constrain,hit,minimum,pixels,round,shortcutSize,sizeFor,startInset,vacant} from './board-layout.js';
 import {canvasGrid,fitCanvas} from './canvas.js';
 import {fromOriginal} from './legacy-layout.js';
 
@@ -77,12 +77,60 @@ export function measureBoard(items,view,viewport) {
     for (const box of Object.values(map)) box.y=round(box.y+inset);
     bottom+=inset;
   }
-  // A tall page is a single taller canvas. Every card remains reachable
-  // without an extra screen, even when the window is very short.
+  // Preserve access to oversized saves from older releases. New placements
+  // are bounded by g.room, never by the height of this compatibility frame.
   g.firstRow=0;
   g.lastRow=Math.max(g.room,round(bottom));
   g.height=Math.max(g.height,g.edge+bottom*g.dy-g.gap+84);
   const rects=Object.values(map).map(box=>pixels(box,g));
   Object.assign(g,fitCanvas(g,rects,view,viewport));
   return {g,map};
+}
+
+// Plan the whole operation before creating widgets, allocating app IDs or
+// touching a save. The reference grid is independent of zoom and filtering.
+export function planCards(items,view,requests,{groups=false,multiple=false,start}={}) {
+  const {g,map}=measureBoard(items,view,{width:1920,height:920,groups,multiple});
+  const saved={...view[g.slice],...map};
+  const occupied=Object.values(saved);
+  const slots=[];
+  // Leave the profile, corner controls and page arrows clear. Otherwise
+  // fitCanvas would need to shrink the page to uncover a button.
+  const reserve=(x,y,w,h)=>{
+    const left=Math.max(0,Math.floor((x+g.gap-g.left)/g.dx));
+    const top=Math.max(0,Math.floor((y+g.gap-g.edge)/g.dy));
+    const right=Math.ceil((x+w-g.left)/g.dx);
+    const bottom=Math.ceil((y+h-g.edge)/g.dy);
+    if (right>left && bottom>top) occupied.push({x:left,y:top,w:right-left,h:bottom-top});
+  };
+  reserve(0,0,86,86);
+  reserve(g.width-126,g.height-125,126,125);
+  if (multiple) {
+    reserve(0,g.height/2-34,48,68);
+    reserve(g.width-48,g.height/2-34,48,68);
+  }
+  const apps=items.filter(item=>item.type==='app').map(item=>map[item.id]);
+  const size=shortcutSize(items,map,g).size;
+  for (const {type,box} of requests) {
+    const base=constrain({x:0,y:0,...(box||(type==='app'?size:sizeFor(type,g)))},g,type);
+    const fits=b=>b.x>=0 && b.y>=0 && b.x+b.w<=g.cols+.001 &&
+      b.y+b.h<=g.room+.001 && !occupied.some(other=>hit(other,b));
+    let slot;
+    if (!slots.length && start) {
+      const target=constrain({...base,x:start.x,y:start.y},g,type);
+      if (fits(target)) slot=target;
+    }
+    if (!slot && type==='app') {
+      for (const b of apps) {
+        const right={...base,x:round(b.x+b.w),y:b.y};
+        if (fits(right)) {slot=right;break;}
+      }
+    }
+    if (!slot) slot=vacant({...base,x:0,y:0},occupied,g.cols,true);
+    if (!fits(slot)) return null;
+    slots.push(slot);
+    occupied.push(slot);
+    if (type==='app') apps.push(slot);
+  }
+  return {slice:g.slice,saved,slots};
 }

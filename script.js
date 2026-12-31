@@ -3788,6 +3788,11 @@ function startDashboard() {
         this.launcher.workspace.owns(el.dataset.id));
       const id = overlay?.dataset.id || (type==='ai' && this.savedAssistantId()) || this.buildUtilityWidgetId(type);
       if (!id) return;
+      const placement=this.launcher.workspace.planAdd(type);
+      if (!placement) {
+        this.closeAddWidgetPanel();
+        return notify('No room for this widget. Resize a card or choose another page.');
+      }
       if (this.isWidgetRemoved(id)) {
         delete this.widgetSettingsById[id].removed;
         this.saveWidgetSettings();
@@ -3798,7 +3803,7 @@ function startDashboard() {
       }
       const widget = overlay || this.ensureUtilityWidget(type,id);
       if (!widget) return;
-      this.launcher.workspace.register(id,type);
+      this.launcher.workspace.register([id],type,placement);
       if (weatherView) this.setWidgetSettings(id, {view:weatherView},'weather');
       this.closeAddWidgetPanel();
       // Persist the new slot before the next paint. A reload can happen immediately.
@@ -3828,7 +3833,7 @@ function startDashboard() {
       return candidate;
     },
 
-    addAppWidgets(templates) {
+    addAppWidgets(templates,placement) {
       const ids=[];
       for (const {name,url,icon,group,libraryIcon} of templates) {
         const id=this.buildUniqueAppId(name,url);
@@ -3836,7 +3841,7 @@ function startDashboard() {
         if (libraryIcon) this.widgetSettingsById[id]={...this.getWidgetSettings(id,'app'),iconSource:'library',libraryIcon};
         ids.push(id);
       }
-      this.launcher.workspace.register(ids[0],'app',ids.slice(1));
+      this.launcher.workspace.register(ids,'app',placement);
       rerenderAllLinks();
       this.closeAddWidgetPanel();
     },

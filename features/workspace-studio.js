@@ -1,4 +1,4 @@
-import {arrange, clamp, constrain, displace, gridFor, gridStop, hit, minimum, pixels, round, slices, vacant, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
+import {arrange, clamp, constrain, displace, gridFor, gridStop, hit, minimum, pixels, round, slices, validLayout, layoutAppearance, confirmAction, editText, notify} from './shared.js';
 import {pageDesigns} from './designs.js';
 import {arrangement,canvasGrid} from './canvas.js';
 import {compactLogos,catalog} from './shared.js';
@@ -84,8 +84,11 @@ export function createStudio(space) {
     }
     tile.querySelector('.card-more').title=space.map[id]?.locked?'Locked · Card actions':'Card actions';
   }
+  const beyondPage=(map,g)=>Object.values(map).some(b=>b.x+b.w>g.cols+.001 || b.y+b.h>g.lastRow+.001);
+  const noRoom=()=>notify('Not enough room on this page. Resize a card or choose another page.');
   function saveMap(map) {
     if (!map) return notify('A locked card is in the way.');
+    if (beyondPage(map,space.g)) {space.refresh();return noRoom();}
     space.remember();
     space.view.mode='grid';
     // Remember the size before the first resize, separately for each device
@@ -218,10 +221,11 @@ export function createStudio(space) {
       const step=free?0:editor.snapScale;
       const delta=(v,pitch)=>Math.abs(v)<3 && step?0:v/(pitch*g.scale);
       result=change(base,id,delta(dx,g.dx),delta(dy,g.dy),resize,step);
-      const map=result||base;
+      const overflow=result && beyondPage(result,g);
+      const map=!result || overflow ? base : result;
       for (const [key,el] of space.elements) space.paint(el,map[key],g);
       const rect=pixels(map[id],g);
-      output.textContent=!result?'Locked':resize?Math.round(rect.w*g.scale)+' × '+Math.round(rect.h*g.scale)+' px':'X '+map[id].x+'   Y '+map[id].y;
+      output.textContent=overflow?'No room':!result?'Locked':resize?Math.round(rect.w*g.scale)+' × '+Math.round(rect.h*g.scale)+' px':'X '+map[id].x+'   Y '+map[id].y;
       output.style.left=clamp(x,85,innerWidth-85)+'px';
       output.style.top=clamp(y-48,8,innerHeight-42)+'px';
       output.hidden=false;
@@ -324,6 +328,10 @@ export function createStudio(space) {
     }).filter(row=>row.cards.length);
   }
   function duplicate(ids,to) {
+    const placement=to===space.page && space.plan(ids.map(id=>({
+      type:space.elements.get(id).dataset.widgetType,box:{...space.map[id],locked:false}
+    })));
+    if (to===space.page && !placement) return noRoom();
     space.clearHistory();
     const source=space.view;
     const view=space.data.views[to];
@@ -334,16 +342,12 @@ export function createStudio(space) {
       const key=newSlot(type,app,id,to);
       if (key) mapping[id]=key;
     }
-    for (const slice of slices) {
-      const origin=to===space.page && slice===activeSlice() && space.active?space.map:source[slice];
+    if (placement) space.install(placement,ids.map(id=>mapping[id]),view);
+    else for (const slice of slices) {
+      const origin=source[slice];
       if (!origin) continue;
-      const copy=to!==space.page;
-      const target=copy?{}:{...view[slice],...origin};
-      for (const [id,next] of Object.entries(mapping)) {
-        if (!origin[id]) continue;
-        const b={...origin[id]};
-        target[next]=copy?b:vacant({...b,x:0,y:b.y+b.h,locked:false},target,space.g?.slice===slice?space.g.cols:{desktop:60,tablet:30,phone:12}[slice]);
-      }
+      const target={};
+      for (const [id,next] of Object.entries(mapping)) if (origin[id]) target[next]={...origin[id]};
       view[slice]=target;
     }
     if (to!==space.page) remapRows(view,mapping);
@@ -427,12 +431,17 @@ export function createStudio(space) {
       for (const page of space.data.pages) if (page.id!==space.page) select.add(new Option(page.name,page.id));
       select.add(new Option('New page…','new'));
       function send(to) {
+        const placement=typeof to==='string' && space.plan(ids.map(key=>({
+          type:space.elements.get(key).dataset.widgetType,box:space.map[key]
+        })),to);
+        if (typeof to==='string' && !placement) return noRoom();
         space.remember();
         if (typeof to==='object') to=space.addPage(to.name);
         for (const key of ids) {
           space.removePosition(key);
           space.placeOnPage(key,to);
         }
+        if (placement) space.install(placement,ids,space.data.views[to]);
         space.complete(); space.go(to);
         notify('Moved to '+space.currentName(),'Undo',()=>space.travel(-1));
       }
@@ -462,15 +471,22 @@ export function createStudio(space) {
   }
 
 
-  function repack(preset,columns=space.view.columns) {
+  function repack(target,preset,columns=target.columns) {
     const slice=activeSlice();
-    const g=canvasGrid(space.view);
+    const g=canvasGrid(target);
     const cards=tiles();
     const next=arrange(cards,g,{preset,columns});
     const saved=space.view[slice];
     const locked=Object.fromEntries(Object.entries(space.map).filter(([,b])=>b.locked));
     const moved=arrange(cards,g,{[slice]:{...next,...locked}});
-    space.view[slice]={...saved,...moved};
+    target[slice]={...saved,...moved};
+  }
+
+  function commitView(target) {
+    if (!space.fitsPage(target,tiles())) {noRoom();return false;}
+    space.remember();
+    space.data.views[space.page]=target;
+    return true;
   }
 
   function options() {
@@ -538,17 +554,18 @@ export function createStudio(space) {
     columns.value=String(currentColumns);
     form.onsubmit=e=>{
       e.preventDefault();
-      space.remember();
+      const target={...space.view};
       const changeColumns=!columns.disabled && Number(columns.value)!==currentColumns;
-      if (gap.value!==originalGap) space.view.gap=Number(gap.value);
-      Object.assign(space.view,{policy:policy.value,style:style.value});
+      if (gap.value!==originalGap) target.gap=Number(gap.value);
+      Object.assign(target,{policy:policy.value,style:style.value});
       if (changeColumns) {
         // The column choice is shared across all displays for this page.
         const count=Number(columns.value);
-        space.view[columnKey]=count;
-        if (!compact) space.view.preset='focus';
-        if (compact || space.view.desktop || space.view.legacy || space.view.rows) repack('focus',count);
+        target[columnKey]=count;
+        if (!compact) target.preset='focus';
+        if (compact || target.desktop || target.legacy || target.rows) repack(target,'focus',count);
       }
+      if (!commitView(target)) {dialog.close();return;}
       space.updateSetting('gridSize',free.checked?0:Number(snap.value));
       const settings=$('grid-size-select');
       if (settings) settings.value=free.checked?'0':snap.value;
@@ -556,8 +573,9 @@ export function createStudio(space) {
       space.complete();
     };
     dialog.querySelector('[data-reset]').onclick=()=>{
-      space.remember();
-      repack('pack');
+      const target={...space.view};
+      repack(target,'pack');
+      if (!commitView(target)) {dialog.close();return;}
       dialog.close();space.complete();notify('Packed into the grid','Undo',()=>space.travel(-1));
     };
     dialog.querySelector('[data-presets]').onclick=()=>{dialog.close();manager('layouts');};
@@ -741,13 +759,18 @@ export function createStudio(space) {
     for (const slot of layout.slots) {
       const match=el=>el.dataset.widgetType===slot.type && (slot.type!=='app'||apps.get(el.dataset.id)?.url===slot.app?.url);
       const existing=pool.find(el=>el.dataset.id===slot.id && match(el))||pool.find(match);
-      let id;
       if (existing) {
-        id=existing.dataset.id;
+        mapping[slot.id]=existing.dataset.id;
         pool.splice(pool.indexOf(existing),1);
-      } else {
-        id=newSlot(slot.type,slot.app,null,to);
       }
+    }
+    // Check the extra cards before allocating IDs or changing any settings.
+    if (to===space.page && pool.length) {
+      const extras=pool.map((el,i)=>({id:'extra-'+i,type:el.dataset.widgetType}));
+      if (!space.fitsPage(view,[...layout.slots,...extras])) return noRoom();
+    }
+    for (const slot of layout.slots) {
+      const id=mapping[slot.id]||newSlot(slot.type,slot.app,null,to);
       const prefs=layoutAppearance(slot.appearance);
       editor.widgetSettingsById[id]={...editor.widgetSettingsById[id],...prefs};
       mapping[slot.id]=id;
@@ -912,12 +935,11 @@ export function createStudio(space) {
         for (const [key,name] of [['focus','Centred'],['everyday','Wide'],['pack','Compact']]) {
           const view={mode:'grid',preset:key,style:'glass',columns:space.view.columns||5};
           const pick=button('',null,()=>{
-            space.remember();
-            // Keep any alternate positions imported from older versions.
-            delete space.view.rows;
-            Object.assign(space.view,view);
-            if (space.active && (space.view[activeSlice()]||space.view.legacy)) repack(key);
-            else if (!space.active) delete space.view[activeSlice()];
+            const target={...space.view,...view};
+            delete target.rows;
+            if (space.active && (target[activeSlice()]||target.legacy)) repack(target,key);
+            else if (!space.active) delete target[activeSlice()];
+            if (!commitView(target)) {close();return;}
             close();space.complete();space.go(space.page);
             notify(name+' layout applied','Undo',()=>space.travel(-1));
           });

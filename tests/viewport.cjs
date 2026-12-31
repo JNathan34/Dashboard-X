@@ -211,3 +211,23 @@ test('temporary zero dimensions while moving a window do not create infinite pos
   assert.deepEqual(view,saved);
   assert.deepEqual(measureBoard(shortcuts,view,desktop),first);
 });
+
+test('placement stays inside one canvas and uses holes before rejecting a whole batch',async()=>{
+  const [{hit},{planCards,measureBoard}]=await modules;
+  const items=[{id:'cover',type:'notes'},{id:'bottom',type:'notes'}];
+  const view={desktop:{cover:{x:0,y:0,w:60,h:10},bottom:{x:0,y:16,w:60,h:10}}};
+  const request={type:'app'};
+  const plan=planCards(items,view,[request]);
+  assert.deepEqual(plan.saved,view.desktop);
+  assert.equal(plan.slots[0].y,10);
+  assert.ok(!Object.values(view.desktop).some(box=>hit(box,plan.slots[0])));
+  assert.equal(planCards(items,view,Array(11).fill(request)),null);
+  assert.equal(planCards(items,view,[{type:'calendar'}]),null);
+  assert.equal(planCards(items,view,[request],{start:{x:0,y:25}}).slots[0].y,10);
+  for (const [width,height] of sizes) {
+    const before=measureBoard(items,view,{width,height});
+    const after=measureBoard([...items,{id:'new',type:'app'}],{desktop:{...plan.saved,new:plan.slots[0]}},{width,height});
+    assert.equal(after.g.scale,before.g.scale);
+    assert.equal(after.g.height,before.g.height);
+  }
+});

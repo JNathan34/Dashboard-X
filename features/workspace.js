@@ -1,8 +1,8 @@
-import {measureBoard} from './viewport.js';
+import {measureBoard,planCards} from './viewport.js';
 import {gridPoint,projectRect} from './canvas.js';
 import {syncPreview} from './compact-cards.js';
 import {cacheLaunch} from './launch-cache.js';
-import {arrange,clamp,constrain,gridStop,gridWidth,pixels,slices,vacant} from './board-layout.js';
+import {clamp,gridStop,gridWidth,pixels,slices} from './board-layout.js';
 import {emptyWorkspace,pagesKey} from './workspace-data.js';
 import {notify,toggleExpanded} from './dialogs.js';
 import {localStorage} from './storage.js';
@@ -205,35 +205,29 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     for (const [key,box] of Object.entries(saved.positions)) (data.views[saved.page][key]||={})[id]=box;
     if (enabled || saved.page!=='home') persist();
   }
-  function register(id,type,extraIds=[]) {
-    if (!id) return;
+  function fitsPage(candidate,items) {
+    const {g}=measureBoard(items,candidate,{width:1920,height:920,groups:!byId('app-groups').hidden});
+    return g.lastRow<=Math.max(g.room,geometry.lastRow)+.001;
+  }
+  function plan(requests,to=page,start=null) {
+    return planCards(members(to).map(pageItem),data.views[to],requests,{
+      multiple:data.pages.length>1,groups:!!data.views[to].simple && !byId('app-groups').hidden,start
+    });
+  }
+  function planAdd(type,count=1) {
+    return plan(Array.from({length:count},()=>({type})),page,drop);
+  }
+  function install(plan,ids,target=view()) {
+    const map={...plan.saved};
+    ids.forEach((id,i)=>{map[id]=plan.slots[i];});
+    target[plan.slice]=map;
+    target.mode='grid';
+  }
+  function register(ids,type,placement) {
     clearHistory();
-    const ids=[id,...extraIds];
+    drop=null;
     for (const key of ids) placeOnPage(key,page);
-    if (enabled && geometry) {
-      const g=geometry;
-      const start=drop;
-      drop=null;
-      const list=[...members().map(pageItem).filter(i=>!ids.includes(i.id)),...ids.map(id=>({id,type}))];
-      const preset=view().preset||'focus';
-      // Apps join the starter grid until it is edited. Other additions keep
-      // every current card in place, even if a newly added card appears first
-      // in the document.
-      if (start || view()[g.slice] || type!=='app' || preset==='blank') {
-        const map={...view()[g.slice],...positions};
-        for (const key of ids) delete map[key];
-        const candidates=arrange(list,g,{...view(),[g.slice]:map});
-        for (const key of ids) {
-          const candidate=candidates[key];
-          if (!candidate) continue;
-          const target=start && key===id?constrain({...candidate,x:start.x,
-            y:clamp(start.y,0,g.lastRow-candidate.h)},g,type):candidate;
-          map[key]=vacant(target,map,g.cols);
-        }
-        view()[g.slice]=map;
-      }
-      view().mode='grid';
-    }
+    install(placement,ids);
     if (type==='app') saveAll(data);
     else if (enabled || page!=='home') persist();
   }
@@ -455,7 +449,7 @@ export function createWorkspace({editor,store,settings,getApps,saveAll,generateA
     get undoCount(){return back.length;},get redoCount(){return forward.length;},
     header,editor,store,settings,updateSetting,exportSettings,getApps,getLocation,normalizeDashboardUrl,selected,
     travel,remember,clearHistory,paint,go,adjacent,saveUrl,renderTabs,complete,refresh,persist,addPage,idFor,
-    currentName,members,placeOnPage,removePosition,caption,identifier,open,sync,edit,start,restore,detach,register,
+    currentName,members,placeOnPage,removePosition,caption,identifier,open,sync,edit,start,restore,detach,register,plan,planAdd,install,fitsPage,
     setScene,jumpToTile,owns,mode,
     prepareAdd(){drop=gridAdd;gridAdd=null;},
     cancelAdd(){gridAdd=drop=null;}

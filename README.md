@@ -40,6 +40,8 @@ The side arrows only appear when you have more than one page. To switch, use the
 
 ![The freeform editor with a selected card, snap grid and resize handles](docs/grid.webp)
 
+Each page has a fixed amount of space. If a widget or batch of shortcuts will not fit, resize or remove a card first, or choose another page. Existing oversized layouts stay accessible.
+
 An edit on a smaller monitor updates the same layout you see on your main display. Shortcuts still open with one click. In very small windows, select a multi-button widget such as the calculator to use its controls at full size. Press **Esc** to return. The open settings panel, edit bar and expanded widgets use the available window space.
 
 Removing a page keeps it in **Edit → Pages** for recovery. Its shortcuts, notes and tasks stay with it. Applying a layout to a page reuses matching cards and keeps extra ones.

@@ -343,7 +343,7 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 .quick-apps strong {font-weight:520}
 #browse-apps {color:#c9e2ff;font-size:.9rem;height:28px;padding:0 8px}
 #browse-apps[hidden],#filter-popular[hidden],#popular-empty[hidden] {display:none}
-#shortcut-form.browsing > :is(label,.shortcut-fields,.form-error),
+#shortcut-form.browsing > :is(label,.shortcut-fields,#shortcut-error),
 #shortcut-form.browsing #queue-shortcut,#shortcut-form:not(.browsing) .quick-apps strong,
 #shortcut-form:not(.browsing) #app-suggestions,#directory-filters select[hidden],
 #shortcut-form [hidden] {display:none}

@@ -181,7 +181,12 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     renderSuggestions();
     if (dialog.open) popularFilter.focus();
   }
+  const capacity=document.createElement('p');
+  capacity.className='form-error';
+  capacity.setAttribute('role','alert');
+  tray.after(capacity);
   function updateSelection() {
+    capacity.textContent='';
     const count=selected.size+(browsing()||editing?0:1);
     submit.disabled=!count;
     submit.textContent=count?'Add '+count+' shortcut'+(count===1?'':'s'):'Add shortcuts';
@@ -371,9 +376,15 @@ export function createLauncher({editor, settings, getApps, saveLinks, generateAp
     const templates=Array.from(selected.values(),({name,url,group,service})=>({
       name,url,group,icon:'initials',libraryIcon:service?.id?'site-'+service.id:null
     }));
+    const placement=workspace.planAdd('app',templates.length);
+    if (!placement) {
+      if (!browsing()) browse();
+      capacity.textContent=templates.length>1?'Not enough room. Select fewer shortcuts or choose another page.':'No room for this shortcut. Resize a card or choose another page.';
+      return;
+    }
     filter.value='';
     if (templates.some(item=>item.group.toLowerCase()!==groups.value.toLowerCase())) groups.reset();
-    editor.addAppWidgets(templates);
+    editor.addAppWidgets(templates,placement);
     dialog.close();
     reveal(editor.getWidgetById(getApps().at(-1).id));
   };
