@@ -54,10 +54,12 @@ export function findTools(editor,query,input) {
 // The provider serves JSONP. Run it in an opaque, scripts-only frame with
 // no access to the dashboard's origin, storage or DOM. Accept plain text from
 // this frame alone and remove it as soon as the search changes or is dismissed.
+// Avoid submitting addresses, paths, email addresses or numeric fragments.
+export function suggestible(query) {
+  return !!query && query.length<=160 && !/[@\\/:?#]|(?:^|\s)[^\s.]+\.[^\s]*|^(?:localhost\b|\[|[\d.]+$)/i.test(query);
+}
 export function lookupWebSuggestions(query,signal) {
-  if (!query || signal.aborted || /^(?:https?:|localhost(?:[:/]|$)|\[|[\d.]{2,}\.|\/\/)|@|\.(?:local|localhost|home|lan|internal|test|invalid|arpa)(?:[:/]|$)/i.test(query)) {
-    return Promise.resolve([]);
-  }
+  if (signal.aborted || !suggestible(query)) return Promise.resolve([]);
   return new Promise(resolve=>{
     const frame=document.createElement('iframe');
     frame.hidden=true;

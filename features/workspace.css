@@ -34,7 +34,7 @@ body.one-button-mode.board-layout #apps .one-button-time-date {color:#f5f8ffed;f
 body.board-layout #apps .one-button-search-widget:not(.fullscreen) {border-radius:21px}
 body.board-layout #apps .one-button-search-widget .searchbox {min-width:0}
 body.board-layout #apps :is(#search,.one-button-search-widget).glass-search {background:#0d162771!important;border:1px solid #fff4!important;backdrop-filter:blur(20px)}
-body.board-layout #apps :is(#search,.one-button-search-widget).glass-search:focus-within {background:#131c30cd!important}
+body.board-layout #apps :is(#search,.one-button-search-widget).glass-search:focus-within {border-color:#ffffff75!important}
 body.board-layout #apps .one-button-weather-widget.weather-short:not(.fullscreen) {padding:4px 10px;gap:2px}
 body.board-layout #apps :is(.apps-item,.one-button-widget) {scroll-margin:38px 0 164px}
 body.board-layout:not(.one-button-edit) #apps-loop .apps-item:is(:hover,:focus-visible) {box-shadow:0 0 0 3px #f5fcff,0 10px 24px #05091d46;z-index:41;outline:0}

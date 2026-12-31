@@ -2565,10 +2565,62 @@ test('Gemini displays streamed words early, handles split Unicode, and discards 
 });
 
 
+test('Google completions keep the search glass, follow resizing and respect the selected engine',async t=>{
+  const {page,$,click,key,resize,reload}=await dashboard(t,1920,920);
+  const input=$('#main-search');
+  const tint=()=>$('#search').evaluate(el=>getComputedStyle(el).backgroundColor);
+  const before=await tint();
+  await input.click();
+  await input.fill('sunset waves');
+  await $('.web-result').waitFor();
+  assert.equal(await tint(),before);
+  for(const [w,h] of [[960,460],[390,844],[1440,900]]) {
+    await resize(w,h);
+    const bar=await $('#search').boundingBox(), list=await $('#autocomplete-results').boundingBox();
+    assert.ok(list.y>=bar.y+bar.height-1 && list.y+list.height<=h,'search list at '+w);
+  }
+  await key('ArrowDown');
+  assert.equal(await input.inputValue(),'frame');
+  await key('Escape');
+  assert.equal(await input.inputValue(),'sunset waves');
+  await click('.search-engine-btn');
+  await click('[data-engine-option="duckduckgo"]');
+  await input.fill('private query');
+  await page.waitForTimeout(380);
+  assert.ok(!suggestionQueries.includes('private query'));
+  await click('.search-engine-btn');
+  await click('[data-engine-option="google"]');
+  await click('#settings-icon');
+  await click('[data-settings-target="settings-search-section"]');
+  await $('#web-suggestions').uncheck();
+  await key('Escape');
+  await reload();
+  await input.fill('offline query');
+  await page.waitForTimeout(440);
+  assert.ok(!suggestionQueries.includes('offline query'));
+  assert.ok(!await $('#autocomplete-results').isVisible());
+});
+
+test('a previous dashboard can enable suggestions from search without losing the query',async t=>{
+  const {page,$,reload}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false}});
+  const input=$('#main-search');
+  await input.fill('ocean breeze');
+  const enable=$('#autocomplete-results .tool-result');
+  await enable.waitFor();
+  assert.ok(!suggestionQueries.includes('ocean breeze'));
+  await enable.click();
+  await $('.web-result').waitFor();
+  assert.equal(await input.inputValue(),'ocean breeze');
+  await reload();
+  await input.fill('ocean breeze');
+  await $('.web-result').waitFor();
+  assert.equal(await page.locator('.tool-result').count(),0);
+});
+
 test('optional web suggestions run in an isolated frame, cancel promptly, and skip private addresses',async t=>{
-  const {page,click,$,key}=await dashboard(t);
+  const {page,click,$,key}=await dashboard(t,1440,900,{dashboard_settings_widgets:{webSuggestions:false}});
   const sent=suggestionQueries;
-  assert.equal(sent.length,0);
+  sent.length=0;
   const input=$('#main-search');
   await input.fill('personal');
   await page.waitForTimeout(350);
@@ -3143,7 +3195,7 @@ test('compact corner controls, wallpapers and saved layouts work together',async
     assert.equal(await page.locator('#dock-toggle,#corner-menu,#page-tabs').count(),0);
     assert.ok(await $('#edit-tools').isHidden());
     const gear=await $('#settings-icon').boundingBox(), edit=await $('#single-button-edit-btn').boundingBox();
-    assert.ok(gear.y+gear.height<=edit.y && Math.abs(gear.x+gear.width/2-edit.x-edit.width/2)<1);
+    assert.ok(gear.y+gear.height<=edit.y && Math.abs(gear.x+gear.width-edit.x-edit.width)<1);
     assert.ok(edit.width<=46);
   };
   await click('#settings-icon');

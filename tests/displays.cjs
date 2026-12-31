@@ -190,7 +190,7 @@ test('profile photo, Settings and Edit scale with the cards in both corner style
         });
       }
       const [avatar,gear,pencil]=current.buttons;
-      assert.ok(Math.abs(gear.cx-pencil.cx)<.2 && gear.cy<pencil.cy);
+      assert.ok(Math.abs(gear.cx+gear.w/2-pencil.cx-pencil.w/2)<.2 && gear.cy<pencil.cy);
       for (const button of current.buttons) assert.ok(button.reachable,button.id+' hit area at '+size);
       if (scale>=.5) {
         assert.ok(Math.abs(avatar.cx-54.5*scale)<.2 && Math.abs(avatar.cy-52.5*scale)<.2);

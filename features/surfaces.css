@@ -32,7 +32,7 @@ body.one-button-mode.board-layout:not(.board-dragging) .launcher-header > * {poi
 body.one-button-mode.board-layout .launcher-header #dock-actions {
   position:fixed;right:max(var(--dock-inset),env(safe-area-inset-right));
   bottom:max(var(--dock-inset),env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;align-items:center;
+  display:flex;flex-direction:column;align-items:flex-end;
   gap:max(9px,27px / var(--control-scale) - 45px);
   scale:var(--control-scale);transform-origin:bottom right;
 }

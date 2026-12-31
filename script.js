@@ -9,7 +9,7 @@ import {
   bindLocalEvents, localEvents
 } from './features/shared.js';
 import {createPicker} from './features/picker.js';
-import {findTools,lookupWebSuggestions} from './features/find.js';
+import {findTools,lookupWebSuggestions,suggestible} from './features/find.js';
 import {recoverDashboard} from './features/recovery.js';
 import {historyPanel,historyView,offerUndo} from './features/history.js';
 import {groupName} from './features/groups.js';
@@ -101,7 +101,7 @@ const CONFIG = {
     brandColor: '#b7d8ff',
     background: "./assets/alpine.webp",
     bgDim: 0.1,
-    webSuggestions: false,
+    webSuggestions: true,
     brandTiles: true,
     homeAppRows: 0,
     openNewTab: true,
@@ -4710,6 +4710,7 @@ function startDashboard() {
     syncWidgetLayouts(options = {}) {
       if (this.launcher?.sync()) {
         this.cards?.sync();
+        if (resultsContainer?.style.display==='block') placeSuggestions();
         return;
       }
       const persistLayout = options?.persistLayout !== false;
@@ -5219,7 +5220,7 @@ function startDashboard() {
     }
   };
 
-  const fetchSuggestions = (query,signal) => currentSettings.webSuggestions
+  const fetchSuggestions = (query,signal) => currentSettings.webSuggestions && currentSettings.searchEngine==='google'
     ? lookupWebSuggestions(query,signal)
     : Promise.resolve([]);
 
@@ -5254,7 +5255,10 @@ function startDashboard() {
         if (suggestion.duplicate) item.classList.add('same-label');
         item.title=name+' · '+item.dataset.detail;
         item.setAttribute('aria-label',item.title);
-      } else item.textContent=name;
+      } else {
+        item.className+=' web-result';
+        item.textContent=name;
+      }
       item.addEventListener('mousedown',event=>event.preventDefault());
       // Moving or redrawing results under a stationary pointer must not
       // choose a different destination when the user presses Enter.
@@ -5268,8 +5272,19 @@ function startDashboard() {
       resultsContainer.appendChild(item);
     });
     resultsContainer.style.display = 'block';
+    placeSuggestions();
   };
 
+  function placeSuggestions() {
+    const card=resultsContainer.parentElement;
+    if (!card || resultsContainer.style.display!=='block') return;
+    const box=card.getBoundingClientRect();
+    const scale=box.height/card.offsetHeight || 1;
+    const below=innerHeight-box.bottom;
+    const above=below<(resultsContainer.scrollHeight+20)*scale && box.top>below;
+    resultsContainer.classList.toggle('above-search',above);
+    resultsContainer.style.maxHeight=Math.max(0,Math.min(340,(above?box.top:below)/scale-20))+'px';
+  }
   let debounceTimer, suggestionController;
   let suggestionRequestId = 0;
   const dismissSuggestions = () => {
@@ -5311,7 +5326,14 @@ function startDashboard() {
     const suggestions = await fetchSuggestions(query,suggestionController.signal);
     if (requestId !== suggestionRequestId || suggestionIndex>=0 || document.activeElement !== searchInput
       || searchInput.value.trim() !== query) return;
-    displaySuggestions([...localMatches(query),...suggestions]);
+    const local=localMatches(query);
+    const seen=new Set(local.map(item=>item.name.toLowerCase()));
+    displaySuggestions([...local,...suggestions.filter(text=>{
+      const key=text.trim().toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })]);
   };
   // Only one input can own focus. Move the single listbox to that card,
   // aborting any pending results from the previous page first.
@@ -5326,27 +5348,39 @@ function startDashboard() {
       field.closest('.one-button-search-widget')?.append(resultsContainer);
       originalSearchQuery=field.value;
     }
-    field.addEventListener('input', (e) => {
+    function suggest() {
       activate();
-      originalSearchQuery = e.target.value;
+      originalSearchQuery=field.value;
       dismissSuggestions();
-      const query = e.target.value.trim();
-      const requestId = suggestionRequestId;
-      if (query) {
-        displaySuggestions(localMatches(query));
-        if (currentSettings.webSuggestions) debounceTimer = setTimeout(() => requestSuggestions(query, requestId), 220);
+      const query=field.value.trim();
+      if (!query) return;
+      const matches=localMatches(query);
+      displaySuggestions(matches);
+      if (currentSettings.searchEngine!=='google' || !suggestible(query)) return;
+      const id=suggestionRequestId;
+      if (currentSettings.webSuggestions) {
+        debounceTimer=setTimeout(()=>requestSuggestions(query,id),160);
+      } else if (!matches.length && !currentSettings.webSuggestionsChosen) {
+        // Older versions saved false even when the switch was never touched.
+        // Keep that choice local until the user explicitly enables Google.
+        debounceTimer=setTimeout(()=>{
+          if (id!==suggestionRequestId || document.activeElement!==field) return;
+          const original=field.value;
+          displaySuggestions([{name:'Enable Google suggestions',detail:'Sends typing to Google',icon:'uil-search',run:()=>{
+            updateSetting('webSuggestions',true);
+            field.value=original;
+            field.focus();
+            setTimeout(()=>{if (document.activeElement===field) suggest();},0);
+          }}]);
+        },320);
       }
+    }
+    field.addEventListener('input',event=>{
+      if (event.isComposing) dismissSuggestions();
+      else suggest();
     });
-
-    field.addEventListener('focus', async () => {
-      activate();
-      originalSearchQuery = searchInput.value;
-      const query = searchInput.value.trim();
-      if (query) {
-        displaySuggestions(localMatches(query));
-        if (currentSettings.webSuggestions) await requestSuggestions(query, ++suggestionRequestId);
-      }
-    });
+    field.addEventListener('compositionend',suggest);
+    field.addEventListener('focus',suggest);
 
     field.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
@@ -5936,6 +5970,10 @@ function startDashboard() {
   }
 
   function updateSetting(key, value) {
+    if (key==='webSuggestions') {
+      currentSettings.webSuggestionsChosen=true;
+      dismissSuggestions();
+    }
     updateSettingsBatch({[key]:value});
   }
 
@@ -6059,6 +6097,11 @@ function startDashboard() {
       case 'aiModel':
         OneButtonEditor.getWidgetsByType('ai').forEach(el => OneButtonEditor.applyWidgetSettings(el));
         break;
+      case 'webSuggestions': {
+        const toggle=document.getElementById('web-suggestions');
+        if (toggle) toggle.checked=value===true;
+        break;
+      }
       case 'searchEngine':
         {
           const normalized = normalizeSearchEngineKey(value);
