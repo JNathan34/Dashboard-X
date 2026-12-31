@@ -49,6 +49,7 @@ const liveGroups=[
 ];
 const entries=[...toolGroups,...liveGroups].flatMap(([,items])=>items);
 const registry=new Map(entries.map(item=>[item[0],item]));
+const inlineOnly=new Set(['cpu','ram','gpu','network','uptime','power','cpu-temp','fileflows-queue']);
 const privateTypes=new Set(liveGroups.flatMap(([,items])=>items.map(item=>item[0])));
 const ordered=[...registry.keys()].sort((a,b)=>b.length-a.length);
 export const cardType=id=>ordered.find(type=>id==='widget-'+type||id.startsWith('widget-'+type+'-'));
@@ -115,13 +116,14 @@ export function setupCards(editor,tools) {
     tile.className='one-button-widget tool-widget'+(live?' live-widget':'');
     tile.dataset.id=id;
     tile.dataset.widgetType=type;
+    if (inlineOnly.has(type)) tile.dataset.inlineOnly='';
     if (live && !server.unlocked) tile.classList.add('server-locked');
     tile.setAttribute('aria-label',entry[1]);
     const surface=document.createElement('div');
     surface.className='tool-surface';
     surface.innerHTML=`<div class="tool-heading">
       <i class="uil ${entry[2]}" aria-hidden="true"></i><strong></strong><span class="tool-extra"></span>
-      <button class="expand-widget" type="button" title="Expand" aria-label="Expand"><i class="uil uil-expand-arrows-alt"></i></button>
+      ${inlineOnly.has(type)?'':'<button class="expand-widget" type="button" title="Expand" aria-label="Expand"><i class="uil uil-expand-arrows-alt"></i></button>'}
     </div><div class="tool-content"></div>`;
     tile.append(surface,editor.buildSettingsHandle(entry[1]+' settings'),editor.buildResizeHandle());
     shelf.append(tile);

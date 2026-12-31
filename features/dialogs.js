@@ -151,6 +151,7 @@ let expanded;
 const expandedLabel=new WeakMap();
 const expandButton = '.calendar-fullscreen-btn,.one-button-ai-fullscreen-btn,.expand-widget';
 export function toggleExpanded(widget, opener) {
+  if (widget?.hasAttribute('data-inline-only')) return;
   if (expanded) {
     const {element,button,hidden} = expanded;
     expanded = null;

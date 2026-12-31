@@ -59,6 +59,7 @@ function search(tile,small) {
 export function syncPreview(tile,scale,label) {
   const type=tile.dataset.widgetType;
   if (type==='search') return search(tile,scale<.55);
+  if (tile.hasAttribute('data-inline-only')) return;
   if (!multi.has(type) && !tile.classList.contains('live-widget')) return;
   const small=scale<.45 && !tile.classList.contains('fullscreen');
   // If the user drags a window while typing, keep the live field and its
