@@ -3,7 +3,7 @@
   {"name":"Spotify","url":"https://open.spotify.com/","also":["spotify.com"],"logo":"spotify","dark":true},
   {"name":"Discord","url":"https://discord.com/app","logo":"discord"},
   {"name":"GitHub","url":"https://github.com/","logo":"github"},
-  {"name":"ChatGPT","url":"https://chatgpt.com/","logo":"openai-icon","label":"ChatGPT"},
+  {"name":"ChatGPT","url":"https://chatgpt.com/","also":["chat.openai.com"],"logo":"openai-icon","label":"ChatGPT"},
   {"name":"Google Drive","url":"https://drive.google.com/","logo":"google-drive-2020","label":"Drive"},
   {"name":"Reddit","url":"https://www.reddit.com/","logo":"reddit"},
   {"name":"WhatsApp","url":"https://web.whatsapp.com/","also":["whatsapp.com"],"logo":"whatsapp","dark":true},

@@ -881,6 +881,72 @@ test('a full storage warning keeps a downloadable draft and retry saves it',asyn
   assert.equal(await $('.one-button-notes-editor').innerText(),'Draft');
 });
 
+test('Legacy shortcut presets use current artwork and hover after a reload',async t=>{
+  const apps=[...defaultApps,{id:'app-chat',name:'ChatGPT',url:'https://chat.openai.com/',icon:'uil-robot'}];
+  const preset={classicStyle:true,iconScale:.82,labelBubble:'off',labelSizeMode:'custom',labelSize:1.05,showBorder:true,transparency:.65,iconSource:'website'};
+  const {page}=await dashboard(t,1600,900,{...withTools('time search',apps),
+    dashboard_settings_widgets:{useWebsiteIcons:true},
+    dashboard_single_widget_settings:Object.fromEntries(apps.map(app=>[app.id,{...preset,...(app.name==='eBay'?
+      {iconSource:'custom',customIcon:'https://cdn.worldvectorlogo.com/ebay.svg'}:{})}]))});
+  for (const width of [1600,390]) {
+    await page.setViewportSize({width,height:850});
+    await page.locator('#apps [data-brand="chatgpt"]').waitFor();
+    for (const app of apps) {
+      const tile=page.locator('#apps [data-id="'+app.id+'"]');
+      assert.equal(await tile.getAttribute('data-brand'),app.name.toLowerCase());
+      assert.equal(await tile.evaluate(el=>el.classList.contains('classic-dashboard-style')),false);
+      await tile.hover();
+      await tile.focus();
+      assert.ok(await tile.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().right<=innerWidth+1));
+    }
+    await page.reload();
+  }
+});
+
+test('Drive AI sync restores remembered connections separately from dashboard exports',async t=>{
+  let copy;
+  const name='dashboard-private-ai-v1.json';
+  const saved={active:'openai',profiles:{openai:{key:'fixture-key',remember:true,model:'test-model'},
+    custom:{base:'https://example.com/v1',api:'chat',tag:'123',remember:true,key:'fixture-custom'},
+    gemini:{remember:false,key:'never-upload'}}};
+  const open=seed=>dashboard(t,1440,900,{google_token_expiry:Date.now()+3600000,...seed},{beforeOpen:async page=>{
+    await page.context().addInitScript(()=>{
+      localStorage.google_access_token='fixture';
+      localStorage.google_access_scopes='https://www.googleapis.com/auth/drive.appdata';
+    });
+    await page.context().route('https://www.googleapis.com/**',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if (url.pathname.endsWith('/userinfo')) return route.fulfill({json:{sub:'account-one',name:'Fixture'}});
+      if (url.pathname.startsWith('/upload/')) {
+        const body=req.postDataBuffer().toString();
+        assert.ok(!body.includes('never-upload'));
+        if (body.includes(name)||url.pathname.endsWith('/ai')) {
+          const parts=body.split('--'+req.headers()['content-type'].split('boundary=')[1]);
+          copy=JSON.parse(parts[2].split('\r\n\r\n')[1]);
+        } else assert.ok(!body.includes('fixture-key')&&!body.includes('fixture-custom'));
+        return route.fulfill({json:{id:'fixture'}});
+      }
+      if (url.pathname.endsWith('/ai')) return route.fulfill({json:copy});
+      return route.fulfill({json:{files:copy && url.searchParams.get('q')?.includes(name)?[{name,id:'ai'}]:[]}});
+    });
+  }});
+  const a=await open({dashboard_ai_profiles_v1:saved});
+  await a.page.waitForFunction(()=>localStorage.google_ai_sync_v1);
+  assert.equal(copy.profiles.openai.key,'fixture-key');
+  const b=await open({});
+  await b.page.waitForFunction(()=>localStorage.google_ai_sync_v1);
+  const restored=await b.page.evaluate(()=>JSON.parse(localStorage.dashboard_ai_profiles_v1));
+  assert.deepEqual(restored,{active:'openai',profiles:{openai:saved.profiles.openai,custom:saved.profiles.custom}});
+  await b.click('#settings-icon');
+  await b.click('[data-settings-target=settings-ai-section]');
+  assert.equal(await b.$('#openai-api-key').inputValue(),'fixture-key');
+  const deleteRequest=b.page.waitForResponse(r=>r.request().method()==='PATCH' && r.url().includes('/files/ai?'));
+  await b.click('#ai-forget');
+  await deleteRequest;
+  assert.equal(copy.profiles.openai.key,undefined);
+  assert.equal(copy.profiles.custom.key,'fixture-custom');
+});
+
 test('Drive autosaves edits, restores a fresh browser and protects competing changes',async t=>{
   let copy,uploads=0,owner='account-one',fail=false;
   const beforeOpen=async page=>{

@@ -1,10 +1,10 @@
 import {localStorage} from './storage.js';
 import {providers,protocols,baseURL,validModel} from './providers.js';
 
-// Device-specific by design. These records are never part of settings,
-// backup data, shared layouts or Drive sync. A portable file cannot select a
-// server, change credentials, or cause a key to move between destinations.
-const storeKey='dashboard_ai_profiles_v1';
+// Remembered connections have a separate Drive sync path. Portable layouts
+// and normal dashboard backups cannot supply a key or change its destination.
+export const storeKey='dashboard_ai_profiles_v1';
+export function refreshConnections(){instance?.restore();}
 const tabKey='dashboard_ai_tab_v1';
 const records=()=>{
   try {
@@ -60,7 +60,8 @@ export function connections(runtime) {
       try {base=baseURL(profile.base);} catch {base='';}
     }
     const scope=custom?'custom-'+(profile.tag||'unset'):active;
-    const remember=profile.remember===true;
+    const remember=(!tab[scope] && profile.remember===true) || (profile.remember===undefined && !tab[scope] &&
+      !!runtime.CloudManager?.allows?.('drive') && localStorage.getItem('google_auto_sync')!=='off');
     const key=String((remember?profile.key:tab[scope])||'').trim();
     const models={...(choices.get(scope)||(active==='gemini'?runtime.CONFIG.AI_MODELS:provider.models))};
     const saved=active==='gemini'?runtime.currentSettings.aiModel:profile.model;
@@ -92,7 +93,7 @@ export function connections(runtime) {
     const current=read();
     if (previous.scope!==current.scope) confirmServer=true;
     choices.delete(previous.scope);
-    if (previous.scope!==current.scope || current.remember) {
+    if (previous.scope!==current.scope) {
       delete tab[previous.scope];
       try {sessionStorage.setItem(tabKey,JSON.stringify(tab));} catch {}
     }
@@ -111,6 +112,7 @@ export function connections(runtime) {
     } catch {local=false;}
     try {sessionStorage.setItem(tabKey,JSON.stringify(tab));} catch {session=false;}
     update();
+    if (local) runtime.CloudManager?.queueSync?.(500);
     return local&&session;
   }
   function setKey(value,remember) {
@@ -151,6 +153,14 @@ export function connections(runtime) {
     confirm() {confirmServer=false;update();},
     choose(id) {syncProfiles();confirmServer=false;if (Object.hasOwn(providers,id)) active=id; return save();},
     setModels(models) {choices.set(read().scope,models);update();},
+    restore() {
+      const saved=records();
+      if (Object.hasOwn(providers,saved.active) && !tab[read().scope]) active=saved.active;
+      if (syncProfiles()) {
+        update();
+        for (const listener of listeners) listener(false);
+      }
+    },
     refresh:update
   };
   if (active==='custom' && config.active!=='custom') save();

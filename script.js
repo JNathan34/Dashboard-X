@@ -21,7 +21,7 @@ import { bindCalculator } from './features/calculator.js';
 import { createTimeTools } from './features/time-tools.js';
 import DOMPurify from 'dompurify';
 import { createWeather } from './features/weather.js';
-import { createLauncher, decorateApp } from './features/launcher.js';
+import { createLauncher, decorateApp, matchesCatalog } from './features/launcher.js';
 
 // =================================================================================
 // CONFIGURATION
@@ -909,7 +909,6 @@ function startDashboard() {
       const id = String(app?.id || '').trim();
       if (!id) return;
       settings[id] = {
-        classicStyle: true,
         iconScale: 1,
         showBorder: true,
         transparency: 0.65,
@@ -1872,26 +1871,30 @@ function startDashboard() {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
         this.widgetSettingsById = parsed;
 
-        let migrated = false;
+        let migrated = false, legacyIcons = false;
         Object.entries(this.widgetSettingsById).forEach(([id,settings]) => {
           if (!settings || typeof settings !== 'object') return;
-          // v9 wrote per-tile overrides even when nobody edited the tile.
-          // Only remove the exact seven-field starter preset. Edited tiles
-          // contain additional settings, including iconSource and labelText.
-          if (!id.startsWith('widget-') && Object.keys(settings).length===7
-            && settings.classicStyle === true && settings.iconScale===0.82
-            && settings.showBorder === true && settings.transparency===0.65
-            && settings.labelSizeMode==='custom' && settings.labelSize===1.05 && settings.labelBubble==='off') {
-            delete settings.labelBubble;
-            delete settings.labelSize;
-            delete settings.labelSizeMode;
-            migrated = true;
-          }
-          if (!id.startsWith('widget-') && Object.keys(settings).length===4 &&
-              settings.classicStyle===true && settings.iconScale===.82 &&
-              settings.showBorder===true && settings.transparency===.65) {
+          // Old exports also saved the starter appearance on edited shortcuts.
+          const app=appById?.get(id) || APPS.find(item=>item.id===id);
+          if (app && settings.classicStyle===true && settings.showBorder===true &&
+              settings.transparency===.65 && settings.iconScale===.82) {
+            delete settings.classicStyle;
             settings.iconScale=1;
             migrated=true;
+            legacyIcons=true;
+            if (settings.labelSizeMode==='custom' && settings.labelSize===1.05 && settings.labelBubble==='off') {
+              delete settings.labelBubble;
+              delete settings.labelSize;
+              delete settings.labelSizeMode;
+            }
+            const source=settings.iconSource || 'default';
+            const oldLogo=source==='custom' && /^https?:\/\/(?:cdn\.worldvectorlogo\.com|cdn\.iconscout\.com|www\.myqnap\.org|www\.zimaspace\.com|encrypted-tbn\d+\.gstatic\.com|api\.appbox\.co|tautulli\.com)\//i.test(settings.customIcon);
+            if (source==='website' || source==='default' || oldLogo) {
+              const local=namedAppIcon(app.name);
+              if (local) Object.assign(settings,{iconSource:'library',libraryIcon:local});
+              else if (matchesCatalog(app)) settings.iconSource='default';
+              else if (source==='default' && isUsingWebsiteIcons()) settings.iconSource='website';
+            }
           }
           if (!Object.prototype.hasOwnProperty.call(settings, 'showBackground')) return;
           if (settings.showBackground === false) {
@@ -1900,7 +1903,12 @@ function startDashboard() {
           delete settings.showBackground;
           migrated = true;
         });
-        if (migrated) this.saveWidgetSettings();
+        if (legacyIcons && isUsingWebsiteIcons()) {
+          currentSettings.useWebsiteIcons=false;
+          const key=STORAGE_KEYS.MODE_SETTINGS.widgets;
+          dashboardStore.commit({[key]:{...loadStoredSettings(key),useWebsiteIcons:false},
+            [ONE_BUTTON_WIDGET_SETTINGS_KEY]:this.widgetSettingsById});
+        } else if (migrated) this.saveWidgetSettings();
       } catch (error) {
         this.widgetSettingsById = {};
       }
@@ -4226,7 +4234,7 @@ function startDashboard() {
       const widgetType = this.inferWidgetType(widgetEl);
       if (!widgetId || !widgetType) return;
       const settings = this.getWidgetSettings(widgetId, widgetType);
-      widgetEl.classList.toggle('classic-dashboard-style', settings.classicStyle === true);
+      widgetEl.classList.toggle('classic-dashboard-style', widgetType !== 'app' && settings.classicStyle === true);
       if (definition(widgetType)) {
         this.applyWidgetAppearance(widgetEl,settings);
         this.cards.apply(widgetEl,settings);
@@ -6377,7 +6385,7 @@ function startDashboard() {
         [STORAGE_KEYS.MODE_SETTINGS.classic,null], [STORAGE_KEYS.MODE_APPS.classic,null], [STORAGE_KEYS.MODE_SITES.classic,null],
         [LOCAL_META_KEYS.CLOUD_PUSH_ON_START,null], ['google_auto_sync','off'],
         [pagesKey,null], ['dashboard_launch_geometry_v1',null], ['dashboard_pages_v1',null], ['dashboard_last_page',null], ['dashboard_server_widget_access_v1',null],
-        [DASHBOARD_DESIGNS_KEY,null], ['dashboard_chat_histories',null], ['dashboard_ai_profiles_v1',null],
+        [DASHBOARD_DESIGNS_KEY,null], ['dashboard_chat_histories',null], ['dashboard_ai_profiles_v1',null], ['google_ai_sync_v1',null],
         [STORAGE_KEYS.GLOBAL_SETTINGS,JSON.stringify({dashboardMode:'widgets'})],
         [STORAGE_KEYS.MODE_SETTINGS.widgets,'{}'],
         [STORAGE_KEYS.MODE_APPS.widgets,JSON.stringify(defaultApps)],

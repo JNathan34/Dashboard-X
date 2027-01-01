@@ -1,3 +1,4 @@
+import {syncAI} from './ai-drive.js';
 import {confirmAction, localStorage, notify, writeTransaction} from './shared.js';
 export function createFeature(runtime) {
 const permissions={drive:'https://www.googleapis.com/auth/drive.appdata',calendar:'https://www.googleapis.com/auth/calendar.events.readonly'};
@@ -205,6 +206,7 @@ const CloudManager = {
         window.addEventListener('storage',event=>{
           if (event.storageArea!==localStorage) return;
           if (event.key==='google_auto_sync') return this.syncPreference();
+          if (event.key==='dashboard_ai_profiles_v1') return this.queueSync(700);
           if (event.key===runtime.LOCAL_META_KEYS.LAST_MODIFIED) return this.queueSync(1500);
           if (event.key===calendarChoice) {
             this.setCalendarEnabled(this.readCalendarChoice(),true);
@@ -280,8 +282,11 @@ const CloudManager = {
       const {method='GET',body,contentType,timeout=12000}=options;
       const headers={Authorization:'Bearer '+token};
       if (contentType) headers['Content-Type']=contentType;
+      if (options.ifMatch) headers['If-Match']=options.ifMatch;
+      if (options.guard && !options.guard()) throw Error('Account changed.');
       const response=await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.timeout(timeout)});
       if (token!==this.accessToken) throw new Error('Account changed.');
+      if (options.captureTag) options.etag=response.headers.get('etag');
       const result=await response.json().catch(()=>null);
       if (token!==this.accessToken) throw new Error('Account changed.');
       if (!response.ok) throw Object.assign(new Error('Google request failed ('+response.status+').'),{status:response.status,result});
@@ -672,6 +677,11 @@ const CloudManager = {
         avatar.src = user.picture;
       }
     },
+    aiStatus(message) {
+      this.lastAIStatus=message;
+      const el=document.getElementById('cloud-ai-state');
+      if (el) el.textContent=message||'Includes remembered keys and custom AI connections.';
+    },
     autoStatus(text) {
       this.lastSyncMessage=text;
       const label=document.getElementById('cloud-auto-state');
@@ -686,7 +696,7 @@ const CloudManager = {
       const control=document.getElementById('cloud-auto');
       if (control) control.checked=enabled;
       clearTimeout(this.saveTimeout);
-      if (!enabled) return this.autoStatus('Paused on this browser. Changes stay here.');
+      if (!enabled) {this.aiStatus('AI connection sync is paused.');return this.autoStatus('Paused on this browser. Changes stay here.');}
       if (!this.allows('drive')) return this.autoStatus('Sign in with Drive to sync changes.');
       // Coalesce first-run widget migrations with any immediate user edits.
       this.queueSync(localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED)?1100:100);
@@ -771,8 +781,25 @@ const CloudManager = {
       if (this.syncing) return this.queueSync(1200);
       this.syncing=true;
       try {
-        if (navigator.locks) await navigator.locks.request('dashboard-drive-sync',check);
-        else await check();
+        const together=async()=>{
+          if (!current()) return;
+          const account=readSync().owner;
+          const ai=async()=>{
+            if (account && account!==owner) return this.aiStatus('AI sync paused for a different Google account.');
+            try {
+              const result=await syncAI(this,runtime,owner,current);
+              if (current() && result!==undefined) this.aiStatus(result);
+            } catch {
+              if (current()) {
+                this.aiStatus('AI connections could not sync. Retrying automatically.');
+                this.queueSync(30000);
+              }
+            }
+          };
+          await Promise.all([check(),ai()]);
+        };
+        if (navigator.locks) await navigator.locks.request('dashboard-drive-sync',together);
+        else await together();
         this.retryDelay=0;
       } catch (error) {
         if (!current()) return;
@@ -788,7 +815,7 @@ const CloudManager = {
       if (runtime.dashboardStore.unsaved) return this.log('Save pending dashboard changes before uploading.',true);
       if (!this.allows('drive')) return this.log('Connect Google Drive to use backups.',true);
       const token = this.accessToken;
-      if (!await confirmAction('Upload to Google Drive?', 'This replaces your Drive copy with this dashboard, including notes, photos, events and chats. AI keys and weather location stay on this device.', 'Upload')) return;
+      if (!await confirmAction('Upload to Google Drive?', 'This replaces your Drive copy with this dashboard, including notes, photos, events and chats. Automatic sync handles saved AI connections separately. Weather location stays on this device.', 'Upload')) return;
       if (token !== this.accessToken || runtime.dashboardStore.unsaved) return;
       this.setUploadState('busy', 'Preparing your dashboard…');
       this.manualUpload=true;

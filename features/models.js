@@ -79,8 +79,9 @@ export function setupModels(runtime) {
   }
   function privacy(profile) {
     const target=profile.base?new URL(profile.base).host:'your chosen server';
-    const scope=profile.remember?'Saved in this browser. Use a trusted device.':'This key stays in this tab.';
-    byId('ai-key-info').textContent=scope+' Only '+target+' receives your key. Backups exclude it.';
+    byId('ai-key-info').textContent=profile.remember
+      ? 'Saved in this browser and private Drive app data when automatic sync is on. Use a trusted device. API requests go to '+target+'.'
+      : 'This key stays in this tab. API requests go to '+target+'.';
   }
   function fill() {
     cancel();

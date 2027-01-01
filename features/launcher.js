@@ -11,6 +11,10 @@ const hostOf = url => {
   try { return new URL(url).hostname.replace(/^www\./,''); } catch { return ''; }
 };
 const services = new Map(catalog.flatMap(item=>[hostOf(item.url),...(item.also || [])].map(host=>[host,item])));
+export function matchesCatalog(app) {
+  const host=hostOf(app.url), service=services.get(host);
+  return service && [host,service.name.toLowerCase()].includes(String(app.name).trim().toLowerCase());
+}
 const brands = {
   facebook: '<b>facebook</b>',
   plex: '<b>ple<span>x</span></b>',
