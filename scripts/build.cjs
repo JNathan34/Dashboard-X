@@ -11,7 +11,7 @@ const notices = [
   'https://github.com/gilbarbara/logos',
   'Simple Icons via Iconify (CC0). https://github.com/simple-icons/simple-icons',
   'Website icons and product names are used to identify their respective destinations. The website-icons.webp strip bundles site and app icons in the order listed in features/website-icons.json, including FilePoint. Additional vector adaptations of tab icons and the MyDCG mark are in scripts/site-vectors.json. Logos and trademarks belong to their respective owners. No affiliation or endorsement is implied.',
-  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, lovable.svg, netflix-icon.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
+  'Dashboard Icons contributors. https://github.com/homarr-labs/dashboard-icons (Apache License 2.0, included below). Selected SVGs in home-server.svg, site-icons.svg, lovable.svg, netflix-icon.svg, plex.svg, steam.svg and twitch.svg use scoped IDs, inlined styles and optimised paths. A few colours are adapted for dark backgrounds. Brand names, ZimaOS and PlexPoint artwork belong to their respective owners.',
   ...['assets/dm-sans-LICENSE.txt','assets/lucide-LICENSE.txt','node_modules/dompurify/LICENSE',
     'node_modules/marked/LICENSE','node_modules/highlight.js/LICENSE'].map(file=>
       file+'\n'+require('node:fs').readFileSync(file,'utf8').replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim())

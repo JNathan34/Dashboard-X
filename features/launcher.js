@@ -17,7 +17,6 @@ export function matchesCatalog(app) {
 }
 const brands = {
   facebook: '<b>facebook</b>',
-  plex: '<b>ple<span>x</span></b>',
   amazon: '<b>amazon</b><svg viewBox="0 0 110 18"><path fill="#ffad31" d="M2 0 Q47 19 94 2 Q99 0 97 4 Q57 30 2 3 Q-1 1 2 0 M86 1 Q100 -3 106 1 Q106 10 99 15 L101 4Z"/></svg>',
   ebay: '<b><span>e</span><span>b</span><span>a</span><span>y</span></b>',
 };

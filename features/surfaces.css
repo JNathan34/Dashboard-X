@@ -548,8 +548,8 @@ body dialog.forecast-motion.forecast-leave::backdrop {animation:forecast-out .18
 @keyframes forecast-dim {from{opacity:0}to{opacity:1}}
 @keyframes forecast-out {from{opacity:1}to{opacity:0}}
 
-/* All website tiles share the page material. Brand art is separate. */
-body.board-layout #apps #apps-loop .apps-item[data-brand],
+/* Glass shortcuts use the same per-tile appearance regardless of artwork. */
+body.board-layout[data-board-style=brand] #apps #apps-loop .apps-item[data-brand],
 body.one-button-mode #widget-settings-modal #shortcut-preview .apps-item[data-brand] {
   background:linear-gradient(155deg,#1a2b425c,#07132484)!important;
   border:1px solid #ffffff38;backdrop-filter:blur(16px) saturate(135%)!important;
@@ -571,9 +571,6 @@ body.one-button-mode #app-suggestions [data-brand="docker hub"] .mark-with-label
   width:32cqw;max-height:32cqw;flex:none;object-fit:contain
 }
 body.one-button-mode #app-suggestions [data-brand="docker hub"] .mark-with-label b {white-space:nowrap}
-body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand="docker hub"] .app-mark img {
-  width:min(43cqw,50cqh,85px);height:min(43cqw,50cqh,85px);flex:none
-}
 body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="docker hub"] .app-mark.mark-with-label {
   font-size:calc(var(--tile-size,100cqw)*.095)
 }

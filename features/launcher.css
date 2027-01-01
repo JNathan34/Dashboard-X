@@ -149,15 +149,10 @@ body[data-view="apps"] #app-filter {
 .add-shortcut i {font-size:1.75rem}
 
 .app-mark {display:none}
-body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item[data-brand] {
-  border:0; backdrop-filter:none!important; background:#fcfcfc!important
-}
 body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item[data-brand] :is(.apps-icon,.apps-text) {display:none!important}
 body.one-button-mode .app-mark { display:flex; align-items:center; justify-content:center; pointer-events:none; letter-spacing:-.045em; width:76%;color:#1b2234 }
 .app-mark img {width:100%}
-body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="facebook"].apps-item {background:linear-gradient(140deg,#2385ff,#0754cf)!important}
 [data-brand="facebook"] .app-mark {color:white; font-size:calc(var(--tile-size,100cqw) * .15); letter-spacing:-.06em}
-body.one-button-mode :is(#apps-loop,#shortcut-preview) [data-brand="amazon"].apps-item {background:linear-gradient(140deg,#27394f,#0e1928)!important}
 [data-brand="amazon"] .app-mark {flex-direction:column; color:white; font-size:calc(var(--tile-size,100cqw) * .17); line-height:.92; letter-spacing:-.055em}
 [data-brand="amazon"] svg {width:59%; margin-left:-10%}
 [data-brand="ebay"] .app-mark b {font:500 calc(var(--tile-size,100cqw) * .24)/1 Arial,sans-serif; letter-spacing:-.1em; margin-right:.1em}

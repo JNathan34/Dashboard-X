@@ -102,7 +102,7 @@ exports.visuals = () => {
   const services = require('../features/catalog.json').map(item=>item.logo).filter(Boolean);
   const small=Object.values(require('../features/compact-logos.json'));
   for (const name of new Set(['google-icon','bing','duckduckgo','claude-icon','lovable',...small,...services])) {
-    const alternate={steam:'steam',twitch:'twitch','netflix-icon':'netflix',lovable:'lovable'}[name];
+    const alternate={steam:'steam',twitch:'twitch','netflix-icon':'netflix',lovable:'lovable',plex:'plex'}[name];
     const image=alternate?'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '+checkedDrawing(alternate)+'</svg>':svg(logos,name);
     fs.writeFileSync('assets/'+name+'.svg',image);
   }

@@ -31,8 +31,18 @@ export function localIcon(value) {
 // address or calling any remote favicon service.
 export function namedAppIcon(name) {
   const normal=String(name).trim().toLowerCase().replace(/\s+/g,'-');
+  if (normal==='plex') return 'mark-plex';
   const id=({overseer:'overseerr',dcg:'mydcg','zima-os':'zimaos'})[normal]||normal;
   return homeIcons.has(id)||['plexpoint','zimaos','mydcg','chrome-remote-desktop'].includes(id)?'site-'+id:null;
+}
+
+// Earlier backups embedded the black Plex wordmark as a JPEG. Match that
+// exact asset by length and FNV-1a checksum, leaving other uploads alone.
+export function legacyPlexLogo(value) {
+  if (typeof value!=='string' || value.length!==11267 || !value.startsWith('data:image/jpeg;base64,')) return false;
+  let hash=2166136261;
+  for (let i=0;i<value.length;i++) hash=Math.imul(hash^value.charCodeAt(i),16777619);
+  return (hash>>>0)===0x6417f2a3;
 }
 
 // A full picker can have hundreds of SVG <use> nodes. In particular,

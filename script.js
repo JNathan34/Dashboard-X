@@ -1,4 +1,4 @@
-import {namedAppIcon} from './features/local-icon.js';
+import {legacyPlexLogo,namedAppIcon} from './features/local-icon.js';
 import {defaultApps} from './features/first-apps.js';
 import {cacheLaunch} from './features/launch-cache.js';
 import {
@@ -1876,13 +1876,18 @@ function startDashboard() {
           if (!settings || typeof settings !== 'object') return;
           // Old exports also saved the starter appearance on edited shortcuts.
           const app=appById?.get(id) || APPS.find(item=>item.id===id);
+          // Also repair already-restored boards whose starter preset is gone.
+          if (app && settings.iconSource==='custom' && namedAppIcon(app.name)==='mark-plex' && legacyPlexLogo(settings.customIcon)) {
+            Object.assign(settings,{iconSource:'library',libraryIcon:'mark-plex'});
+            migrated=true;
+          }
           if (app && settings.classicStyle===true && settings.showBorder===true &&
               settings.transparency===.65 && settings.iconScale===.82) {
             delete settings.classicStyle;
             settings.iconScale=1;
             migrated=true;
             legacyIcons=true;
-            if (settings.labelSizeMode==='custom' && settings.labelSize===1.05 && settings.labelBubble==='off') {
+            if (!settings.labelText && settings.labelSizeMode==='custom' && settings.labelSize===1.05 && settings.labelBubble==='off') {
               delete settings.labelBubble;
               delete settings.labelSize;
               delete settings.labelSizeMode;
@@ -4269,7 +4274,7 @@ function startDashboard() {
         };
 
         let iconConfig = getAppIconMarkup({ ...app, icon: iconValue }, useWebsiteIcon);
-        if (iconSource==='default' && !useWebsiteIcon && ['uil-search','uil-globe','initials','uil-apps'].includes(iconValue)) {
+        if (iconSource==='default' && !useWebsiteIcon && ['uil-search','uil-globe','initials','uil-apps','uil-play-circle'].includes(iconValue)) {
           const local=namedAppIcon(app.name);
           if (local) iconConfig={markup:localIcon(local),fallback:iconConfig.markup};
           else if (iconValue==='uil-search') iconConfig=getAppIconMarkup({...app,icon:'initials'},false);

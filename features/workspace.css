@@ -38,16 +38,17 @@ body.board-layout #apps :is(#search,.one-button-search-widget).glass-search:focu
 body.board-layout #apps .one-button-weather-widget.weather-short:not(.fullscreen) {padding:4px 10px;gap:2px}
 body.board-layout #apps :is(.apps-item,.one-button-widget) {scroll-margin:38px 0 164px}
 body.board-layout:not(.one-button-edit) #apps-loop .apps-item:is(:hover,:focus-visible) {box-shadow:0 0 0 3px #f5fcff,0 10px 24px #05091d46;z-index:41;outline:0}
-body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand] {
-  background:linear-gradient(160deg,#28374e77,#090f1f99)!important;backdrop-filter:blur(16px) saturate(130%)!important;
-  border:1px solid #ffffff36!important;
+/* Size the artwork inside the tile, before centring it. A transform on
+   catalogue logos used to enlarge them past the limit for imported icons. */
+body.board-layout[data-board-style=glass] #apps-loop .apps-item :is(.app-mark,.apps-icon) {
+  --drawn-icon:min(43cqh,calc(min(37cqw,43cqh,76px)*var(--widget-icon-scale,1)*var(--brand-scale,1)));
 }
 body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark {
-  width:72%;max-height:42cqh;line-height:1;display:flex;justify-content:center;align-items:center;
+  width:var(--drawn-icon);height:var(--drawn-icon);line-height:1;display:flex;justify-content:center;align-items:center;
   color:#f7f9ff;font-size:min(15cqw,23cqh);position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);
 }
 body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark img {
-  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);max-height:none;object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
+  width:100%;height:100%;max-height:none;object-fit:contain;filter:drop-shadow(0 3px 4px #0001)
 }
 body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand] .apps-text {
   display:block!important;position:absolute;width:94%;left:3%;right:auto;bottom:11%;background:none;border:none;
@@ -55,9 +56,7 @@ body.board-layout[data-board-style=glass] #apps #apps-loop .apps-item[data-brand
 }
 body.board-layout[data-board-style=glass].icon-label-visibility-hidden #apps #apps-loop .apps-item[data-brand] .app-mark {top:50%}
 body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark img ~ b {display:none}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand="ebay"] .app-mark {width:58%;filter:drop-shadow(0 1px 3px #05071161)}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand="ebay"] .app-mark b {font-size:22cqw}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand="amazon"] svg {width:62%}
+body.board-layout[data-board-style=glass] #apps-loop [data-brand="ebay"] .app-mark {filter:drop-shadow(0 1px 3px #05071161)}
 body.board-layout[data-board-style=glass] #apps-loop :is([data-brand="chatgpt"],[data-brand="github"],[data-brand="tiktok"],[data-brand="twitch"],[data-brand="steam"],[data-brand="instagram"]) .app-mark img {filter:drop-shadow(0 1px 3px #080f2050)}
 body.board-layout #apps-loop .apps-text span {font-size:inherit}
 #empty-board {position:absolute;top:39vh;left:50%;transform:translate(-50%,-50%);text-align:center;display:grid;justify-items:center;gap:16px;z-index:5;width:min(92vw,460px);padding:28px;border-radius:28px;background:#101726ac;border:var(--line);backdrop-filter:blur(20px)}
@@ -206,19 +205,10 @@ body.one-button-mode.board-layout.one-button-edit:not(.one-button-delete) #apps 
 .studio-dialog .position-fields input.settings-input {height:40px;padding-inline:8px;border-radius:12px}
 body.board-layout #dashboard-notice {bottom:92px}
 body.board-layout.one-button-edit #dashboard-notice {bottom:159px}
-body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=amazon] .app-mark,
-body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=ebay] .app-mark,
-body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=plex] .app-mark {
-  width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);border-radius:22%;padding:0;overflow:hidden
-}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] .app-mark {background:#ff7200;justify-content:center}
+body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] .app-mark {background:#ff7200;border-radius:22%;overflow:hidden}
 body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] b {display:none}
 body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] svg {width:79%;margin:0;overflow:visible}
 body.board-layout[data-board-style=glass] #apps-loop [data-brand=amazon] path {fill:white;stroke:white;stroke-width:2px}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand=plex] .app-mark {background:#10121a;font-size:min(12cqw,16cqh);color:white}
-body.board-layout[data-board-style=glass] #apps-loop [data-brand=plex] .app-mark span {color:#ffb317}
-body.board-layout[data-board-style=glass] #apps #apps-loop [data-brand=ebay] .app-mark b {font-size:min(15cqw,17cqh);padding-right:.1em}
-body.board-layout[data-board-style=glass] #apps-loop .apps-item[data-brand] .app-mark {transform:translate(-50%,-50%) scale(clamp(.5,calc(var(--brand-scale,1) * var(--widget-icon-scale,1)),1.4))}
 @media(max-width:810px){
   body.board-layout #dashboard-notice {bottom:133px}
   body.board-layout.one-button-edit #dashboard-notice {bottom:auto;top:14px}
@@ -260,17 +250,14 @@ body.board-layout.board-dragging .launcher-header {opacity:.12;pointer-events:no
 /* A custom shortcut shares the icon and label baselines of a branded one.
    Keep the compact flex fallback for very short user-drawn cells. */
 body.board-layout[data-board-style=glass].icon-label-visibility-hidden #apps #apps-loop .apps-item[data-brand] .apps-text {display:none!important}
-body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps-loop .apps-item[data-brand] .app-mark {
-  transform:translate(-50%,-50%) scale(clamp(.5,calc(var(--brand-scale,1) * var(--widget-icon-scale,1)),1.06))
-}
 body.board-layout[data-board-style=glass]:not(.icon-label-no-bubble) #apps #apps-loop .apps-item[data-brand] .apps-text {
   background:#0007;border:1px solid #fff2;left:50%;transform:translateX(-50%);width:max-content
 }
 @container apptile (min-height:92px) {
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-icon {
     position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);
-    --drawn-icon:min(43cqh,calc(min(37cqw,43cqh,76px)*var(--widget-icon-scale,1)*var(--brand-scale,1)));
   }
+  body.board-layout[data-board-style=glass] #apps-loop .apps-item.icon-label-force-bubble .apps-icon {top:37%}
   body.board-layout[data-board-style=glass] #apps-loop .apps-item:not([data-brand]) .apps-text {
     position:absolute;bottom:11%;left:auto;right:auto;line-height:1.25;font-size:min(13cqw,15.2cqh,calc(var(--icon-label-font-size,.94rem)*1.1))
   }

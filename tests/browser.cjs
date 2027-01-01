@@ -903,6 +903,38 @@ test('Legacy shortcut presets use current artwork and hover after a reload',asyn
   }
 });
 
+test('glass shortcuts share one icon size and surface across catalogue and restored artwork',async t=>{
+  const apps=[...defaultApps,
+    {id:'chat',name:'ChatGPT',url:'https://chatgpt.com/',icon:'uil-robot'},
+    {id:'media',name:'Plex',url:'https://media.example.org/',icon:'uil-play-circle'},
+    {id:'photos',name:'Immich',url:'https://photos.example.org/',icon:'uil-search'},
+    {id:'server',name:'ZimaOS',url:'https://server.example.org/',icon:'uil-search'},
+    {id:'code',name:'GitHub',url:'https://github.com/',icon:'initials'}];
+  const preset={classicStyle:true,iconScale:.82,showBorder:true,transparency:.65,iconSource:'website'};
+  const {page,reload}=await dashboard(t,1902,902,{...withTools('time search',apps),
+    dashboard_settings_widgets:{iconSize:'3.8',useWebsiteIcons:true,iconLabelBubble:false},
+    dashboard_single_widget_settings:Object.fromEntries(apps.map(app=>[app.id,preset]))});
+  for (const width of [1902,810,390]) {
+    await page.setViewportSize({width,height:902});
+    await page.locator('#apps-loop [data-artwork=mark-plex]').waitFor();
+    await page.locator('#apps-loop [data-brand=chatgpt]').waitFor();
+    const tiles=await page.locator('#apps-loop .apps-item:visible').evaluateAll(els=>els.map(el=>{
+      const style=getComputedStyle(el),box=el.getBoundingClientRect();
+      const mark=el.querySelector('.app-mark img')||el.querySelector('.app-mark,.apps-favicon');
+      const icon=mark.getBoundingClientRect();
+      return {name:el.getAttribute('aria-label'),width:icon.width,height:icon.height,limit:box.height*.43,
+        surface:[style.backgroundColor,style.backgroundImage,style.border,style.backdropFilter]};
+    }));
+    assert.equal(tiles.length,apps.length);
+    for (const tile of tiles) {
+      assert.deepEqual(tile.surface,tiles[0].surface,tile.name);
+      assert.ok(tile.width>0 && Math.abs(tile.width-tiles[0].width)<1 && Math.abs(tile.height-tile.width)<1 &&
+        tile.height<=tile.limit+1,JSON.stringify(tile));
+    }
+    if (width===1902) await reload();
+  }
+});
+
 test('Drive AI sync restores remembered connections separately from dashboard exports',async t=>{
   let copy;
   const name='dashboard-private-ai-v1.json';
@@ -3028,6 +3060,7 @@ test('app catalogue search, keyboard focus and local artwork work on compact scr
   assert.equal(await $('[name=group]').inputValue(),'Watch');
   await click('#shortcut-form .primary');
   await $('.apps-item[data-brand=plex]').waitFor();
+  assert.equal(await $('.apps-item[data-brand=plex] .app-mark img').getAttribute('src'),'./assets/plex.svg');
   await reload();
   await click('#edit-shortcut');
   assert.equal(await page.locator('#app-suggestions [aria-label=Plex][data-added=true]').count(),1);

@@ -14,7 +14,7 @@
   {"name":"Slack","url":"https://app.slack.com/","also":["slack.com"],"logo":"slack"},
   {"name":"Notion","url":"https://www.notion.so/","also":["notion.com"],"logo":"notion"},
   {"name":"Google Calendar","url":"https://calendar.google.com/","logo":"google-calendar-2020","label":"Calendar"},
-  {"name":"Plex","url":"https://app.plex.tv/desktop/","dark":true},
+  {"name":"Plex","url":"https://app.plex.tv/desktop/","logo":"plex","label":"Plex","dark":true},
   {"name":"Steam","url":"https://store.steampowered.com/","also":["steamcommunity.com"],"logo":"steam","label":"Steam"},
   {"name":"TikTok","url":"https://www.tiktok.com/","logo":"tiktok"},
   {"name":"OneDrive","url":"https://onedrive.live.com/","also":["onedrive.com"],"logo":"microsoft-onedrive","label":"OneDrive"},

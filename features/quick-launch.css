@@ -18,8 +18,8 @@ body.dashboard-layout-pending:has(.instant-link) #apps-loop {display:contents!im
 body.dashboard-layout-pending #apps-loop .instant-link {
   pointer-events:auto;position:fixed;display:block;box-sizing:border-box;container-type:size;
   z-index:2;visibility:visible;overflow:hidden;border-radius:16px;
-  border:1px solid #ffffff36;background:linear-gradient(160deg,#28374e77,#090f1f99);
-  backdrop-filter:blur(16px) saturate(130%);text-align:center;text-decoration:none;color:#fff;
+  border:1px solid rgba(255,255,255,.185);background:rgba(0,0,0,.35);
+  backdrop-filter:blur(6.3px);text-align:center;text-decoration:none;color:#fff;
   font:620 1rem "DM Sans",sans-serif
 }
 .instant-link:is(:hover,:focus-visible){outline:3px solid #f5fcff}
@@ -29,13 +29,13 @@ body.dashboard-layout-pending #apps-loop .instant-link {
   text-shadow:0 2px 8px #02081785;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
 .instant-link b {
-  top:40%;left:50%;transform:translate(-50%,-50%) scale(var(--scale,1));display:grid;place-items:center;
-  font-size:min(13cqw,17cqh);letter-spacing:-.05em;width:min(37cqw,43cqh,76px);height:min(37cqw,43cqh,76px);border-radius:22%
+  --drawn-icon:min(43cqh,calc(min(37cqw,43cqh,76px)*var(--scale,1)));
+  top:40%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;
+  font-size:min(13cqw,17cqh);letter-spacing:-.05em;width:var(--drawn-icon);height:var(--drawn-icon);border-radius:22%
 }
 .instant-link :is(img,.local-art) {width:100%;height:100%;object-fit:contain}
 .instant-link [data-logo=amazon] {background:#ff7200}
 .instant-link [data-logo=amazon] svg {width:79%}
-.instant-link [data-logo=plex] {background:#10121a}
 .instant-link [data-logo=ebay]::before {
   content:"";position:absolute;top:3%;width:34%;height:45%;border:3px solid #fff;border-bottom:none;border-radius:99px 99px 0 0;box-sizing:border-box
 }

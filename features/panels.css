@@ -397,10 +397,6 @@ body.one-button-mode #apps .fullscreen .calendar-today-btn {display:inline-flex}
 }
 #shortcut-form.browsing #app-suggestions:empty {display:none}
 #popular-empty {font-size:.94rem;line-height:1.55;color:#d0dbed;padding:16px 0}
-body.one-button-mode [data-brand="plex"] .app-mark {
-  color:white;font-size:calc(var(--tile-size,100cqw)*.214);line-height:1;letter-spacing:-.055em
-}
-[data-brand="plex"] .app-mark span {color:#ffb632}
 body.one-button-mode :is([data-brand="telegram"],[data-brand="onedrive"],[data-brand="dropbox"]) .app-mark.mark-with-label {
   font-size:calc(var(--tile-size,100cqw)*.108)
 }
@@ -414,7 +410,6 @@ body.one-button-mode :is([data-brand="telegram"],[data-brand="onedrive"],[data-b
 #app-suggestions button[data-added]::after {
   content:"✓";position:absolute;right:5px;top:1px;font-size:.78rem;color:#dcf5ff;
 }
-body.one-button-mode :is(#apps-loop,#shortcut-preview) .apps-item.dark-logo-tile {background:#101013!important}
 body.one-button-mode .app-mark.mark-with-label {font-size:calc(var(--tile-size,100cqw)*.124);gap:5%;letter-spacing:-.045em;color:#222a3a}
 body.one-button-mode .dark-logo-tile .app-mark.mark-with-label {color:#fff}
 .mark-with-label img {width:27%;max-height:calc(var(--tile-size,100cqw)*.27)}
