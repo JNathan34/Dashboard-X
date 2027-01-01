@@ -13,6 +13,8 @@ function recordSync(owner,id,data,stamp,modifiedTime) {
   if (!owner || !id) return;
   localStorage.setItem(syncKey,JSON.stringify({owner,id,stamp,modifiedTime,revision:data.syncRevision,legacy:data.timestamp}));
 }
+const autoEnabled=()=>localStorage.getItem('google_auto_sync')!=='off';
+const shouldCheckDrive=()=>autoEnabled() || readSync().pending===true;
 const markerKey='google_session_id';
 async function accountRequest(action,data={}) {
   const response=await fetch('/api/google/'+action,{
@@ -326,12 +328,25 @@ const CloudManager = {
       return (await this.driveInfo())?.id || null;
     },
     async driveInfo() {
-      const result=await this.requestGoogle('drive/v3/files',{
-        q:"name = '"+driveFile+"' and trashed = false",
-        spaces:'appDataFolder',fields:'files(id,name,modifiedTime,appProperties)',orderBy:'modifiedTime desc',pageSize:1,
-      });
-      if (!Array.isArray(result.files)) throw new Error('Could not read the Drive file list.');
-      return result.files[0] || null;
+      // Drive can return an empty partial page. Follow it before deciding
+      // there is no backup. Use Drive's timestamp, never the client clock.
+      let pageToken;
+      do {
+        const result=await this.requestGoogle('drive/v3/files',{
+          q:"name = '"+driveFile+"' and trashed = false",spaces:'appDataFolder',
+          fields:'nextPageToken,incompleteSearch,files(id,name,modifiedTime,appProperties)',
+          orderBy:'modifiedTime desc',pageSize:100,...(pageToken?{pageToken}:{})
+        });
+        if (!Array.isArray(result.files) || result.incompleteSearch) throw Error('Incomplete Drive search.');
+        if (result.files.length) {
+          const file=result.files.sort((a,b)=>Date.parse(b.modifiedTime)-Date.parse(a.modifiedTime) ||
+            String(a.id).localeCompare(String(b.id)))[0];
+          if (!file.id) throw Error('Invalid Drive file.');
+          return file;
+        }
+        pageToken=result.nextPageToken;
+      } while (pageToken);
+      return null;
     },
     prepareSignIn() {
       if (this.tokenClient) return Promise.resolve();
@@ -418,6 +433,8 @@ const CloudManager = {
               ['google_token_expiry',this.sessionId?null:String(expiry)],
               ['google_access_token',this.sessionId?null:this.accessToken],
               [markerKey,this.sessionId],
+              // Persist the restore barrier across reloads, retries and other tabs.
+              ...(this.restoreOnLogin?[[syncKey,JSON.stringify({...readSync(),pending:true})]]:[]),
             ]);
           } catch {
             this.sessionOnly=true;
@@ -465,6 +482,7 @@ const CloudManager = {
         });
       }
 
+      this.restoreOnLogin=action==='sign-in' || action==='switch';
       const hint=action==='switch'?'':(this.profile || this.readProfile())?.email;
       const prompt=action==='switch'?'select_account':action==='grant'?'consent':'';
       this.awaitingPopup=true;
@@ -696,6 +714,7 @@ const CloudManager = {
       const control=document.getElementById('cloud-auto');
       if (control) control.checked=enabled;
       clearTimeout(this.saveTimeout);
+      if (!enabled && readSync().pending && this.allows('drive')) return this.queueSync();
       if (!enabled) {this.aiStatus('AI connection sync is paused.');return this.autoStatus('Paused on this browser. Changes stay here.');}
       if (!this.allows('drive')) return this.autoStatus('Sign in with Drive to sync changes.');
       // Coalesce first-run widget migrations with any immediate user edits.
@@ -710,7 +729,7 @@ const CloudManager = {
     },
     queueSync(delay=0) {
       if (!this.autoAccount || this.autoToken!==this.accessToken || this.sessionOnly ||
-          !this.allows('drive') || localStorage.getItem('google_auto_sync')==='off') return;
+          !this.allows('drive') || !shouldCheckDrive()) return;
       clearTimeout(this.saveTimeout);
       this.saveTimeout=setTimeout(()=>this.runSync(),delay);
     },
@@ -718,7 +737,7 @@ const CloudManager = {
       const token=this.accessToken,owner=this.autoAccount;
       const current=()=>owner && token && this.autoToken===token && token===this.accessToken &&
         owner===this.autoAccount && !this.sessionOnly && this.allows('drive') &&
-        localStorage.getItem('google_auto_sync')!=='off' &&
+        shouldCheckDrive() &&
         (this.sessionId?localStorage.getItem(markerKey)===this.sessionId:localStorage.getItem('google_access_token')===token);
       const conflict=()=>{
         this.autoStatus('Sync paused. Choose Sync to review Drive or Upload to keep this dashboard.');
@@ -731,7 +750,9 @@ const CloudManager = {
         if (!current()) return;
         if (this.downloading || this.manualUpload || runtime.dashboardStore.unsaved) return this.queueSync(3000);
         const state=readSync();
-        if (state.owner && state.owner!==owner) return conflict();
+        const signingIn=state.pending || !state.owner;
+        const switching=state.owner && state.owner!==owner;
+        if (switching && !state.pending) return conflict();
         const stamp=localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED);
         const dirty=(stamp!==state.stamp && !!stamp) ||
           (!state.owner && !!localStorage.getItem('dashboard_workspace_v1'));
@@ -740,20 +761,21 @@ const CloudManager = {
           stamp===localStorage.getItem(runtime.LOCAL_META_KEYS.LAST_MODIFIED);
         if (!unchanged()) return this.queueSync(1100);
         const revision=remote?.appProperties?.dashboardRevision;
-        if (remote && (remote.id!==state.id || revision!==state.revision ||
+        if (remote && (signingIn || remote.id!==state.id || revision!==state.revision ||
             (!revision && (!state.legacy || remote.modifiedTime!==state.modifiedTime)))) {
           // Never decide competing edits by comparing two devices' clocks.
-          if (dirty) return conflict();
-          if (!runtime.dashboardStore.canRefresh()) {
+          if (dirty && !signingIn) return conflict();
+          if (!runtime.dashboardStore.canRefresh(signingIn)) {
             this.autoStatus('Drive changes are ready. Finish editing to load them.');
             if (!document.hidden) this.queueSync(5000);
             return;
           }
+          if (signingIn) this.autoStatus('Restoring your dashboard from Drive…');
           const data=await this.requestGoogle('drive/v3/files/'+encodeURIComponent(remote.id),{alt:'media'},{timeout:30000});
-          if (!unchanged() || !runtime.dashboardStore.canRefresh()) return this.queueSync(3000);
+          if (!unchanged() || !runtime.dashboardStore.canRefresh(signingIn)) return this.queueSync(3000);
           if (data.version!==2 || !data.modes?.widgets || !Number.isFinite(data.timestamp) ||
               (revision && revision!==data.syncRevision)) return conflict();
-          if (!revision && state.id===remote.id && state.legacy===data.timestamp) {
+          if (!signingIn && !revision && state.id===remote.id && state.legacy===data.timestamp) {
             recordSync(owner,remote.id,data,stamp,remote.modifiedTime);
             return this.autoStatus('Up to date with Drive.');
           }
@@ -764,10 +786,16 @@ const CloudManager = {
           } finally { this.isRestoring=false; }
           return;
         }
-        if (!remote && state.id) return conflict();
+        // Never create a second copy if a known file disappeared from a list,
+        // or copy a different account's dashboard into an empty Drive.
+        if (!remote && (state.id || switching)) return conflict();
+        if (!autoEnabled()) {
+          localStorage.setItem(syncKey,JSON.stringify({...state,pending:false}));
+          return this.autoStatus('No Drive dashboard found. Automatic sync is paused.');
+        }
         this.warnedConflict=false;
         if (!dirty) {
-          if (!state.owner) localStorage.setItem(syncKey,JSON.stringify({owner,stamp}));
+          if (signingIn) localStorage.setItem(syncKey,JSON.stringify({owner,stamp}));
           return this.autoStatus('Up to date with Drive.');
         }
         this.autoStatus('Saving to Google Drive…');
@@ -785,6 +813,7 @@ const CloudManager = {
           if (!current()) return;
           const account=readSync().owner;
           const ai=async()=>{
+            if (!autoEnabled()) return;
             if (account && account!==owner) return this.aiStatus('AI sync paused for a different Google account.');
             try {
               const result=await syncAI(this,runtime,owner,current);

@@ -375,6 +375,7 @@ export function createSettings(runtime) {
           <span class="cloud-upload-progress-label"></span>
         </div>
 
+        <small style="display:block;line-height:1.45;margin-bottom:10px">Signing in or switching accounts restores the latest Drive dashboard over this device’s layout. Export local changes first if you want to keep them.</small>
         <button id="cloud-auth-btn" type="button" style="width:100%; padding:12px; background: #fff; color: #1f1f1f; border: none; border-radius: 999px; font-weight:600; cursor:pointer; display:none; align-items:center; justify-content:center; gap:10px; transition: background .2s; font-size: .97rem;">
             <img src="./assets/google-icon.svg" alt="" width="18" height="18">
             <span>Sign in with Google</span>

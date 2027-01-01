@@ -947,6 +947,44 @@ test('Drive AI sync restores remembered connections separately from dashboard ex
   assert.equal(copy.profiles.custom.key,'fixture-custom');
 });
 
+for (const paused of [false,true]) test('Google sign-in replaces newer local edits after a failed download, paused='+paused,async t=>{
+  const {page,click,$}=await dashboard(t,1440,900,{...taskCards,
+    dashboard_local_last_modified:Date.now(),dashboard_single_widget_settings:{'widget-notes':{text:'Laptop draft'}},
+    google_dashboard_sync_v1:{owner:'owner',id:'newest',revision:'same',stamp:'1'}});
+  const note='.one-button-notes-editor';
+  assert.equal(await $(note).innerText(),'Laptop draft');
+  if (paused) await page.evaluate(()=>localStorage.google_auto_sync='off');
+  let uploads=0,reads=0;
+  const backup={version:2,timestamp:123456789,syncRevision:'same',globalSettings:{dashboardMode:'widgets'},
+    modes:{widgets:{settings:{},apps:[],sites:[],widgetLayout:taskCards.dashboard_single_button_layout,
+      widgetSettings:{'widget-notes':{text:'Desktop dashboard'}}}}};
+  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',body:`
+    window.google={accounts:{oauth2:{initTokenClient:({callback})=>({requestAccessToken(){callback({access_token:'fixture-token',expires_in:3600})}}),revoke(){}}}};`}));
+  await page.route('https://www.googleapis.com/**',route=>{
+    const url=new URL(route.request().url());
+    if (url.pathname.endsWith('/userinfo')) return route.fulfill({json:{sub:'owner',name:'Fixture'}});
+    if (url.pathname.startsWith('/upload/')) {uploads++;return route.abort();}
+    if (url.searchParams.get('alt')==='media') {
+      assert.ok(url.pathname.endsWith('/newest'));
+      return ++reads===1?route.abort():route.fulfill({json:backup});
+    }
+    if (!url.searchParams.get('q')?.includes('dashboard_save.json')) return route.fulfill({json:{files:[]}});
+    return route.fulfill({json:url.searchParams.has('pageToken')?{files:[
+      {id:'older',modifiedTime:'2025-01-01T00:00:00Z'},
+      {id:'newest',modifiedTime:'2026-01-01T00:00:00Z',appProperties:{dashboardRevision:'same'}}
+    ]}:{files:[],nextPageToken:'next'}});
+  });
+  await click('#user-profile-pic');
+  await click('#cloud-auth-btn');
+  await page.waitForFunction(()=>document.querySelector('#cloud-auto-state')?.textContent.includes('retrying'),null,{timeout:10000});
+  assert.ok(await page.evaluate(()=>localStorage.dashboard_single_widget_settings.includes('Laptop draft')));
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(()=>document.querySelector('.one-button-notes-editor')?.innerText==='Desktop dashboard',null,{timeout:10000});
+  assert.equal(uploads,0);
+  assert.equal(reads,2);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.google_dashboard_sync_v1).pending),undefined);
+});
+
 test('Drive autosaves edits, restores a fresh browser and protects competing changes',async t=>{
   let copy,uploads=0,owner='account-one',fail=false;
   const beforeOpen=async page=>{
@@ -984,7 +1022,7 @@ test('Drive autosaves edits, restores a fresh browser and protects competing cha
   await a.$(note).fill('Saved across devices');
   await a.page.waitForFunction(()=>JSON.parse(localStorage.google_dashboard_sync_v1||'{}').revision);
   assert.equal(uploads,1);
-  const b=await open({});
+  const b=await open({dashboard_local_last_modified:Date.now()+100000});
   await b.page.waitForSelector(note,{timeout:10000});
   assert.equal(await b.$(note).innerText(),'Saved across devices');
   await b.click('#user-profile-pic');

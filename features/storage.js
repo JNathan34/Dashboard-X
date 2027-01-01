@@ -253,10 +253,11 @@ export function createDashboardStore({keys, modifiedKey, download, onSave}) {
   }
   // Apply a complete transaction, never a partial storage event. Wait for
   // the user to finish editing before replacing the rendered document.
-  function canRefresh() {
+  function canRefresh(signingIn=false) {
     return !temporary && !pending.size && !typing && !document.hidden &&
       !document.body.matches('.one-button-edit,.board-dragging') &&
-      !document.querySelector('dialog[open],.fullscreen,#settings-panel[aria-hidden=false],#widget-settings-modal[aria-hidden=false]') &&
+      !document.querySelector('dialog[open],.fullscreen,#widget-settings-modal[aria-hidden=false]') &&
+      (signingIn || !document.querySelector('#settings-panel[aria-hidden=false]')) &&
       ![...document.querySelectorAll('input.searchbox')].some(input=>input.value) &&
       !document.activeElement?.matches('input:not(.searchbox),textarea,select,[contenteditable=true]');
   }
